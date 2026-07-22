@@ -164,3 +164,24 @@ Links:
 
 Relatorio:
 - `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.md`
+
+### 2026-07-22 - Gate Zero do instrumento de replay
+
+- O replay antigo acoplava o relogio de execucao ao de decisao e podia ignorar candles intermediarios de 5m.
+- Estudos rotulados como 1h ainda chamavam o motor com alvo 15m.
+- O ADX anterior pulava a primeira atualizacao Wilder e foi versionado como `WILDER_V2` apos correcao.
+- Proxies de derivativos derivados de OHLCV deixaram de ser apresentados como dados reais; o padrao de pesquisa agora e `disabled`.
+- `decisionTimeframe`, `analysisTargetTimeframe` e `executionTimeframe` sao contratos separados e registrados.
+- O export completo passou a exigir decisoes, oportunidades, rejeicoes, fills, outcomes e manifesto reconciliados.
+- Somente manifesto `COMPLETE`, sem lookahead e reproduzivel pode sustentar pesquisa quantitativa.
+- Smoke fixo de sete dias, tres ativos, dois modos e analises 15m/1h foi repetido duas vezes com hashes identicos.
+- Nenhum threshold ou setup foi recalibrado. V1/V2/V3 devem ser repetidos; Pullback Short continua hipotese.
+
+Relatorios:
+- `audit_results/gate_zero/GATE_ZERO_IMPLEMENTATION_REPORT.md`
+- `audit_results/gate_zero/gate_zero_reproducibility_report.md`
+
+Links:
+- [[motor_de_analise]]
+- [[bugs_resolvidos]]
+- [[decisoes_importantes]]

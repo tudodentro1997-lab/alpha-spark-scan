@@ -1,0 +1,21 @@
+{
+  "schema": "gate-zero-economic-event-index-v1",
+  "policy": {
+    "maxWindowMs": 14400000,
+    "maxEntryDistancePct": 0.005,
+    "maxStructureDistancePct": 0.0075
+  },
+  "sourceFiles": [
+    "andros_rejected_replay_15m_conservative_decisions.jsonl",
+    "andros_rejected_replay_15m_hunter_decisions.jsonl",
+    "andros_rejected_replay_1h_conservative_decisions.jsonl",
+    "andros_rejected_replay_1h_hunter_decisions.jsonl"
+  ],
+  "observations": 5040,
+  "uniqueObservationIds": 5040,
+  "economicEvents": 4765,
+  "duplicateObservations": 275,
+  "crossTimeframeEvents": 4,
+  "crossModeEvents": 98,
+  "lookaheadFailures": 0
+}

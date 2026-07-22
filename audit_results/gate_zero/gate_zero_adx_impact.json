@@ -1,0 +1,28 @@
+{
+  "schema": "gate-zero-adx-impact-v1",
+  "legacyVersion": "LEGACY_SKIPPED_FIRST_WILDER_UPDATE",
+  "correctedVersion": "WILDER_V2",
+  "window": {
+    "startTime": 1782172800000,
+    "endTime": 1782777600000
+  },
+  "byTimeframe": {
+    "15m": {
+      "comparisons": 2019,
+      "threshold": 20,
+      "thresholdFlips": 71,
+      "meanAbsoluteDelta": 1.1128337441574514,
+      "maxAbsoluteDelta": 11.773258687281562
+    },
+    "1h": {
+      "comparisons": 507,
+      "threshold": 20,
+      "thresholdFlips": 0,
+      "meanAbsoluteDelta": 0.0012244350882342648,
+      "maxAbsoluteDelta": 0.013780931833270671
+    }
+  },
+  "totalComparisons": 2526,
+  "totalThresholdFlips": 71,
+  "limitation": "Mede alteracao do indicador e do threshold ADX 20; nao atribui sozinho a mudanca final de decisao do motor."
+}

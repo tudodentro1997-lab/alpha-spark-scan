@@ -485,6 +485,8 @@ export class TradeSimulator {
   closeAllOpen(priceBySymbol = {}, timestamp, reason = 'FIM_DO_REPLAY') {
     const closed = [];
     for (const trade of [...this.openTrades]) {
+      // A position created at the final close has no elapsed market time to mark safely.
+      if (timestamp <= trade.entryTimestamp) continue;
       const price = num(priceBySymbol[trade.symbol]);
       if (!(price > 0)) continue;
       closed.push(this.closeTrade(trade, { timestamp, price, reason }));

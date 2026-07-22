@@ -51,3 +51,11 @@ test('does not group different directions or materially different structures', (
   assert.equal(new Set(rows.map(row => row.economicEventId)).size, 3);
 });
 
+test('never groups neutral or unknown observations into an economic trade event', () => {
+  const rows = annotateEconomicEvents([
+    observation({ side: 'NO_TRADE', setup: 'UNKNOWN', proofHash: 'neutral-a' }),
+    observation({ side: 'NO_TRADE', setup: 'UNKNOWN', proofHash: 'neutral-b', timestampMs: Date.parse('2026-06-01T12:15:00Z') })
+  ]);
+  assert.equal(new Set(rows.map(row => row.economicEventId)).size, 2);
+  assert.ok(rows.every(row => row.isPrimaryObservation));
+});

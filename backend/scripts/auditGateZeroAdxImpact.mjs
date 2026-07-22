@@ -118,4 +118,3 @@ const report = {
 fs.mkdirSync(path.dirname(args.output), { recursive: true });
 fs.writeFileSync(args.output, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 console.log(JSON.stringify(report, null, 2));
-

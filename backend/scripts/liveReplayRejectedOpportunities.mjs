@@ -4,8 +4,6 @@ import path from 'path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'url';
-import { runLiveReplayBinance30d } from '../src/backtest/liveReplayEngine.js';
-import { exportFullReplayDataset } from '../src/backtest/fullDecisionExporter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,6 +87,9 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+process.env.CVD_DISABLE_AUTOSTART = 'true';
+const { runLiveReplayBinance30d } = await import('../src/backtest/liveReplayEngine.js');
+const { exportFullReplayDataset } = await import('../src/backtest/fullDecisionExporter.js');
 const symbols = args.symbolNames
   ? availableSymbols.filter(item => {
       const compactDisplay = item.display.replace(/[^A-Z0-9]/g, '');

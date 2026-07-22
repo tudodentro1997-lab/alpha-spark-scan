@@ -8,3 +8,4 @@
 6. A dependencia `yahoo-finance2` nao estava instalada/declarada no worktree. Um stub local nao versionado foi usado apenas para evitar import irrelevante no replay cripto. Isso deve ser resolvido separadamente se o replay tradicional for executado em ambiente limpo.
 7. Avisos de tamanho de bundle e `caniuse-lite` permanecem no build, fora do escopo quantitativo deste Gate.
 8. Os artefatos V1, V2 e V3 nao foram sobrescritos. Eles devem ser tratados como pesquisa historica produzida pelo instrumento anterior.
+9. O GitHub Actions falhou em duas tentativas antes de iniciar qualquer step (`steps: []`), sem logs de teste. A validacao remota permanece indisponivel; a evidencia executavel desta branch e a suite local de 27 testes e os dois smokes reproduzidos.

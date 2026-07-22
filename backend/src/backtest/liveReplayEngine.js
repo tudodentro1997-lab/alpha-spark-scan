@@ -18,6 +18,7 @@ import { PRODUCTION_BLOCKED_ENTRY_UTC_HOURS } from '../services/operationalRiskP
 import { INDICATOR_VERSIONS } from '../services/analysis/indicators.js';
 import { buildReplayClockTimeline, invokeReplayAnalysis, normalizeReplayClocks } from './replayClock.js';
 import { buildReplayDerivatives, normalizeDerivativesMode } from './replayDerivatives.js';
+import { buildObservationEventId } from './economicEventDeduplicator.js';
 
 const DEFAULT_SYMBOLS = [
   { display: 'BTC/USDT', alternatives: ['BTCUSDT'] },
@@ -644,7 +645,8 @@ export async function runLiveReplayBinance30d(options = {}) {
       feeRate,
       defaultSlippage,
       highSlippageMin,
-      highSlippageMax
+      highSlippageMax,
+      executionCandleMs: clocks.executionStepMs
     });
     const rejected = [];
     const decisions = [];
@@ -840,6 +842,17 @@ export async function runLiveReplayBinance30d(options = {}) {
           validation: replay.validation,
           replayAudit: compactOutput ? null : getAuditTrail()
         });
+        record.mode = mode.key;
+        record.marketType = marketType;
+        record.decisionTimeframe = decisionTimeframe;
+        record.analysisTargetTimeframe = analysisTargetTimeframe;
+        record.executionTimeframe = executionTimeframe;
+        record.eventId = buildObservationEventId({
+          ...record,
+          side: record.decision,
+          stop: record.stopLoss,
+          proofHash: record.replayAudit?.proofHash || null
+        });
         decisions.push(record);
 
         const resolvedTradeSide = normalizeReplaySignal(analysis.rawSignal || analysis.direction || hybridTrigger.signal || side);
@@ -900,6 +913,7 @@ export async function runLiveReplayBinance30d(options = {}) {
         if (wantsTrade && executionMode !== 'WATCH' && canOpen.allowed && hasProtection) {
           const setup = record.setup;
           const opened = simulator.openTrade({
+            eventId: record.eventId,
             timestamp: decisionTime,
             symbol: displaySymbol,
             side: resolvedTradeSide,
@@ -1006,6 +1020,7 @@ export async function runLiveReplayBinance30d(options = {}) {
       auditComparisons,
       opportunityAuditSummary: summarizeOpportunityAudit(opportunityAuditRows),
       opportunityAuditRows: compactOutput ? [] : opportunityAuditRows,
+      opportunitiesCount: opportunityAuditRows.length,
       replayClock: {
         executionTicks: executionTimeline.length,
         executionCandlesProcessed: processedExecutionCandles.size,
@@ -1042,6 +1057,7 @@ export async function runLiveReplayBinance30d(options = {}) {
     window: {
       start: testStart,
       end: endDecisionTime,
+      warmupStart: fetchStart,
       startIso: iso(testStart),
       endIso: iso(endDecisionTime),
       warmupStartIso: iso(fetchStart)
@@ -1060,6 +1076,14 @@ export async function runLiveReplayBinance30d(options = {}) {
         ? 'SYNTHETIC_ABLATION'
         : 'HISTORICAL_REAL',
     syntheticDerivativesUsed,
+    seed: num(options.seed, 0),
+    reproducibility: options.reproducibility || {
+      gitCommit: null,
+      branch: null,
+      nodeVersion: process.version,
+      operatingSystem: process.platform,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UNKNOWN'
+    },
     marketType,
     riskConfig: {
       initialCapital: 100,

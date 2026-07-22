@@ -557,6 +557,29 @@ Consequencias:
 Links:
 - [[analise_fundamentalista]]
 - [[changelog]]
+
+## 2026-07-22 - Contrato obrigatorio para pesquisas de replay
+
+Contexto:
+- O instrumento anterior podia omitir candles de execucao, rotular 1h enquanto analisava 15m, usar ADX desalinhado e tratar proxies sinteticos como derivativos reais.
+
+Decisao:
+- Relogio de execucao permanece em 5m e e independente do relogio de decisao.
+- `decisionTimeframe` e `analysisTargetTimeframe` devem coincidir ou o replay falha.
+- Mudancas de significado em indicadores exigem versao explicita; ADX corrigido e `WILDER_V2`.
+- Derivativos ficam desativados por padrao; sintese somente em ablacao identificada.
+- Nenhuma pesquisa pode ser usada para promocao sem manifesto `COMPLETE`, zero lookahead e reproducao deterministica.
+- Deduplicacao economica anota observacoes secundarias, mas nunca apaga a evidencia original.
+
+Consequencias:
+- V1/V2/V3 e candidatos congelados precisam ser repetidos antes de qualquer promocao.
+- Pullback Short permanece hipotese de laboratorio.
+- O Gate Zero aprova o instrumento smoke, nao o edge financeiro.
+
+Links:
+- [[backtest]]
+- [[bugs_resolvidos]]
+- [[changelog]]
 - [[bugs_resolvidos]]
 
 ## 2026-06-15 - Descoberta fundamentalista usa funil de duas etapas

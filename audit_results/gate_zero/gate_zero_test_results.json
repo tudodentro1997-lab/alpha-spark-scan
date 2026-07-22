@@ -17,5 +17,14 @@
       "chunks do frontend acima de 500 kB"
     ]
   },
+  "remoteCi": {
+    "workflow": "Gate Zero Replay Integrity",
+    "runId": 29913794433,
+    "attemptsObserved": 2,
+    "status": "INFRASTRUCTURE_FAILURE_BEFORE_STEPS",
+    "steps": [],
+    "testsExecuted": false,
+    "codeFailureProven": false
+  },
   "failedTests": []
 }

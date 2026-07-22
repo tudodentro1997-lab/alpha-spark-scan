@@ -61,6 +61,7 @@ Seed: 0
 - Repeticao smoke: quatro de quatro hashes identicos.
 - Manifestos: oito de oito `COMPLETE` e zero falhas de lookahead.
 - Eventos: 5.040 observacoes preservadas, 4.765 eventos economicos e 275 observacoes secundarias anotadas.
+- GitHub Actions: duas tentativas falharam antes de qualquer step (`steps: []`). Nenhum teste remoto foi executado; a falha foi registrada como infraestrutura indisponivel, nao como sucesso ou regressao de codigo.
 
 ## Limite da conclusao
 

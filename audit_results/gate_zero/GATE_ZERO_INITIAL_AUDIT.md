@@ -1,8 +1,8 @@
 # Gate Zero - Auditoria Inicial do Instrumento de Medicao
 
-Data: 2026-07-22  
-Branch base: `research/andros-setup-ideal-simulado-2026-07-21`  
-Commit base: `90b1893`  
+Data: 2026-07-22
+Branch base: `research/andros-setup-ideal-simulado-2026-07-21`
+Commit base: `90b1893`
 Escopo: replay e exportacao de pesquisa. Nenhum threshold ou comportamento publico foi alterado.
 
 ## Veredito inicial

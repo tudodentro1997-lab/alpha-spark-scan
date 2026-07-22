@@ -80,4 +80,3 @@ test('ADX returns null for an insufficient sample and identifies its version', (
   assert.equal(calcADX(series('up', 28)), null);
   assert.equal(INDICATOR_VERSIONS.adx, 'WILDER_V2');
 });
-

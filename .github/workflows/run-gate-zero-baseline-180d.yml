@@ -9,6 +9,14 @@ on:
       - 'backend/scripts/liveReplayRejectedOpportunities.mjs'
       - 'backend/src/backtest/**'
       - 'backend/src/services/analysis/**'
+  pull_request:
+    branches:
+      - research/andros-setup-ideal-simulado-2026-07-21
+    paths:
+      - '.github/workflows/run-gate-zero-baseline-180d.yml'
+      - 'backend/scripts/liveReplayRejectedOpportunities.mjs'
+      - 'backend/src/backtest/**'
+      - 'backend/src/services/analysis/**'
   workflow_dispatch:
 
 permissions:

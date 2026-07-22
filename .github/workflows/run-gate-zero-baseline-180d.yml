@@ -28,10 +28,13 @@ concurrency:
 
 jobs:
   integrity-tests:
-    name: Integrity tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Integrity tests (slim runner probe)
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
     steps:
+      - name: Runner started
+        run: echo "ubuntu-slim runner started"
+
       - name: Checkout exact commit
         uses: actions/checkout@v4
         with:
@@ -147,7 +150,8 @@ jobs:
     name: Baseline execution verdict
     needs: corrected-baseline
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     steps:
       - name: Refuse false success
         env:

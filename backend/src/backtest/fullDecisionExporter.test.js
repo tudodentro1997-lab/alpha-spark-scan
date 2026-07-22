@@ -135,3 +135,43 @@ test('fails on duplicate event id, reused proof hash and lookahead failure', () 
   );
 });
 
+test('fails when rejected or opportunity exports are truncated', () => {
+  const rejected = fixture();
+  rejected.modes[0].rejected = [];
+  assert.throws(
+    () => exportFullReplayDataset({ result: rejected, outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'andros-export-')) }),
+    /REJECTED_COUNT_MISMATCH/
+  );
+
+  const opportunities = fixture();
+  opportunities.modes[0].opportunityAuditRows = [];
+  assert.throws(
+    () => exportFullReplayDataset({ result: opportunities, outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'andros-export-')) }),
+    /OPPORTUNITIES_COUNT_MISMATCH/
+  );
+});
+
+test('fails when fills or outcomes reference an unknown event', () => {
+  const result = fixture();
+  result.modes[0].trades[0].eventId = 'orphan-event';
+  assert.throws(
+    () => exportFullReplayDataset({ result, outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'andros-export-')) }),
+    /ORPHAN_EVENT_REFERENCE/
+  );
+});
+
+test('fails independently on reused proof hashes and lookahead failures', () => {
+  const proof = fixture();
+  proof.modes[0].decisions[1].replayAudit.proofHash = 'proof-1';
+  assert.throws(
+    () => exportFullReplayDataset({ result: proof, outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'andros-export-')) }),
+    /PROOF_HASH_REUSED/
+  );
+
+  const lookahead = fixture();
+  lookahead.modes[0].decisions[1].replayAudit.lookaheadPass = false;
+  assert.throws(
+    () => exportFullReplayDataset({ result: lookahead, outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'andros-export-')) }),
+    /LOOKAHEAD_FAILURE/
+  );
+});

@@ -7,7 +7,7 @@ function assertTimeframe(value, label) {
 
 export function normalizeReplayClocks(options = {}) {
   const executionTimeframe = assertTimeframe(options.executionTimeframe || '5m', 'EXECUTION');
-  const decisionTimeframe = assertTimeframe(options.decisionTimeframe || '15m', 'DECISION');
+  const decisionTimeframe = assertTimeframe(options.decisionTimeframe || '5m', 'DECISION');
   const analysisTargetTimeframe = assertTimeframe(
     options.analysisTargetTimeframe || decisionTimeframe,
     'ANALYSIS_TARGET'

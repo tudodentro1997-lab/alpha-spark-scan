@@ -54,8 +54,12 @@ export function buildObservationEventId(row = {}) {
 
 function sameEconomicMovement(left, right, options) {
   if (left.symbol !== right.symbol) return false;
-  if (normalizeSide(left.side || left.candidateSide) !== normalizeSide(right.side || right.candidateSide)) return false;
-  if (String(left.setup || left.candidateSetup || 'UNKNOWN') !== String(right.setup || right.candidateSetup || 'UNKNOWN')) return false;
+  const leftSide = normalizeSide(left.side || left.candidateSide);
+  const rightSide = normalizeSide(right.side || right.candidateSide);
+  if (leftSide === 'NO_TRADE' || rightSide === 'NO_TRADE' || leftSide !== rightSide) return false;
+  const leftSetup = String(left.setup || left.candidateSetup || 'UNKNOWN').toUpperCase();
+  const rightSetup = String(right.setup || right.candidateSetup || 'UNKNOWN').toUpperCase();
+  if (leftSetup === 'UNKNOWN' || rightSetup === 'UNKNOWN' || leftSetup !== rightSetup) return false;
   const timeDistance = Math.abs(num(left.timestampMs) - num(right.timestampMs));
   if (!Number.isFinite(timeDistance) || timeDistance > options.maxWindowMs) return false;
 
@@ -124,4 +128,3 @@ export function annotateEconomicEvents(rows = [], overrides = {}) {
 }
 
 export const ECONOMIC_EVENT_DEDUPLICATION_POLICY = DEFAULTS;
-

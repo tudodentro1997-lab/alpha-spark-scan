@@ -108,5 +108,6 @@ test('same candle TP and SL remains conservative and open position can remain at
   simulator.openTrade({ timestamp: FIVE * 2, symbol: 'BTC/USDT', side: 'LONG', entry: 100, stopLoss: 90, takeProfits: [120] });
   simulator.onCandle('BTC/USDT', candle(100, 102, 98, 101), FIVE * 3);
   assert.equal(simulator.openTrades.length, 1);
+  simulator.closeAllOpen({ 'BTC/USDT': 101 }, FIVE * 2, 'MARCA_A_MERCADO_NO_FIM');
+  assert.equal(simulator.openTrades.length, 1);
 });
-

@@ -1,0 +1,38 @@
+name: Diagnose Hosted Runners
+
+on:
+  push:
+    branches:
+      - research/gate-zero-replay-integrity
+    paths:
+      - '.github/workflows/diagnose-hosted-runners.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    name: Runner diagnostic ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Echo
+        run: echo "ubuntu runner started"
+
+  windows:
+    name: Runner diagnostic windows
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Echo
+        shell: pwsh
+        run: Write-Output "windows runner started"
+
+  macos:
+    name: Runner diagnostic macos
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: Echo
+        run: echo "macos runner started"

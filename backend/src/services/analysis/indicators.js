@@ -152,8 +152,12 @@ export function calcMACD(closes, returnArrays = false) {
 // ─────────────────────────────────────────────
 // ADX — null se dados insuficientes
 // ─────────────────────────────────────────────
+export const INDICATOR_VERSIONS = Object.freeze({
+  adx: 'WILDER_V2'
+});
+
 export function calcADX(klines, period = 14) {
-  if (!assertKlines(klines, period * 3)) return null;
+  if (!assertKlines(klines, period * 2 + 1)) return null;
 
   // 1. True Range, +DM, -DM
   const tr = [], pDMs = [], nDMs = [];
@@ -172,8 +176,8 @@ export function calcADX(klines, period = 14) {
   let nDM14 = nDMs.slice(0, period).reduce((a, b) => a + b, 0);
 
   const dxValues = [];
-  for (let i = period; i < tr.length; i++) {
-    if (i > period) {
+  for (let i = period - 1; i < tr.length; i++) {
+    if (i >= period) {
       atr14 = atr14 - (atr14 / period) + tr[i];
       pDM14 = pDM14 - (pDM14 / period) + pDMs[i];
       nDM14 = nDM14 - (nDM14 / period) + nDMs[i];

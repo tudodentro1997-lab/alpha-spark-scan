@@ -1,9 +1,11 @@
 {
-  "schema": "andros-advanced-motor-audit-v1",
-  "status": "PREPARED_NOT_EXECUTED",
+  "schema": "andros-advanced-motor-audit-v2",
+  "status": "IMPLEMENTED_PENDING_EXECUTION",
   "simulationOnly": true,
   "productionImpact": false,
   "baseInstrument": "GATE_ZERO_WILDER_V2",
+  "branch": "research/advanced-motor-audit-manual-auto-nexus",
+  "pullRequest": 17,
   "engines": ["MANUAL", "AUTOMATIC", "NEXUS"],
   "historical": {
     "market": "spot",
@@ -13,23 +15,50 @@
     "observationTimeframes": ["5m", "15m", "1h", "4h"],
     "symbols": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "XRPUSDT", "BNBUSDT", "PEPEUSDT", "WIFUSDT", "LINKUSDT", "AVAXUSDT"],
     "derivativesMode": "disabled",
-    "fixedEndTimeRequired": true
+    "fixedEndTimeRequired": true,
+    "independentRegimeTruth": true,
+    "singleVersusLayeredPathSimulation": true
   },
   "synthetic": {
     "separateFromHistorical": true,
     "seedRequired": true,
-    "regimeLabelsRequired": true
+    "regimeLabelsRequired": true,
+    "controlledRegimes": 20,
+    "controlledChartPatterns": 23,
+    "controlledCandlesticks": 16,
+    "multiTimeframeWarmupDays": 60,
+    "removableOpenCandleStub": true
   },
   "validation": {
     "walkForward": [0.6, 0.2, 0.2],
     "economicEventDeduplication": true,
+    "deduplicateWithinEngine": true,
+    "preserveCrossEngineComparison": true,
     "closedCandlesOnly": true,
     "lookaheadFailuresAllowed": 0,
     "costScenarios": ["LOW", "REALISTIC", "AGGRESSIVE"],
-    "entryModels": ["SINGLE_100", "LAYERED_30_30_40"]
+    "entryModels": ["SINGLE_100", "LAYERED_30_30_40"],
+    "promotionAutomatic": false
   },
+  "implementedComponents": [
+    "isolated_motor_adapters",
+    "opportunity_state_machine",
+    "historical_real_runner",
+    "synthetic_regime_runner",
+    "controlled_pattern_and_candlestick_runner",
+    "path_level_single_and_layered_simulator",
+    "historical_regime_truth_labeler",
+    "missed_opportunity_classifier",
+    "error_taxonomy",
+    "cost_and_portfolio_models",
+    "walk_forward_60_20_20",
+    "economic_event_deduplication",
+    "final_report_and_evidence_supplement",
+    "github_actions_full_pipeline"
+  ],
   "executionBlockedBy": [
-    "GITHUB_ACTIONS_RUNNER_UNAVAILABLE_BEFORE_STEPS",
-    "AUDIT_HARNESS_NOT_YET_IMPLEMENTED"
-  ]
+    "GITHUB_ACTIONS_RUNNER_UNAVAILABLE_BEFORE_STEPS"
+  ],
+  "resultsAvailable": false,
+  "realMoneyVerdictAllowed": false
 }

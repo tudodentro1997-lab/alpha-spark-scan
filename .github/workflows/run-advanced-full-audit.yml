@@ -1,0 +1,246 @@
+name: Advanced Full Motor Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      end_time:
+        description: 'Fixed replay end time in epoch milliseconds'
+        required: true
+        default: '1782864000000'
+      historical_days:
+        description: 'Historical test days'
+        required: true
+        default: '90'
+      warmup_days:
+        description: 'Warmup days'
+        required: true
+        default: '60'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advanced-full-motor-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  integrity:
+    name: Audit integrity and contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Syntax check every audit script
+        run: |
+          node --check backend/scripts/runAdvancedMotorAudit.mjs
+          node --check backend/scripts/runAdvancedSyntheticAudit.mjs
+          node --check backend/scripts/runAdvancedPatternRecognitionAudit.mjs
+          node --check backend/scripts/enrichAdvancedHistoricalPathModels.mjs
+          node --check backend/scripts/enrichAdvancedHistoricalRegimes.mjs
+          node --check backend/scripts/buildAdvancedStatisticalClaims.mjs
+          node --check backend/scripts/buildAdvancedMotorAuditReport.mjs
+          node --check backend/scripts/buildAdvancedEvidenceSupplement.mjs
+      - name: Run Gate Zero and advanced audit contracts
+        run: >-
+          node --test
+          backend/src/backtest/replayClock.test.js
+          backend/src/backtest/economicEventDeduplicator.test.js
+          backend/src/services/analysis/indicators.test.js
+          backend/src/backtest/advancedAudit/advancedAudit.test.js
+          backend/src/backtest/advancedAudit/pathLevelSimulator.test.js
+          backend/src/backtest/advancedAudit/walkForward.test.js
+          backend/src/backtest/advancedAudit/statisticalClaims.test.js
+          backend/src/backtest/advancedAudit/historicalRegimeLabeler.test.js
+          backend/src/backtest/advancedAudit/syntheticPatternFactory.test.js
+
+  historical:
+    name: Historical ${{ matrix.engine }} ${{ matrix.timeframe }} ${{ matrix.mode }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [5m, 15m, 1h, 4h]
+        mode: [conservative, hunter]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run corrected historical engine audit
+        env:
+          NODE_OPTIONS: --max-old-space-size=7168
+          TZ: UTC
+          RUN_DIR: audit_results/advanced_motor_audit/full/historical/${{ matrix.engine }}_${{ matrix.timeframe }}_${{ matrix.mode }}
+        run: >-
+          node backend/scripts/runAdvancedMotorAudit.mjs
+          --engine=${{ matrix.engine }}
+          --mode=${{ matrix.mode }}
+          --decision-timeframe=${{ matrix.timeframe }}
+          --days=${{ inputs.historical_days }}
+          --warmup-days=${{ inputs.warmup_days }}
+          --end-time=${{ inputs.end_time }}
+          --seed=0
+          --symbols=BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,XRPUSDT,BNBUSDT,PEPEUSDT,WIFUSDT,LINKUSDT,AVAXUSDT
+          --output-dir=$RUN_DIR
+      - name: Simulate historical single and layered entries
+        env:
+          RUN_DIR: audit_results/advanced_motor_audit/full/historical/${{ matrix.engine }}_${{ matrix.timeframe }}_${{ matrix.mode }}
+        run: node backend/scripts/enrichAdvancedHistoricalPathModels.mjs --run-dir=$RUN_DIR --horizon-candles=576
+      - name: Label historical market regimes independently
+        env:
+          RUN_DIR: audit_results/advanced_motor_audit/full/historical/${{ matrix.engine }}_${{ matrix.timeframe }}_${{ matrix.mode }}
+        run: node backend/scripts/enrichAdvancedHistoricalRegimes.mjs --run-dir=$RUN_DIR --past-candles=96 --future-candles=96
+      - name: Upload historical audit block
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-historical-${{ matrix.engine }}-${{ matrix.timeframe }}-${{ matrix.mode }}
+          path: audit_results/advanced_motor_audit/full/historical/${{ matrix.engine }}_${{ matrix.timeframe }}_${{ matrix.mode }}
+          if-no-files-found: error
+          retention-days: 30
+
+  synthetic-regimes:
+    name: Synthetic regimes ${{ matrix.engine }} ${{ matrix.timeframe }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [5m, 15m, 1h, 4h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run all controlled market regimes
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedSyntheticAudit.mjs
+          --engine=${{ matrix.engine }}
+          --timeframe=${{ matrix.timeframe }}
+          --seed=101
+          --points-per-regime=16
+          --horizon-candles=576
+          --candles-per-regime=9600
+          --output-dir=audit_results/advanced_motor_audit/full/synthetic/${{ matrix.engine }}_${{ matrix.timeframe }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: advanced-synthetic-${{ matrix.engine }}-${{ matrix.timeframe }}
+          path: audit_results/advanced_motor_audit/full/synthetic/${{ matrix.engine }}_${{ matrix.timeframe }}
+          if-no-files-found: error
+          retention-days: 30
+
+  pattern-recognition:
+    name: Patterns ${{ matrix.engine }} ${{ matrix.timeframe }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [5m, 15m, 1h, 4h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run controlled chart-pattern and candlestick audit
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedPatternRecognitionAudit.mjs
+          --engine=${{ matrix.engine }}
+          --timeframe=${{ matrix.timeframe }}
+          --seed=701
+          --output-dir=audit_results/advanced_motor_audit/full/pattern_recognition/${{ matrix.engine }}_${{ matrix.timeframe }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: advanced-patterns-${{ matrix.engine }}-${{ matrix.timeframe }}
+          path: audit_results/advanced_motor_audit/full/pattern_recognition/${{ matrix.engine }}_${{ matrix.timeframe }}
+          if-no-files-found: error
+          retention-days: 30
+
+  final-report:
+    name: Brutally honest final report
+    needs: [historical, synthetic-regimes, pattern-recognition]
+    if: ${{ always() && needs.historical.result == 'success' && needs.synthetic-regimes.result == 'success' && needs.pattern-recognition.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - name: Download all audit artifacts without flattening
+        uses: actions/download-artifact@v4
+        with:
+          pattern: advanced-*
+          path: collected_audit_artifacts
+          merge-multiple: false
+      - name: Build deduplicated walk-forward claims
+        run: >-
+          node backend/scripts/buildAdvancedStatisticalClaims.mjs
+          --input-root=collected_audit_artifacts
+          --output-dir=audit_results/advanced_motor_audit/final_report/statistical_claims
+      - name: Build general engine comparison
+        run: >-
+          node backend/scripts/buildAdvancedMotorAuditReport.mjs
+          --input-root=collected_audit_artifacts
+          --output-dir=audit_results/advanced_motor_audit/final_report
+      - name: Build pattern context and entry-model supplement
+        run: >-
+          node backend/scripts/buildAdvancedEvidenceSupplement.mjs
+          --input-root=collected_audit_artifacts
+          --output-dir=audit_results/advanced_motor_audit/final_report/evidence_supplement
+      - name: Upload final audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-final-audit-report
+          path: audit_results/advanced_motor_audit/final_report
+          if-no-files-found: error
+          retention-days: 90
+
+  failure-verdict:
+    name: Refuse partial or false audit success
+    needs: [integrity, historical, synthetic-regimes, pattern-recognition, final-report]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate all required jobs
+        env:
+          INTEGRITY: ${{ needs.integrity.result }}
+          HISTORICAL: ${{ needs.historical.result }}
+          SYNTHETIC: ${{ needs.synthetic-regimes.result }}
+          PATTERNS: ${{ needs.pattern-recognition.result }}
+          FINAL: ${{ needs.final-report.result }}
+        run: |
+          echo "integrity=$INTEGRITY historical=$HISTORICAL synthetic=$SYNTHETIC patterns=$PATTERNS final=$FINAL"
+          test "$INTEGRITY" = "success"
+          test "$HISTORICAL" = "success"
+          test "$SYNTHETIC" = "success"
+          test "$PATTERNS" = "success"
+          test "$FINAL" = "success"

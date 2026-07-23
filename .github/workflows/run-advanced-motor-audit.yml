@@ -1,0 +1,248 @@
+name: Advanced Motor Audit
+
+on:
+  push:
+    branches:
+      - research/advanced-motor-audit-manual-auto-nexus
+    paths:
+      - 'backend/src/backtest/advancedAudit/**'
+      - 'backend/scripts/runAdvancedMotorAudit.mjs'
+      - 'backend/scripts/runAdvancedSyntheticAudit.mjs'
+      - 'backend/scripts/buildAdvancedMotorAuditReport.mjs'
+      - '.github/workflows/run-advanced-motor-audit.yml'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Audit scope'
+        required: true
+        default: 'smoke'
+        type: choice
+        options:
+          - smoke
+          - synthetic_full
+          - historical_90d
+          - full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advanced-motor-audit-${{ github.ref }}-${{ inputs.scope || 'push-smoke' }}
+  cancel-in-progress: false
+
+jobs:
+  integrity:
+    name: Advanced audit integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Syntax checks
+        run: |
+          node --check backend/scripts/runAdvancedMotorAudit.mjs
+          node --check backend/scripts/runAdvancedSyntheticAudit.mjs
+          if [ -f backend/scripts/buildAdvancedMotorAuditReport.mjs ]; then node --check backend/scripts/buildAdvancedMotorAuditReport.mjs; fi
+
+      - name: Run Gate Zero and advanced audit tests
+        run: >-
+          node --test
+          backend/src/backtest/fullDecisionExporter.test.js
+          backend/src/backtest/liveReplayEngine.test.js
+          backend/src/backtest/replayClock.test.js
+          backend/src/backtest/economicEventDeduplicator.test.js
+          backend/src/services/analysis/indicators.test.js
+          backend/src/backtest/tradeSimulator.test.js
+          backend/src/backtest/advancedAudit/advancedAudit.test.js
+          backend/src/backtest/advancedAudit/pathLevelSimulator.test.js
+
+  synthetic-smoke:
+    name: Synthetic smoke ${{ matrix.engine }} ${{ matrix.timeframe }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [15m, 1h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run controlled synthetic smoke
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedSyntheticAudit.mjs
+          --engine=${{ matrix.engine }}
+          --timeframe=${{ matrix.timeframe }}
+          --seed=101
+          --points-per-regime=3
+          --horizon-candles=288
+          --candles-per-regime=9200
+          --regimes=TRUE_BREAKOUT,BULL_TRAP,DIRTY_CHOP,PERFECT_RETEST,LIQUIDITY_SWEEP_REVERSAL
+          --output-dir=audit_results/advanced_motor_audit/smoke/synthetic/${{ matrix.engine }}_${{ matrix.timeframe }}
+      - name: Upload synthetic smoke
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-synthetic-smoke-${{ matrix.engine }}-${{ matrix.timeframe }}
+          path: audit_results/advanced_motor_audit/smoke/synthetic/${{ matrix.engine }}_${{ matrix.timeframe }}
+          if-no-files-found: error
+          retention-days: 30
+
+  historical-smoke:
+    name: Historical smoke ${{ matrix.engine }} ${{ matrix.timeframe }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [15m, 1h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run corrected historical smoke
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedMotorAudit.mjs
+          --engine=${{ matrix.engine }}
+          --mode=conservative
+          --decision-timeframe=${{ matrix.timeframe }}
+          --days=7
+          --warmup-days=60
+          --end-time=1782864000000
+          --seed=0
+          --symbols=BTCUSDT,ETHUSDT,SOLUSDT
+          --output-dir=audit_results/advanced_motor_audit/smoke/historical/${{ matrix.engine }}_${{ matrix.timeframe }}
+      - name: Upload historical smoke
+        uses: actions/upload-artifact@v4
+        with:
+          name: advanced-historical-smoke-${{ matrix.engine }}-${{ matrix.timeframe }}
+          path: audit_results/advanced_motor_audit/smoke/historical/${{ matrix.engine }}_${{ matrix.timeframe }}
+          if-no-files-found: error
+          retention-days: 30
+
+  synthetic-full:
+    name: Synthetic full ${{ matrix.engine }} ${{ matrix.timeframe }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.scope == 'synthetic_full' || inputs.scope == 'full') }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [5m, 15m, 1h, 4h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run all controlled regimes
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedSyntheticAudit.mjs
+          --engine=${{ matrix.engine }}
+          --timeframe=${{ matrix.timeframe }}
+          --seed=101
+          --points-per-regime=16
+          --horizon-candles=576
+          --candles-per-regime=9600
+          --output-dir=audit_results/advanced_motor_audit/full/synthetic/${{ matrix.engine }}_${{ matrix.timeframe }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: advanced-synthetic-full-${{ matrix.engine }}-${{ matrix.timeframe }}
+          path: audit_results/advanced_motor_audit/full/synthetic/${{ matrix.engine }}_${{ matrix.timeframe }}
+          if-no-files-found: error
+          retention-days: 30
+
+  historical-90d:
+    name: Historical 90d ${{ matrix.engine }} ${{ matrix.timeframe }} ${{ matrix.mode }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.scope == 'historical_90d' || inputs.scope == 'full') }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [MANUAL, AUTOMATIC, NEXUS]
+        timeframe: [5m, 15m, 1h, 4h]
+        mode: [conservative, hunter]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run corrected 90-day audit
+        env:
+          NODE_OPTIONS: --max-old-space-size=7168
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedMotorAudit.mjs
+          --engine=${{ matrix.engine }}
+          --mode=${{ matrix.mode }}
+          --decision-timeframe=${{ matrix.timeframe }}
+          --days=90
+          --warmup-days=60
+          --end-time=1782864000000
+          --seed=0
+          --symbols=BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,XRPUSDT,BNBUSDT,PEPEUSDT,WIFUSDT,LINKUSDT,AVAXUSDT
+          --output-dir=audit_results/advanced_motor_audit/full/historical/${{ matrix.engine }}_${{ matrix.timeframe }}_${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: advanced-historical-90d-${{ matrix.engine }}-${{ matrix.timeframe }}-${{ matrix.mode }}
+          path: audit_results/advanced_motor_audit/full/historical/${{ matrix.engine }}_${{ matrix.timeframe }}_${{ matrix.mode }}
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke-verdict:
+    name: Advanced smoke verdict
+    if: always()
+    needs: [integrity, synthetic-smoke, historical-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse false success
+        env:
+          INTEGRITY: ${{ needs.integrity.result }}
+          SYNTHETIC: ${{ needs.synthetic-smoke.result }}
+          HISTORICAL: ${{ needs.historical-smoke.result }}
+        run: |
+          echo "integrity=$INTEGRITY synthetic=$SYNTHETIC historical=$HISTORICAL"
+          test "$INTEGRITY" = "success"
+          test "$SYNTHETIC" = "success"
+          test "$HISTORICAL" = "success"

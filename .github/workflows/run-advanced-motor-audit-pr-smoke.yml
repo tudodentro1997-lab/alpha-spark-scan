@@ -1,0 +1,83 @@
+name: Advanced Motor Audit PR Smoke
+
+on:
+  pull_request:
+    branches:
+      - research/gate-zero-replay-integrity
+    paths:
+      - 'backend/src/backtest/advancedAudit/**'
+      - 'backend/scripts/runAdvancedMotorAudit.mjs'
+      - 'backend/scripts/runAdvancedSyntheticAudit.mjs'
+      - 'backend/scripts/buildAdvancedMotorAuditReport.mjs'
+      - 'backend/scripts/buildAdvancedStatisticalClaims.mjs'
+      - '.github/workflows/run-advanced-motor-audit-pr-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  integrity:
+    name: Advanced audit contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Syntax checks
+        run: |
+          node --check backend/scripts/runAdvancedMotorAudit.mjs
+          node --check backend/scripts/runAdvancedSyntheticAudit.mjs
+          node --check backend/scripts/buildAdvancedMotorAuditReport.mjs
+          node --check backend/scripts/buildAdvancedStatisticalClaims.mjs
+      - name: Run advanced audit contracts
+        run: >-
+          node --test
+          backend/src/backtest/advancedAudit/advancedAudit.test.js
+          backend/src/backtest/advancedAudit/pathLevelSimulator.test.js
+          backend/src/backtest/advancedAudit/walkForward.test.js
+          backend/src/backtest/advancedAudit/statisticalClaims.test.js
+      - name: Run Gate Zero regression contracts
+        run: >-
+          node --test
+          backend/src/backtest/replayClock.test.js
+          backend/src/backtest/economicEventDeduplicator.test.js
+          backend/src/services/analysis/indicators.test.js
+
+  synthetic-probe:
+    name: Synthetic probe Manual 15m
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Execute deterministic minimal probe
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          TZ: UTC
+        run: >-
+          node backend/scripts/runAdvancedSyntheticAudit.mjs
+          --engine=MANUAL
+          --timeframe=15m
+          --seed=101
+          --points-per-regime=2
+          --horizon-candles=144
+          --candles-per-regime=9000
+          --regimes=TRUE_BREAKOUT,BULL_TRAP,DIRTY_CHOP
+          --output-dir=audit_results/advanced_motor_audit/pr_smoke/synthetic_manual_15m
+      - uses: actions/upload-artifact@v4
+        with:
+          name: advanced-audit-pr-smoke
+          path: audit_results/advanced_motor_audit/pr_smoke/synthetic_manual_15m
+          if-no-files-found: error
+          retention-days: 14

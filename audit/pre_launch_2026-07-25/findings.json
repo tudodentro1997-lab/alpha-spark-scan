@@ -1,0 +1,99 @@
+{
+  "schema": "andros-pre-launch-audit-v1",
+  "auditedAt": "2026-07-25",
+  "branch": "main",
+  "commit": "daffaa2600c24cc3530e4c972e5a031c80470a64",
+  "auditType": "static_code_and_architecture_review",
+  "remoteTestsExecuted": false,
+  "verdict": "PUBLIC_PAID_LAUNCH_BLOCKED",
+  "counts": {
+    "P0": 9,
+    "P1": 16,
+    "P2": 7
+  },
+  "p0": [
+    {
+      "id": "P0-01",
+      "title": "Unauthenticated WebSocket premium channel leak",
+      "area": "websocket_revenue_security",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-02",
+      "title": "Radar Spot/Futures identity collision",
+      "area": "radar_data_integrity",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-03",
+      "title": "Shadow agents mutate operational Radar",
+      "area": "experimental_isolation",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-04",
+      "title": "Manual hybrid trigger is not final execution authority",
+      "area": "decision_consistency",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-05",
+      "title": "Automatic execution bypasses Radar trigger authority",
+      "area": "execution_safety",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-06",
+      "title": "Main still uses pre-WILDER_V2 ADX",
+      "area": "analysis_correctness",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-07",
+      "title": "Non-entitled subscription states may retain paid plan",
+      "area": "stripe_entitlement",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-08",
+      "title": "Credits can be charged without completed unlock or refund",
+      "area": "credit_delivery_consistency",
+      "status": "CONFIRMED",
+      "releaseGate": true
+    },
+    {
+      "id": "P0-09",
+      "title": "Real bot activation lacks fail-closed preflight",
+      "area": "real_money_execution",
+      "status": "CONFIRMED_CONDITIONAL_ON_REAL_MODE",
+      "releaseGate": true
+    }
+  ],
+  "requiredLaunchMode": {
+    "publicPaid": false,
+    "closedBeta": true,
+    "realExecution": false,
+    "manualInformational": true,
+    "automaticExecution": false,
+    "nexusOperational": false,
+    "stripeLive": false
+  },
+  "minimumBetaGates": [
+    "WEBSOCKET_CHANNEL_ACL",
+    "CREDIT_UNLOCK_SAGA_AND_REFUND",
+    "STRIPE_ENTITLEMENT_POLICY",
+    "RADAR_COMPOUND_MARKET_IDENTITY",
+    "SHADOW_NON_OPERATIONAL_ENFORCEMENT",
+    "UNIFIED_EXECUTION_VERDICT",
+    "ADX_WILDER_V2_WITH_REFERENCE_TESTS",
+    "BOT_REAL_MODE_DISABLED",
+    "CLEAN_BUILD_TEST_SMOKE_EVIDENCE"
+  ]
+}

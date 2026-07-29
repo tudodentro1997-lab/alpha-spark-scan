@@ -1,0 +1,12 @@
+area,before,after,validation
+shadow,"podia fornecer direcao ao Radar","somente telemetria","NO_TRADE + shadow tests"
+radar_identity,"symbol","exchange+marketType+symbol","identity tests"
+candles,"slice posicional","closeTime <= asOfTime","normalizer tests"
+validation_map,"texto Long/Short","enum LONG/SHORT/NO_TRADE","contract tests"
+score,"confianca ambigua","score tecnico ordinal versionado","weight characterization"
+derivatives,"ausente podia virar zero","tri-state unavailable/null/real zero","contract tests"
+product_stage,"politica podia mutar estagio","actions anexas ao snapshot","contract tests"
+feed,"item antigo podia parecer executavel","current-cycle ou REVALIDATION_REQUIRED","feed tests"
+display,"fallback LONG","neutral/unconfirmed","contract tests"
+cvd,"efeito colateral de import","bootstrap explicito","lifecycle tests"
+cache,"chave parcial","mercado+versao+config+candle","cache tests"

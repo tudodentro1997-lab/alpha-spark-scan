@@ -1,5 +1,20 @@
 # Bugs Resolvidos
 
+## 2026-07-29 - Consistencia operacional do motor e Radar
+
+Severidade: CRITICO/ALTO
+Status: CORRIGIDO EM BRANCH, AGUARDA MIGRACAO ISOLADA
+
+- Shadow deixou de alterar direcao operacional.
+- Radar recebeu identidade composta Spot/Futures/exchange.
+- Candle fechado passou a ser normalizado por `closeTime`.
+- Dado ausente de derivativos nao vira zero.
+- Feed antigo exige revalidacao e CVD passou a ter bootstrap explicito.
+
+Validacao: 58/58 testes focados, build e smoke aprovados. Migracao Mongo ainda exige ambiente isolado.
+
+Links: [[motor_de_analise]], [[varredura_automatica]], [[execution_watcher]], [[spot_vs_futures]], [[changelog]].
+
 ## 2026-06-28 - Analise manual tradicional integrada ao plano dedicado por mercado
 
 Severidade: ALTO

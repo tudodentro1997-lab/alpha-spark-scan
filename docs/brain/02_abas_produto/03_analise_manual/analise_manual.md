@@ -175,3 +175,18 @@ Links:
 - [[motor_de_analise]]
 - [[market_intelligence_engine]]
 - [[bugs_resolvidos]]
+
+## 2026-07-29 - Paridade auditada com Autoscan
+
+- A Analise Manual cripto usa o motor oficial `analyzeAsset()` e preserva a direcao central no retorno principal.
+- No snapshot controlado, Manual e Autoscan tiveram a mesma direcao e score sempre que ambos chegaram ao motor.
+- A paridade nao e completa: o Autoscan aplica pre-filtros e remocao adicional de candle, enquanto a Analise Manual possui enriquecimentos e cache proprios.
+- Mercados tradicionais tambem nao compartilham exatamente o mesmo caminho: Manual usa o motor central mais o plano tradicional; Autoscan passa por `marketIntelligenceService.analyzeMarketAsset()` e adaptacao posterior.
+- A chave de cache manual nao inclui exchange, versao do motor, configuracao nem `maxCandleUsed`, reduzindo auditabilidade e podendo reutilizar contexto fora da identidade completa da analise.
+- Relatorio: `audit/motor_analysis_consistency_2026-07-29/FINAL_VERDICT.md`.
+
+Links:
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+- [[bugs_abertos]]
+- [[changelog]]

@@ -1,5 +1,23 @@
 # Varredura Automática (Autoscan) e Nexus Radar
 
+## 2026-07-29 - Auditoria de consistencia operacional
+
+- O Autoscan cripto chama o motor oficial depois dos pre-filtros, mas seu pre-filtro pode analisar uma vela fechada a menos que a Analise Manual.
+- `radarService.addToRadar()` pode substituir `NO_TRADE` por LONG/SHORT a partir de saida shadow; isso viola a autoridade do motor central e pode contaminar watcher e execucao.
+- A identidade persistida do Radar ainda usa `symbol` unico. Spot e Futures do mesmo ativo podem colidir em consultas, upserts e cooldown.
+- `buildRadarDisplayCandidate()` usa LONG como fallback visual para direcao desconhecida, criando vies de apresentacao.
+- O feed posterior bloqueou corretamente hard blocker no teste controlado, mas isso nao neutraliza a promocao anterior feita pelo Radar.
+- A rota publica `market=all` inclui Futures para usuario nao-admin; limitar quantidade nao substitui filtragem de permissao.
+- Evidencias e matriz completa: `audit/motor_analysis_consistency_2026-07-29/`.
+
+Prioridade antes do lancamento: autoridade direcional unica, chave composta `{symbol, marketType}`, bloqueio Futures publico no backend e contrato unico de candle fechado.
+
+Links:
+- [[motor_de_analise]]
+- [[analise_manual]]
+- [[bugs_abertos]]
+- [[changelog]]
+
 ## 2026-06-28 - Guardrail de entrada/stop/alvo para mercados tradicionais
 
 - `scannerV2.js` deixou de calcular plano tradicional por percentual fixo simples dentro de `adaptTraditionalAnalysisToSignal`.

@@ -433,7 +433,7 @@ test('execution watcher does not rescue weak reversal only from its module score
   assert.strictEqual(plan.executionMode, 'WATCH');
 });
 
-test('execution watcher keeps a forming reversal in radar without authorizing entry', () => {
+test('execution watcher keeps forming reversal as telemetry without inventing direction', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,
     rawSignal: 'NO_TRADE',
@@ -470,14 +470,13 @@ test('execution watcher keeps a forming reversal in radar without authorizing en
     }
   }, null, { alphaEntryScore: 85, radarMinScore: 50, scoutMinScore: 62 });
 
-  assert.strictEqual(plan.direction, 'SHORT');
+  assert.strictEqual(plan.direction, 'NO_TRADE');
   assert.strictEqual(plan.score, 61);
   assert.strictEqual(plan.route.key, 'REVERSAL');
-  assert.strictEqual(plan.candidateReady, true);
+  assert.strictEqual(plan.candidateReady, false);
   assert.strictEqual(plan.scoutReady, false);
   assert.strictEqual(plan.executionMode, 'WATCH');
-  assert.strictEqual(plan.state, 'SCOUT_CANDIDATE');
-  assert.ok(plan.scoutCandidate.reasons.includes('REVERSAL_FORMING_WATCH'));
+  assert.strictEqual(plan.state, 'WATCHING');
 });
 
 test('execution watcher blocks chasing when entry timing says wait for pullback', () => {
@@ -661,7 +660,7 @@ test('execution watcher marks early directional thesis as scout candidate withou
   assert.strictEqual(plan.state, 'SCOUT_CANDIDATE');
 });
 
-test('execution watcher preserves strong early move even when final signal is still no trade', () => {
+test('execution watcher keeps early move as telemetry when final signal is no trade', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,
     rawSignal: 'NO_TRADE',
@@ -698,13 +697,30 @@ test('execution watcher preserves strong early move even when final signal is st
     },
   }, null, { alphaEntryScore: 85, radarMinScore: 50, scoutMinScore: 62 });
 
-  assert.strictEqual(plan.direction, 'LONG');
+  assert.strictEqual(plan.direction, 'NO_TRADE');
   assert.strictEqual(plan.readyToExecute, false);
   assert.strictEqual(plan.scoutReady, false);
-  assert.strictEqual(plan.candidateReady, true);
+  assert.strictEqual(plan.candidateReady, false);
   assert.strictEqual(plan.executionMode, 'WATCH');
-  assert.strictEqual(plan.state, 'WAIT_BREAK');
+  assert.strictEqual(plan.state, 'WATCHING');
   assert.ok(plan.score >= 52);
+});
+
+test('NO_TRADE does not inherit direction from a previous plan', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    rawSignal: 'NO_TRADE',
+    signal: 'Aguardar',
+    signalStage: 'NEUTRAL',
+    isExecutable: false,
+  }, {
+    direction: 'LONG',
+    state: 'SCOUT_READY',
+    expiresAt: Date.now() + 60_000,
+  });
+  assert.equal(plan.direction, 'NO_TRADE');
+  assert.equal(plan.readyToExecute, false);
+  assert.equal(plan.scoutReady, false);
 });
 
 test('hybrid trigger refuses execution when watcher plan is not ready', () => {

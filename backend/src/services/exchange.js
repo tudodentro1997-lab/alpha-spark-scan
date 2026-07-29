@@ -504,21 +504,35 @@ class ExchangeService {
     const prevOI = oiHistory.length >= 5 ? oiHistory[oiHistory.length - 5] : oiHistory[0] || 0;
     const oiChangePct = prevOI > 0 && currentOI > 0
       ? ((currentOI - prevOI) / prevOI) * 100
-      : 0;
+      : null;
+    const available = funding != null || openInterest != null || oiHistory.length > 0;
 
     return {
-      fundingRate: funding?.fundingRate || 0,
-      openInterest: openInterest?.baseUnits || openInterest?.openInterestAmount || currentOI,
-      openInterestUsd: openInterest?.quoteUnits || openInterest?.openInterestValue || currentOI,
-      oiHistory,
-      oiChangePct,
-      openInterestChangePct: oiChangePct
+      available,
+      source: available ? 'exchange_derivatives' : null,
+      unavailableReason: available ? null : 'DERIVATIVES_DATA_UNAVAILABLE',
+      fundingRate: available && funding != null ? Number(funding?.fundingRate ?? 0) : null,
+      openInterest: available ? Number(openInterest?.baseUnits ?? openInterest?.openInterestAmount ?? currentOI) : null,
+      openInterestUsd: available ? Number(openInterest?.quoteUnits ?? openInterest?.openInterestValue ?? currentOI) : null,
+      oiHistory: available ? oiHistory : [],
+      oiChangePct: available ? oiChangePct : null,
+      openInterestChangePct: available ? oiChangePct : null
     };
   }
 
   async fetchDerivatives(symbol, exchangeName = "binance", marketType = 'futures') {
     if (marketType !== 'futures' && marketType !== 'future') {
-      return this.buildDerivativesPayload(null, null, []);
+      return {
+        available: false,
+        source: null,
+        unavailableReason: 'MARKET_DOES_NOT_SUPPORT_DERIVATIVES',
+        fundingRate: null,
+        openInterest: null,
+        openInterestUsd: null,
+        oiHistory: [],
+        oiChangePct: null,
+        openInterestChangePct: null,
+      };
     }
 
     const [funding, openInterest, openInterestHistory] = await Promise.all([

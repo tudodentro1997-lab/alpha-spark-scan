@@ -436,7 +436,7 @@ Formato JSON obrigatorio:
         - Tendência HTF: ${data.trend || 'Neutra'}
         - RSI: ${data.rsi || 'n/a'}
         - Ordem Blocks: ${data.orderBlocks?.length || 0} zonas detectadas.
-        - Score de Confiança: ${data.score}/100
+        - Score técnico ordinal: ${data.score}/100
         - Viés do Sinal: ${data.signal}
 
         REGRAS:

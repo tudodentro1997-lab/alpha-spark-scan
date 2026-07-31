@@ -12,15 +12,17 @@ export function normalizeReplaySignal(signal = '') {
 
 export function classifyFrozenPlanResult(result = '') {
   const normalized = String(result || '').toUpperCase();
+  const partial = normalized.includes('THEN_SL');
   return {
     result: normalized,
-    isWin: normalized.startsWith('WIN') || normalized.startsWith('TP'),
+    isWin: !partial && (normalized.startsWith('WIN') || normalized.startsWith('TP')),
     isLoss: normalized.startsWith('LOSS') || normalized.startsWith('SL'),
     hasTp1: normalized.includes('TP1'),
     tp1ThenSl: normalized === 'WIN_TP1_THEN_SL',
-    partialWin: normalized.includes('THEN_SL'),
+    partialWin: partial,
     sameCandleLoss: normalized === 'LOSS_SL_SAME_CANDLE',
-    expired: normalized.includes('EXPIRED')
+    expired: normalized.includes('EXPIRED'),
+    notFilled: normalized === 'NOT_FILLED'
   };
 }
 
@@ -68,7 +70,10 @@ export function evaluateFrozenPlan({
   stopLoss,
   takeProfits = [],
   futureCandles = [],
-  maxCandles = 288
+  maxCandles = 288,
+  entryPolicy = 'touch',
+  entryAlreadyFilled = false,
+  partialWeights = null
 } = {}) {
   const direction = normalizeReplaySignal(side);
   const frozenEntry = num(entry);
@@ -84,6 +89,7 @@ export function evaluateFrozenPlan({
   if (invalid.length) {
     return {
       result: 'INVALID_PROTECTION',
+      filled: false,
       targetHit: false,
       targetLevel: '',
       stopHit: false,
@@ -91,7 +97,8 @@ export function evaluateFrozenPlan({
       pnlR: 0,
       maxFavorableR: 0,
       maxAdverseR: 0,
-      invalidReason: invalid.join('|')
+      invalidReason: invalid.join('|'),
+      pnlRAvailable: false
     };
   }
 
@@ -104,12 +111,40 @@ export function evaluateFrozenPlan({
   let maxFavorableR = 0;
   let maxAdverseR = 0;
   let highestTarget = 0;
+  let filled = entryAlreadyFilled === true || entryPolicy === 'market';
+  let fillCandleIndex = filled ? -1 : null;
   const horizon = futureCandles.slice(0, Math.max(1, Math.round(num(maxCandles, 288))));
+  const normalizedWeights = Array.isArray(partialWeights)
+    ? partialWeights.slice(0, targets.length).map(Number)
+    : null;
+  const weightsValid = normalizedWeights?.length === targets.length &&
+    normalizedWeights.every(weight => Number.isFinite(weight) && weight >= 0) &&
+    Math.abs(normalizedWeights.reduce((sum, weight) => sum + weight, 0) - 1) <= 1e-6;
+
+  const realizedPnlR = (targetCount, stopped = false) => {
+    if (targets.length === 1) return stopped ? -1 : targetRewardR(0);
+    if (!weightsValid) return null;
+    let realized = 0;
+    let closedWeight = 0;
+    for (let targetIndex = 0; targetIndex < targetCount; targetIndex += 1) {
+      const weight = normalizedWeights[targetIndex];
+      realized += weight * targetRewardR(targetIndex);
+      closedWeight += weight;
+    }
+    if (stopped) realized -= Math.max(0, 1 - closedWeight);
+    return Number(realized.toFixed(4));
+  };
 
   for (let i = 0; i < horizon.length; i += 1) {
     const candle = horizon[i];
     const high = num(candle.high);
     const low = num(candle.low);
+    if (!filled) {
+      const touchedEntry = low <= frozenEntry && high >= frozenEntry;
+      if (!touchedEntry) continue;
+      filled = true;
+      fillCandleIndex = i;
+    }
     const favorable = direction === 'LONG' ? high - frozenEntry : frozenEntry - low;
     const adverse = direction === 'LONG' ? frozenEntry - low : high - frozenEntry;
     maxFavorableR = Math.max(maxFavorableR, favorable / risk);
@@ -128,11 +163,14 @@ export function evaluateFrozenPlan({
     if (stopHit && targetHitThisCandle) {
       return {
         result: 'LOSS_SL_SAME_CANDLE',
+        filled: true,
         targetHit: false,
         targetLevel: '',
         stopHit: true,
         candlesToResult: i + 1,
+        candlesToFill: fillCandleIndex == null ? 0 : fillCandleIndex + 1,
         pnlR: -1,
+        pnlRAvailable: true,
         potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
@@ -142,11 +180,14 @@ export function evaluateFrozenPlan({
     if (stopHit) {
       return {
         result: highestTarget > 0 ? `WIN_TP${highestTarget}_THEN_SL` : 'LOSS_SL',
+        filled: true,
         targetHit: highestTarget > 0,
         targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
         stopHit: true,
         candlesToResult: i + 1,
-        pnlR: highestTarget > 0 ? Number(targetRewardR(highestTarget - 1).toFixed(4)) : -1,
+        candlesToFill: fillCandleIndex == null ? 0 : fillCandleIndex + 1,
+        pnlR: highestTarget > 0 ? realizedPnlR(highestTarget, true) : -1,
+        pnlRAvailable: highestTarget === 0 || targets.length === 1 || weightsValid,
         potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
@@ -156,11 +197,14 @@ export function evaluateFrozenPlan({
     if (highestTarget >= targets.length) {
       return {
         result: `WIN_TP${highestTarget}`,
+        filled: true,
         targetHit: true,
         targetLevel: `TP${highestTarget}`,
         stopHit: false,
         candlesToResult: i + 1,
-        pnlR: Number(targetRewardR(highestTarget - 1).toFixed(4)),
+        candlesToFill: fillCandleIndex == null ? 0 : fillCandleIndex + 1,
+        pnlR: realizedPnlR(highestTarget, false),
+        pnlRAvailable: targets.length === 1 || weightsValid,
         potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
@@ -169,13 +213,34 @@ export function evaluateFrozenPlan({
     }
   }
 
+  if (!filled) {
+    return {
+      result: 'NOT_FILLED',
+      filled: false,
+      targetHit: false,
+      targetLevel: '',
+      stopHit: false,
+      candlesToResult: horizon.length,
+      candlesToFill: null,
+      pnlR: null,
+      pnlRAvailable: false,
+      potentialPnlR: 0,
+      maxFavorableR: 0,
+      maxAdverseR: 0,
+      invalidReason: ''
+    };
+  }
+
   return {
     result: highestTarget > 0 ? `WIN_TP${highestTarget}_EXPIRED` : 'EXPIRED',
+    filled: true,
     targetHit: highestTarget > 0,
     targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
     stopHit: false,
     candlesToResult: horizon.length,
-    pnlR: highestTarget > 0 ? Number(targetRewardR(highestTarget - 1).toFixed(4)) : 0,
+    candlesToFill: fillCandleIndex == null ? 0 : fillCandleIndex + 1,
+    pnlR: highestTarget > 0 ? realizedPnlR(highestTarget, false) : 0,
+    pnlRAvailable: highestTarget === 0 || targets.length === 1 || weightsValid,
     potentialPnlR: maxFavorableR,
     maxFavorableR,
     maxAdverseR,

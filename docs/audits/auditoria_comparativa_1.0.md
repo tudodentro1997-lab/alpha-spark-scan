@@ -5,6 +5,8 @@
 **Branch:** `audit/auditoria-comparativa-1.0`  
 **Motor oficial avaliado:** `backend/src/services/analysis/index.js`
 
+> **EVIDENCIA INVALIDADA EM 30/07/2026:** os numeros BTC 2025 abaixo nao podem ser usados para calibracao ou decisao de producao. A verificacao encontrou relogio de execucao incompleto, analise declarada como 1h executada em 15m, amostragem efetiva de 4h, preenchimento de entrada presumido e resultados inconclusivos contados como bloqueios corretos. Consulte `docs/audits/correcao_auditoria_comparativa_1.0.md`. Um novo replay precisa ser executado com o instrumento corrigido.
+
 > Este documento deve ser usado pelo Codex como base de verificação. Antes de implementar qualquer mudança, confirme cada conclusão contra o código atual, os testes e os resultados brutos do backtest. Não altere pesos, thresholds, blockers ou contratos operacionais apenas porque este relatório sugere uma hipótese.
 
 ---

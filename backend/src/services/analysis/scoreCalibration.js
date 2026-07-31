@@ -375,6 +375,8 @@ export function calibrateFinalScore({
   return {
     version: useV2 ? 'score-calibration-v2' : 'score-calibration-v1',
     operationalVersion: useV2 ? 'v2' : 'v1',
+    scoreInterpretation: 'ORDINAL_TECHNICAL_SCORE',
+    probabilityCalibrated: false,
     baseScore: Math.round(clamp(baseScore)),
     preCapScore: Math.round(clamp(preCapScore)),
     finalConfidence: useV2 ? shadowCandidate.finalConfidence : capped.score,
@@ -397,6 +399,7 @@ export function calibrateFinalScore({
       flowConfirmation: 0.10,
       dataIntegrity: 0.04,
       smcLifecycleQuality: 0.09
-    } : null
+    } : null,
+    weightsSum: directional ? 1.10 : null
   };
 }

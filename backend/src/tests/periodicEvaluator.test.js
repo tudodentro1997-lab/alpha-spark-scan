@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import {
+  analyzeGroups,
   filterClosedFutureCandles,
   getCandlesClosedInsideWindow,
   getCandleCloseTime,
@@ -148,14 +149,84 @@ test('evaluateFrozenPlan handles same-candle TP/SL as SL (conservative rule)', (
   assert.strictEqual(outcome.pnlR, -1);
 });
 
-test('classifyFrozenPlanResult counts TP1 then SL as partial win', () => {
+test('classifyFrozenPlanResult separates partial outcome from a full win', () => {
   const classification = classifyFrozenPlanResult('WIN_TP1_THEN_SL');
 
-  assert.strictEqual(classification.isWin, true);
+  assert.strictEqual(classification.isWin, false);
   assert.strictEqual(classification.isLoss, false);
   assert.strictEqual(classification.partialWin, true);
   assert.strictEqual(classification.tp1ThenSl, true);
   assert.strictEqual(classification.hasTp1, true);
+});
+
+test('evaluateFrozenPlan does not simulate a trade when the planned entry was never touched', () => {
+  const outcome = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 90,
+    takeProfits: [110],
+    futureCandles: [
+      { openTime: 1000, open: 105, high: 115, low: 104, close: 112 },
+      { openTime: 2000, open: 112, high: 120, low: 111, close: 118 }
+    ]
+  });
+
+  assert.strictEqual(outcome.result, 'NOT_FILLED');
+  assert.strictEqual(outcome.filled, false);
+  assert.strictEqual(outcome.pnlR, null);
+  assert.strictEqual(classifyFrozenPlanResult(outcome.result).notFilled, true);
+});
+
+test('evaluateFrozenPlan only measures MFE and MAE after the entry fill', () => {
+  const outcome = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 90,
+    takeProfits: [110],
+    futureCandles: [
+      { openTime: 1000, open: 120, high: 125, low: 115, close: 121 },
+      { openTime: 2000, open: 103, high: 104, low: 99, close: 101 },
+      { openTime: 3000, open: 101, high: 111, low: 100, close: 109 }
+    ]
+  });
+
+  assert.strictEqual(outcome.result, 'WIN_TP1');
+  assert.strictEqual(outcome.candlesToFill, 2);
+  assert.ok(outcome.maxFavorableR <= 1.1);
+});
+
+test('evaluateFrozenPlan does not invent partial PnL without explicit allocation weights', () => {
+  const candles = [
+    { openTime: 1000, open: 100, high: 111, low: 99, close: 109 },
+    { openTime: 2000, open: 109, high: 109, low: 89, close: 91 }
+  ];
+  const withoutPolicy = evaluateFrozenPlan({
+    side: 'LONG', entry: 100, stopLoss: 90, takeProfits: [110, 120, 130], futureCandles: candles
+  });
+  const withPolicy = evaluateFrozenPlan({
+    side: 'LONG', entry: 100, stopLoss: 90, takeProfits: [110, 120, 130], futureCandles: candles,
+    partialWeights: [0.5, 0.25, 0.25]
+  });
+
+  assert.strictEqual(withoutPolicy.result, 'WIN_TP1_THEN_SL');
+  assert.strictEqual(withoutPolicy.pnlR, null);
+  assert.strictEqual(withoutPolicy.pnlRAvailable, false);
+  assert.strictEqual(withPolicy.pnlR, 0);
+  assert.strictEqual(withPolicy.pnlRAvailable, true);
+});
+
+test('periodic stats do not count an unpriced partial outcome as a full win', () => {
+  const stats = analyzeGroups([{
+    outcome: 'WIN_TP1_THEN_SL',
+    realizedPnlR: null,
+    opportunityAudit: {}
+  }]);
+
+  assert.strictEqual(stats.overall.wins, 0);
+  assert.strictEqual(stats.overall.losses, 0);
+  assert.strictEqual(stats.overall.resolved, 0);
+  assert.strictEqual(stats.overall.unscoredOutcomes, 1);
+  assert.strictEqual(stats.overall.totalPnLR, 0);
 });
 
 test('classifyTradeType separates pullback from continuation route', () => {

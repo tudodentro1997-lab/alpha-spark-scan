@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calcADX, INDICATOR_VERSIONS } from './indicators.js';
+import { calcADX, calcRSI, calcStochasticRSI, INDICATOR_VERSIONS } from './indicators.js';
 
 function referenceAdx(candles, period = 14) {
   if (!Array.isArray(candles) || candles.length < period * 2 + 1) return null;
@@ -79,5 +79,14 @@ for (const kind of ['up', 'down', 'sideways', 'flat', 'gaps']) {
 test('ADX returns null for an insufficient sample and identifies its version', () => {
   assert.equal(calcADX(series('up', 28)), null);
   assert.equal(INDICATOR_VERSIONS.adx, 'WILDER_V2');
+});
+
+test('flat prices are neutral in RSI and stochastic RSI', () => {
+  const closes = Array.from({ length: 80 }, () => 100);
+  assert.equal(calcRSI(closes), 50);
+  assert.equal(calcStochasticRSI(closes).k, 50);
+  assert.equal(calcStochasticRSI(closes).d, 50);
+  assert.equal(INDICATOR_VERSIONS.rsi, 'WILDER_FLAT_NEUTRAL_V2');
+  assert.equal(INDICATOR_VERSIONS.stochasticRsi, 'FLAT_NEUTRAL_V2');
 });
 

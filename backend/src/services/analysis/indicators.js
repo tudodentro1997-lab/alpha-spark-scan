@@ -80,7 +80,12 @@ export function calcRSI(closes, period = 14, returnArray = false) {
   let avgGain = gains / period;
   let avgLoss = losses / period;
 
-  const getRSIValue = (g, l) => (l === 0 ? 100 : 100 - 100 / (1 + g / l));
+  const getRSIValue = (g, l) => {
+    if (g === 0 && l === 0) return 50;
+    if (l === 0) return 100;
+    if (g === 0) return 0;
+    return 100 - 100 / (1 + g / l);
+  };
   
   // Padding inicial com nulls
   for (let i = 0; i < period; i++) rsiValues.push(null);
@@ -153,7 +158,9 @@ export function calcMACD(closes, returnArrays = false) {
 // ADX — null se dados insuficientes
 // ─────────────────────────────────────────────
 export const INDICATOR_VERSIONS = Object.freeze({
-  adx: 'WILDER_V2'
+  adx: 'WILDER_V2',
+  rsi: 'WILDER_FLAT_NEUTRAL_V2',
+  stochasticRsi: 'FLAT_NEUTRAL_V2'
 });
 
 export function calcADX(klines, period = 14) {
@@ -548,7 +555,7 @@ export function calcStochasticRSI(closes, period = 14, kSmooth = 3, dSmooth = 3,
     const rsiVal = rsiValues[i];
 
     if (maxRsi - minRsi === 0) {
-      stochRsiValues[i] = 100;
+      stochRsiValues[i] = 50;
     } else {
       stochRsiValues[i] = ((rsiVal - minRsi) / (maxRsi - minRsi)) * 100;
     }

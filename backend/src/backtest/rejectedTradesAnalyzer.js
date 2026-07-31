@@ -43,8 +43,8 @@ export function evaluateRejectedTrades(rejected = [], marketBySymbol = {}, optio
   const defaultRiskPct = num(options.defaultRiskPct, 0.01);
   for (const record of rejected) {
     if (record.sideCandidate !== 'LONG' && record.sideCandidate !== 'SHORT') {
-      record.wasCorrectBlock = true;
-      record.notes = 'Sem direcao operacional.';
+      record.wasCorrectBlock = null;
+      record.notes = 'Inconclusivo: sem direcao operacional para avaliar.';
       continue;
     }
     const candles = marketBySymbol[record.symbol]?.byTimeframe?.['5m']
@@ -90,12 +90,16 @@ export function evaluateRejectedTrades(rejected = [], marketBySymbol = {}, optio
         }
       }
     }
-    record.wasCorrectBlock = record.wouldHaveWon ? false : true;
+    record.wasCorrectBlock = record.wouldHaveWon
+      ? false
+      : record.wouldHaveLost
+        ? true
+        : null;
     record.notes = record.wouldHaveWon
       ? 'Bloqueio possivelmente perdeu 1R bruto nos candles seguintes.'
       : record.wouldHaveLost
         ? 'Bloqueio evitou perda provavel.'
-        : 'Sem 1R claro dentro da janela de auditoria.';
+        : 'Inconclusivo: sem 1R claro dentro da janela de auditoria.';
   }
   return rejected;
 }

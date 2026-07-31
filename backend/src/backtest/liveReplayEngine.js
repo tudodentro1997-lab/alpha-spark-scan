@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'node:crypto';
 import axios from 'axios';
 import { evaluateFrozenPlan, num, normalizeReplaySignal } from '../services/sharedEvaluator.js';
 import { analyzeAsset } from '../services/analysis/index.js';
@@ -66,6 +67,10 @@ function sleep(ms) {
 
 function iso(ms) {
   return new Date(ms).toISOString();
+}
+
+function replayConfigHash(config = {}) {
+  return createHash('sha256').update(JSON.stringify(config)).digest('hex');
 }
 
 function cacheName(symbol, timeframe, start, end) {
@@ -363,6 +368,7 @@ function buildOpportunityAuditRow({
   futureCandles,
   horizonCandles,
   executionMode,
+  partialWeights,
   canOpen,
   hasProtection,
   blockReason
@@ -374,7 +380,8 @@ function buildOpportunityAuditRow({
     stopLoss,
     takeProfits,
     futureCandles,
-    maxCandles: horizonCandles
+    maxCandles: horizonCandles,
+    partialWeights
   });
   return {
     timestamp: iso(timestamp),
@@ -400,7 +407,9 @@ function buildOpportunityAuditRow({
     targetHit: outcome.targetHit,
     targetLevel: outcome.targetLevel,
     stopHit: outcome.stopHit,
-    pnlR: num(outcome.pnlR).toFixed(4),
+    filled: outcome.filled !== false,
+    pnlR: outcome.pnlR == null ? null : Number(outcome.pnlR).toFixed(4),
+    pnlRAvailable: outcome.pnlRAvailable !== false,
     maxFavorableR: num(outcome.maxFavorableR).toFixed(4),
     maxAdverseR: num(outcome.maxAdverseR).toFixed(4),
     candlesToResult: outcome.candlesToResult,
@@ -414,17 +423,20 @@ function buildOpportunityAuditRow({
 
 function summarizeOpportunityAudit(rows = []) {
   const valid = rows.filter(row => row.invalidReason === '');
-  const targetHits = valid.filter(row => row.targetHit).length;
-  const stopHits = valid.filter(row => row.stopHit && !row.targetHit).length;
+  const filled = valid.filter(row => row.filled !== false);
+  const targetHits = filled.filter(row => row.targetHit).length;
+  const stopHits = filled.filter(row => row.stopHit && !row.targetHit).length;
   const executable = rows.filter(row => row.wouldBeExecutable).length;
   return {
     total: rows.length,
     validPlans: valid.length,
     invalidPlans: rows.length - valid.length,
+    filledPlans: filled.length,
+    notFilledPlans: valid.length - filled.length,
     targetHits,
-    targetHitPct: valid.length ? (targetHits / valid.length) * 100 : 0,
+    targetHitPct: filled.length ? (targetHits / filled.length) * 100 : 0,
     stopHits,
-    stopHitPct: valid.length ? (stopHits / valid.length) * 100 : 0,
+    stopHitPct: filled.length ? (stopHits / filled.length) * 100 : 0,
     executable,
     watchOnly: rows.length - executable
   };
@@ -890,6 +902,9 @@ export async function runLiveReplayBinance30d(options = {}) {
               futureCandles,
               horizonCandles: targetAuditHorizonCandles,
               executionMode,
+              partialWeights: partialWeightsFor(partialModel)
+                ? Object.values(partialWeightsFor(partialModel))
+                : null,
               canOpen,
               hasProtection,
               blockReason
@@ -1060,6 +1075,33 @@ export async function runLiveReplayBinance30d(options = {}) {
         ? 'SYNTHETIC_ABLATION'
         : 'HISTORICAL_REAL',
     syntheticDerivativesUsed,
+    provenance: {
+      gitCommit: options.gitCommit || process.env.GITHUB_SHA || null,
+      gitRef: options.gitRef || process.env.GITHUB_REF_NAME || null,
+      nodeVersion: process.version,
+      platform: process.platform,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      fixedEndTime: Number.isFinite(requestedEndTime) && requestedEndTime > 0,
+      configHash: replayConfigHash({
+        days,
+        warmupDays,
+        endTime: endDecisionTime,
+        symbols: symbols.map(symbol => symbol.display),
+        marketType,
+        decisionTimeframe,
+        analysisTargetTimeframe,
+        executionTimeframe,
+        decisionSampleStep,
+        derivativesMode,
+        modes: options.modes || ['conservative', 'hunter'],
+        riskPct,
+        maxSimultaneous,
+        maxTradesPerDay,
+        feeRate,
+        defaultSlippage,
+        partialModel
+      })
+    },
     marketType,
     riskConfig: {
       initialCapital: 100,

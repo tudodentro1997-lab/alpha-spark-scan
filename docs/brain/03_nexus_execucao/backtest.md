@@ -75,6 +75,20 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 
 Melhor um backtest honesto com resultado mediano do que um backtest bonito e falso.
 
+### 2026-07-30 - Auditoria Comparativa 1.0 invalidada e instrumento corrigido
+
+- A evidencia BTC 2025 anterior foi invalidada para calibracao: o replay pulava candles intermediarios de 5m, declarava 1h mas analisava 15m e usava `decisionSampleStep=4`.
+- O workflow nao modifica mais o codigo durante a execucao e usa o commit solicitado.
+- Execucao passou a ter relogio fixo de 5m, separado da decisao/analise em 1h.
+- Entrada planejada precisa ser tocada; caso contrario o resultado e `NOT_FILLED`.
+- MFE e MAE so contam depois do fill.
+- Parcial seguida de stop nao recebe PnL inventado sem pesos explicitos de saida.
+- Bloqueio sem TP nem SL dentro da janela e inconclusivo, nao acerto.
+- Derivativos sinteticos ficam desligados no replay principal.
+- Proxima validacao exige `decisionSampleStep=1`, fim fixo, hash de configuracao e novo replay BTC 2025.
+
+Relatorio: `docs/audits/correcao_auditoria_comparativa_1.0.md`.
+
 ## Correcoes Registradas
 
 ### 2026-06-10 - Avaliador compartilhado deixa de contar MFE como lucro em expirados

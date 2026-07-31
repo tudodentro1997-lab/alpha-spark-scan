@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-07-30 - Correcao do instrumento da Auditoria Comparativa 1.0
+
+- Corrigidos relogios de execucao 5m e decisao/analise 1h no replay.
+- Workflow BTC 2025 deixou de trocar branch e aplicar patch runtime; validacao final usa `decisionSampleStep=1`.
+- Avaliador passou a distinguir `NOT_FILLED`, parciais sem PnL conhecido e blockers inconclusivos.
+- ADX Wilder, RSI/Stochastic planos, confirmacao quantitativa de volume e semantica ordinal do score foram blindados por testes.
+- Resultado do replay ganhou proveniencia e hash de configuracao.
+- Metricas antigas BTC 2025 foram marcadas como invalidas para calibracao; novo replay ainda e obrigatorio.
+
+Links: [[backtest]], [[score_e_filtros]], [[execution_watcher]], [[bugs_resolvidos]]
+
 ## 2026-07-09 - Otimização de Experiência e Layout Mobile-First
 
 - **Segmented Control na Overview**: Refatorada a tela de Overview no mobile (`MarketMacroDashboard.tsx`) para usar um controlador de abas segmentado, dividindo o conteúdo em três painéis acessíveis por toque ("Sinais & Alertas", "Análise Macro", "Portfólio"). Reduziu a rolagem vertical em mais de 75%.

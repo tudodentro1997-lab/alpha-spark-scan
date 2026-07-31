@@ -1,5 +1,29 @@
 # Bugs Resolvidos
 
+## 2026-07-30 - Replay BTC 2025 media candles, fills e bloqueios incorretamente
+
+Severidade: CRITICO
+Status: RESOLVIDO NO INSTRUMENTO; REPLAY LONGO PENDENTE
+Modulo: Backtest / Indicadores / Execution Watcher
+
+Problemas:
+- relogio de execucao pulava candles de 5m;
+- timeframe declarado e timeframe analisado divergiam;
+- entrada era presumida preenchida;
+- parcial podia receber PnL sem alocacao definida;
+- inconclusivo era contado como blocker correto;
+- workflow alterava codigo durante a propria execucao.
+
+Correcao:
+- relogios separados e testados, fill por toque, PnL parcial explicito, tri-state de bloqueio e workflow imutavel com proveniencia.
+- ADX Wilder versionado; RSI/Stochastic planos neutralizados; volume textual removido da confirmacao.
+
+Validacao:
+- 53/53 testes focados, 4/4 de score e build de producao aprovados.
+- A evidencia antiga permanece invalidada ate novo replay completo.
+
+Links: [[backtest]], [[score_e_filtros]], [[execution_watcher]]
+
 ## 2026-06-28 - Analise manual tradicional integrada ao plano dedicado por mercado
 
 Severidade: ALTO

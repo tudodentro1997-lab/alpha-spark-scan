@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { buildExecutionWatcherDecision } from '../services/scanner/executionWatcher.js';
+import { buildExecutionWatcherDecision, hasVolumeConfirmation } from '../services/scanner/executionWatcher.js';
 import { buildHybridTriggerDecision } from '../services/scanner/hybridTrigger.js';
 
 const baseAnalysis = {
@@ -27,6 +27,35 @@ const baseAnalysis = {
     orderFlow: { available: true },
   },
 };
+
+test('volume confirmation is not inferred from text or mere data availability', () => {
+  const result = hasVolumeConfirmation({
+    scoreComponents: { flowConfirmation: 0 },
+    scoreBreakdown: [{ reason: 'volume forte citado no relatorio' }],
+    institutionalFlow: {
+      long: { score: 0 },
+      orderFlow: { available: true, deltaRatio: -0.2, delta: -100 }
+    }
+  }, 'LONG');
+
+  assert.strictEqual(result.reasonMentionsVolume, true);
+  assert.strictEqual(result.orderFlowAvailable, true);
+  assert.strictEqual(result.orderFlowAligned, false);
+  assert.strictEqual(result.confirmed, false);
+});
+
+test('volume confirmation accepts explicit directionally aligned order flow', () => {
+  const result = hasVolumeConfirmation({
+    scoreComponents: { flowConfirmation: 0 },
+    institutionalFlow: {
+      short: { score: 0 },
+      orderFlow: { available: true, deltaRatio: -0.2, delta: -100 }
+    }
+  }, 'SHORT');
+
+  assert.strictEqual(result.orderFlowAligned, true);
+  assert.strictEqual(result.confirmed, true);
+});
 
 test('execution watcher keeps forming chart pattern as non-executable thesis', () => {
   const plan = buildExecutionWatcherDecision({

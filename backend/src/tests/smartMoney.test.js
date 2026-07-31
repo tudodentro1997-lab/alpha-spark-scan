@@ -912,6 +912,9 @@ test('score calibration exposes a normalized v2 shadow candidate limited by weak
   });
 
   assert.equal(result.operationalVersion, 'v1');
+  assert.equal(result.scoreInterpretation, 'ORDINAL_TECHNICAL_SCORE');
+  assert.equal(result.probabilityCalibrated, false);
+  assert.equal(result.weightsSum, 1.10);
   assert.equal(result.shadowCandidate.weightsSum, 1);
   assert.ok(result.shadowCandidate.finalConfidence <= 55);
   assert.ok(result.shadowCandidate.caps.some(cap => cap.reason === 'CRITICAL_WEAK_BLOCK'));

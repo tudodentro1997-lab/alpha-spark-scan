@@ -186,10 +186,12 @@ function resolveRealizedPnlR(signal = {}) {
   const outcome = String(signal.outcome || '').toUpperCase();
   if (!outcome || outcome === 'PENDING') return 0;
   if (outcome.includes('INVALID_PROTECTION')) return 0;
+  if (outcome.includes('THEN_SL')) {
+    return Number.isFinite(signal.realizedPnlR) ? Number(signal.realizedPnlR.toFixed(4)) : 0;
+  }
   if (outcome.includes('LOSS') || outcome.includes('SL_SAME_CANDLE')) {
     if (outcome.includes('TP')) {
-      const targetR = getTargetRewardR(signal, outcome);
-      return Number((targetR ?? 0).toFixed(4));
+      return Number.isFinite(signal.realizedPnlR) ? Number(signal.realizedPnlR.toFixed(4)) : 0;
     }
     return -1;
   }
@@ -199,6 +201,15 @@ function resolveRealizedPnlR(signal = {}) {
   }
   if (outcome.includes('EXPIRED')) return 0;
   return Number(Number(signal.pnl || 0).toFixed(4));
+}
+
+function partialWeightsFromSignal(signal = {}, targetCount = 0) {
+  const strategy = signal.managementStrategy || signal.tradeManagement || {};
+  const weights = [strategy.tp1_weight, strategy.tp2_weight, strategy.tp3_weight]
+    .slice(0, targetCount)
+    .map(Number);
+  if (weights.length !== targetCount || weights.some(weight => !Number.isFinite(weight) || weight < 0)) return null;
+  return Math.abs(weights.reduce((sum, weight) => sum + weight, 0) - 1) <= 1e-6 ? weights : null;
 }
 
 /**
@@ -256,7 +267,8 @@ async function evaluateSignal(signal) {
       stopLoss,
       takeProfits,
       futureCandles: windowCandles,
-      maxCandles: windowCandles.length
+      maxCandles: windowCandles.length,
+      partialWeights: partialWeightsFromSignal(signal, takeProfits.length)
     });
     const outcomeClass = classifyFrozenPlanResult(outcome.result);
 
@@ -273,8 +285,9 @@ async function evaluateSignal(signal) {
       targetLevel: outcome.targetLevel,
       stopHit: outcome.stopHit,
       candlesToResult: outcome.candlesToResult,
-      pnlR: Number(num(outcome.pnlR).toFixed(4)),
-      realizedPnlR: Number(num(outcome.pnlR).toFixed(4)),
+      pnlR: outcome.pnlR == null ? null : Number(outcome.pnlR.toFixed(4)),
+      realizedPnlR: outcome.pnlR == null ? null : Number(outcome.pnlR.toFixed(4)),
+      pnlRAvailable: outcome.pnlRAvailable !== false,
       potentialPnlR: Number(num(outcome.potentialPnlR ?? outcome.maxFavorableR).toFixed(4)),
       maxFavorableR: Number(num(outcome.maxFavorableR).toFixed(4)),
       maxAdverseR: Number(num(outcome.maxAdverseR).toFixed(4)),
@@ -369,6 +382,7 @@ export function analyzeGroups(signals) {
     wins: 0,
     losses: 0,
     partialWins: 0,
+    unscoredOutcomes: 0,
     tp1ThenSl: 0,
     tp1Hits: 0,
     tp2Hits: 0,
@@ -399,12 +413,18 @@ export function analyzeGroups(signals) {
       if (isPending) {
         s.pending++;
       } else {
-        s.resolved++;
-        s.totalPnLR += resolveRealizedPnlR(item);
         const outcomeMeta = classifyFrozenPlanResult(item.outcome);
-        if (outcomeMeta.isWin) {
+        const hasExplicitPartialPnl = outcomeMeta.partialWin && Number.isFinite(item.realizedPnlR);
+        const unscoredPartial = outcomeMeta.partialWin && !hasExplicitPartialPnl;
+        if (unscoredPartial) {
+          s.unscoredOutcomes++;
+        } else {
+          s.resolved++;
+          s.totalPnLR += resolveRealizedPnlR(item);
+        }
+        if (outcomeMeta.isWin || (hasExplicitPartialPnl && item.realizedPnlR > 0)) {
           s.wins++;
-        } else if (outcomeMeta.isLoss) {
+        } else if (outcomeMeta.isLoss || (hasExplicitPartialPnl && item.realizedPnlR < 0)) {
           s.losses++;
         }
         if (outcomeMeta.partialWin) {

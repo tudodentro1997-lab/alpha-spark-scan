@@ -1,5 +1,30 @@
 # Bugs Abertos
 
+## 2026-07-30 - Instalacao limpa nao reproduz toda a suite
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Dependencias / Testes
+
+- `npm test` interrompe quatro suites frontend porque `@testing-library/dom` nao e instalado como peer raiz.
+- `yahoo-finance2` esta declarado em `package.json`, mas nao possui entrada raiz reproduzivel no lockfile instalado por `npm ci` neste worktree.
+- O build frontend passa, mas a suite completa e imports backend dependentes de Yahoo nao sao reproduziveis somente com o lockfile atual.
+- Corrigir em patch separado atualizando dependencias e lockfile por instalacao limpa, sem misturar com regras quantitativas do motor.
+
+Links: [[infraestrutura]], [[testes_pre_lancamento]], [[backtest]]
+
+## 2026-07-30 - Contrato contraditorio de TP matematico qualificado
+
+Severidade: MEDIO
+Status: ABERTO; FORA DO ESCOPO DO INSTRUMENTO
+Modulo: Motor de analise / Entrada, stop e TP
+
+- O teste `getAiSignal keeps qualified mathematical TP1 diagnostic-only without structural target` exige simultaneamente alvo matematico qualificado e bloqueio por alvo matematico nao executavel.
+- A implementacao atual define `qualifiedMathematicalTP` somente quando nao existe bloqueio de execucao, tornando as duas expectativas incompatveis.
+- Nao corrigir alterando threshold ou regra operacional sem contrato de produto e replay historico separado.
+
+Links: [[entrada_stop_tp]], [[backtest]]
+
 Este arquivo registra problemas, suspeitas e riscos que ainda precisam de auditoria ou correcao.
 
 ## Modelo

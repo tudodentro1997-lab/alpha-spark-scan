@@ -23,6 +23,7 @@ Converter oportunidades do Radar em gatilhos monitoraveis, sem confundir observa
 - 1m e ruidoso; usar apenas como gatilho com contexto maior.
 - Fila prioritaria pode incluir `SCOUT_READY`, `EARLY_CONTINUATION_SCOUT`, `SQUEEZE_EXPANSION_STARTED` e `fast_discovery`.
 - Limite de execucao deve continuar separado do tamanho do Radar.
+- Confirmacao de volume/fluxo deve vir de score quantitativo ou order flow alinhado; texto explicativo e mera disponibilidade da fonte sao apenas telemetria.
 
 ## Links
 

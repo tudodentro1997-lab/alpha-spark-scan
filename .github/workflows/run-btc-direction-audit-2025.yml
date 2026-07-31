@@ -8,6 +8,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - '.github/workflows/run-btc-direction-audit-2025.yml'
       - 'docs/brain/05_historico_auditorias/btc-live-replay-trigger.md'
   workflow_dispatch:
 

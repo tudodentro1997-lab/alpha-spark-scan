@@ -3,6 +3,7 @@
 ## 2026-07-31 - Replay BTC 2025 preserva commit e branch
 
 - Corrigido o workflow para encaminhar `GIT_COMMIT` e `GIT_REF` ao passo que executa o replay oficial.
+- O workflow passou a aceitar disparo por PR quando o proprio arquivo de replay for alterado.
 - A mudanca nao altera motor, thresholds ou metodologia; evita artefato sem proveniencia do codigo executado.
 
 Links: [[backtest]], [[replay_30d_90d]]

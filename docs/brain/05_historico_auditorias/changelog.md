@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-07-31 - Replay BTC 2025 preserva commit e branch
+
+- Corrigido o workflow para encaminhar `GIT_COMMIT` e `GIT_REF` ao passo que executa o replay oficial.
+- A mudanca nao altera motor, thresholds ou metodologia; evita artefato sem proveniencia do codigo executado.
+
+Links: [[backtest]], [[replay_30d_90d]]
+
 ## 2026-07-30 - Correcao do instrumento da Auditoria Comparativa 1.0
 
 - Corrigidos relogios de execucao 5m e decisao/analise 1h no replay.

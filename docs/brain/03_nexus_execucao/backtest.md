@@ -1,5 +1,13 @@
 # Backtest
 
+## 2026-07-31 - Proveniencia obrigatoria no replay BTC 2025
+
+- O passo de execucao do workflow deve receber e persistir `GIT_COMMIT` e `GIT_REF`, alem do hash da configuracao.
+- Resultado sem commit/branch identificaveis nao pode ser usado para calibracao, mesmo quando as metricas estiverem completas.
+- O replay corrigido permanece com execucao 5m, decisao/analise 1h, `decisionSampleStep=1`, derivativos desabilitados e custos explicitos.
+
+Links: [[replay_30d_90d]], [[score_e_filtros]]
+
 Regras para backtest, replay e simulacao.
 
 ## Objetivo

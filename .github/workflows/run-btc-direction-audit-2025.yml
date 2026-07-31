@@ -185,6 +185,8 @@ jobs:
           PART: ${{ matrix.part }}
           END_TIME: ${{ matrix.end_time }}
           DAYS: ${{ matrix.days }}
+          GIT_COMMIT: ${{ github.sha }}
+          GIT_REF: ${{ github.ref_name }}
         shell: bash
         run: |
           node --max-old-space-size=6144 --input-type=module <<'NODE'

@@ -1,0 +1,318 @@
+name: Updated Motor Backtest 90d
+
+on:
+  push:
+    branches:
+      - audit/backtest-updated-motor-90d-2026-07-31
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updated-motor-backtest-90d-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FIXED_END_TIME: '1785456000000'
+  HISTORICAL_DAYS: '90'
+  WARMUP_DAYS: '60'
+  SYMBOLS: 'BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,XRPUSDT,BNBUSDT,PEPEUSDT,WIFUSDT,LINKUSDT,AVAXUSDT'
+  CVD_DISABLE_AUTOSTART: 'true'
+  NODE_ENV: test
+  TZ: UTC
+
+jobs:
+  integrity:
+    name: Updated motor + Gate Zero integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout updated motor candidate
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Checkout corrected replay harness
+        uses: actions/checkout@v4
+        with:
+          ref: research/advanced-motor-audit-manual-auto-nexus
+          path: _audit_harness
+          fetch-depth: 1
+
+      - name: Import replay harness without overwriting updated motor
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p backend/src/backtest backend/scripts backend/src/services/analysis
+          cp -R _audit_harness/backend/src/backtest/. backend/src/backtest/
+          cp _audit_harness/backend/scripts/runAdvancedMotorAudit.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/enrichAdvancedHistoricalPathModels.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/enrichAdvancedHistoricalRegimes.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/buildAdvancedStatisticalClaims.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/buildAdvancedMotorAuditReport.mjs backend/scripts/
+          cp _audit_harness/backend/src/services/analysis/indicators.js backend/src/services/analysis/indicators.js
+          cp _audit_harness/backend/src/services/analysis/indicators.test.js backend/src/services/analysis/indicators.test.js
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Record exact tested composition
+        shell: bash
+        run: |
+          mkdir -p audit_results/updated_motor_90d
+          cat > audit_results/updated_motor_90d/provenance.json <<JSON
+          {
+            "schema": "andros-updated-motor-backtest-provenance-v1",
+            "updatedMotorCommit": "${GITHUB_SHA}",
+            "updatedMotorSource": "fix/motor-consistency-launch-blockers-2026-07-29",
+            "replayHarnessSource": "research/advanced-motor-audit-manual-auto-nexus",
+            "gateZeroIndicator": "WILDER_V2 imported only as measurement-integrity correction",
+            "historicalDays": 90,
+            "warmupDays": 60,
+            "fixedEndTime": 1785456000000,
+            "fixedEndIso": "2026-07-31T00:00:00.000Z",
+            "marketType": "spot",
+            "derivativesMode": "disabled",
+            "executionTimeframe": "5m",
+            "symbols": ["BTCUSDT","ETHUSDT","SOLUSDT","DOGEUSDT","XRPUSDT","BNBUSDT","PEPEUSDT","WIFUSDT","LINKUSDT","AVAXUSDT"]
+          }
+          JSON
+
+      - name: Syntax checks
+        run: |
+          node --check backend/scripts/runAdvancedMotorAudit.mjs
+          node --check backend/scripts/enrichAdvancedHistoricalPathModels.mjs
+          node --check backend/scripts/enrichAdvancedHistoricalRegimes.mjs
+          node --check backend/src/backtest/advancedAudit/motorAdapters.js
+          node --check backend/src/backtest/liveReplayEngine.js
+
+      - name: Run replay and updated-motor contracts
+        run: >-
+          node --test
+          backend/src/backtest/replayClock.test.js
+          backend/src/backtest/economicEventDeduplicator.test.js
+          backend/src/backtest/fullDecisionExporter.test.js
+          backend/src/backtest/liveReplayEngine.test.js
+          backend/src/services/analysis/indicators.test.js
+          backend/src/backtest/advancedAudit/advancedAudit.test.js
+          backend/src/backtest/advancedAudit/pathLevelSimulator.test.js
+          backend/src/backtest/advancedAudit/walkForward.test.js
+          backend/src/backtest/advancedAudit/statisticalClaims.test.js
+          backend/src/backtest/advancedAudit/historicalRegimeLabeler.test.js
+          backend/src/tests/closedCandleNormalizer.test.js
+          backend/src/tests/executionWatcher.test.js
+          backend/src/tests/motorConsistencyContracts.test.js
+          backend/src/tests/autoSignalFeedService.test.js
+
+      - name: Upload integrity provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-motor-90d-integrity
+          path: audit_results/updated_motor_90d/provenance.json
+          if-no-files-found: error
+          retention-days: 90
+
+  historical:
+    name: Historical 90d ${{ matrix.timeframe }}
+    needs: integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        timeframe: [5m, 15m, 1h, 4h]
+
+    steps:
+      - name: Checkout updated motor candidate
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Checkout corrected replay harness
+        uses: actions/checkout@v4
+        with:
+          ref: research/advanced-motor-audit-manual-auto-nexus
+          path: _audit_harness
+          fetch-depth: 1
+
+      - name: Import replay harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p backend/src/backtest backend/scripts backend/src/services/analysis
+          cp -R _audit_harness/backend/src/backtest/. backend/src/backtest/
+          cp _audit_harness/backend/scripts/runAdvancedMotorAudit.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/enrichAdvancedHistoricalPathModels.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/enrichAdvancedHistoricalRegimes.mjs backend/scripts/
+          cp _audit_harness/backend/src/services/analysis/indicators.js backend/src/services/analysis/indicators.js
+          cp _audit_harness/backend/src/services/analysis/indicators.test.js backend/src/services/analysis/indicators.test.js
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run six engine-mode blocks with shared candle cache
+        shell: bash
+        env:
+          NODE_OPTIONS: --max-old-space-size=7168
+          TIMEFRAME: ${{ matrix.timeframe }}
+        run: |
+          set -euo pipefail
+          first=1
+          for engine in MANUAL AUTOMATIC NEXUS; do
+            for mode in conservative hunter; do
+              run_dir="audit_results/updated_motor_90d/historical/${engine}_${TIMEFRAME}_${mode}"
+              refresh_arg=""
+              if [ "$first" = "1" ]; then
+                refresh_arg="--refresh"
+                first=0
+              fi
+              echo "=== Running $engine $TIMEFRAME $mode ==="
+              node backend/scripts/runAdvancedMotorAudit.mjs \
+                --engine="$engine" \
+                --mode="$mode" \
+                --decision-timeframe="$TIMEFRAME" \
+                --days="$HISTORICAL_DAYS" \
+                --warmup-days="$WARMUP_DAYS" \
+                --end-time="$FIXED_END_TIME" \
+                --seed=0 \
+                --symbols="$SYMBOLS" \
+                --output-dir="$run_dir" \
+                $refresh_arg
+              node backend/scripts/enrichAdvancedHistoricalPathModels.mjs \
+                --run-dir="$run_dir" \
+                --horizon-candles=576
+              node backend/scripts/enrichAdvancedHistoricalRegimes.mjs \
+                --run-dir="$run_dir" \
+                --past-candles=96 \
+                --future-candles=96
+            done
+          done
+
+      - name: Validate block manifests and refuse partial output
+        shell: bash
+        env:
+          TIMEFRAME: ${{ matrix.timeframe }}
+        run: |
+          set -euo pipefail
+          test "$(find audit_results/updated_motor_90d/historical -type f | wc -l)" -gt 0
+          grep -R '"status": "COMPLETE"' audit_results/updated_motor_90d/historical >/dev/null
+          if grep -R '"lookaheadPass": false' audit_results/updated_motor_90d/historical; then
+            echo 'Lookahead failure found'
+            exit 1
+          fi
+
+      - name: Upload timeframe block
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-motor-90d-historical-${{ matrix.timeframe }}
+          path: audit_results/updated_motor_90d/historical
+          if-no-files-found: error
+          retention-days: 90
+
+  final-report:
+    name: Consolidate updated motor 90d report
+    needs: historical
+    if: ${{ always() && needs.historical.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout updated motor candidate
+        uses: actions/checkout@v4
+
+      - name: Checkout report builders
+        uses: actions/checkout@v4
+        with:
+          ref: research/advanced-motor-audit-manual-auto-nexus
+          path: _audit_harness
+          fetch-depth: 1
+
+      - name: Import report builders
+        shell: bash
+        run: |
+          mkdir -p backend/scripts
+          cp _audit_harness/backend/scripts/buildAdvancedStatisticalClaims.mjs backend/scripts/
+          cp _audit_harness/backend/scripts/buildAdvancedMotorAuditReport.mjs backend/scripts/
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Download all historical artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: updated-motor-90d-historical-*
+          path: collected_updated_motor_90d
+          merge-multiple: false
+
+      - name: Build walk-forward and engine comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit_results/updated_motor_90d/final_report
+          node backend/scripts/buildAdvancedStatisticalClaims.mjs \
+            --input-root=collected_updated_motor_90d \
+            --output-dir=audit_results/updated_motor_90d/final_report/statistical_claims
+          node backend/scripts/buildAdvancedMotorAuditReport.mjs \
+            --input-root=collected_updated_motor_90d \
+            --output-dir=audit_results/updated_motor_90d/final_report
+          find collected_updated_motor_90d -type f | sort > audit_results/updated_motor_90d/final_report/artifact_inventory.txt
+          cat > audit_results/updated_motor_90d/final_report/run_scope.json <<JSON
+          {
+            "testedCommit": "${GITHUB_SHA}",
+            "updatedMotorBranch": "fix/motor-consistency-launch-blockers-2026-07-29",
+            "days": 90,
+            "warmupDays": 60,
+            "fixedEndIso": "2026-07-31T00:00:00.000Z",
+            "engines": ["MANUAL", "AUTOMATIC", "NEXUS"],
+            "timeframes": ["5m", "15m", "1h", "4h"],
+            "modes": ["conservative", "hunter"],
+            "market": "spot",
+            "derivatives": "disabled",
+            "executionTimeframe": "5m",
+            "resultPolicy": "No verdict is valid if any required historical block failed"
+          }
+          JSON
+
+      - name: Upload consolidated result
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-motor-90d-final-report
+          path: audit_results/updated_motor_90d/final_report
+          if-no-files-found: error
+          retention-days: 90
+
+  failure-verdict:
+    name: Refuse false success
+    needs: [integrity, historical, final-report]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate required jobs
+        env:
+          INTEGRITY: ${{ needs.integrity.result }}
+          HISTORICAL: ${{ needs.historical.result }}
+          FINAL: ${{ needs.final-report.result }}
+        run: |
+          echo "integrity=$INTEGRITY historical=$HISTORICAL final=$FINAL"
+          test "$INTEGRITY" = "success"
+          test "$HISTORICAL" = "success"
+          test "$FINAL" = "success"

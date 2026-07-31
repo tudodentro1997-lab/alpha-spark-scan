@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - audit/backtest-updated-motor-90d-2026-07-31
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:

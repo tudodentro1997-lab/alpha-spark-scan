@@ -1,0 +1,33 @@
+name: Runner Probe Updated Backtest
+
+on:
+  push:
+    branches:
+      - audit/backtest-updated-motor-90d-2026-07-31
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "ubuntu runner started"
+
+  ubuntu-slim:
+    runs-on: ubuntu-slim
+    steps:
+      - run: echo "ubuntu slim runner started"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: echo "windows runner started"
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - run: echo "macos runner started"

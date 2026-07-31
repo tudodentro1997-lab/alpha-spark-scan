@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-07-31 - Replay BTC 2025 corrigido concluido
+
+- Baixados e validados candles oficiais Binance Vision de maio/2024 a dezembro/2025 para warmup e teste.
+- Executados Q1-Q4 de 2025 com decisao/analise 1h, execucao 5m, sample step 1 e derivativos desligados.
+- Integridade passou: 8.760 decisoes, 105.120 ticks 5m e zero lookahead por modo.
+- Nenhum trade foi executado; planos bloqueados ficaram negativos no contrafactual anual.
+- Adicionados scripts reproduziveis para cache, replay trimestral e consolidacao.
+- Relatorio: `docs/audits/replay_btc_2025_corrigido_2026-07-31.md`.
+
+Links: [[backtest]], [[replay_30d_90d]], [[execution_watcher]]
+
 ## 2026-07-31 - Replay BTC 2025 preserva commit e branch
 
 - Corrigido o workflow para encaminhar `GIT_COMMIT` e `GIT_REF` ao passo que executa o replay oficial.

@@ -1,5 +1,21 @@
 # Bugs Abertos
 
+## 2026-07-31 - Replay BTC 2025 nao converte nenhum plano direcional em entrada
+
+Severidade: ALTO
+Status: ABERTO; EXIGE SHADOW PAREADO
+Modulo: Execution Watcher / Hybrid Trigger / Timing
+
+- No replay corrigido, cada modo processou 8.760 decisoes e mais de 1.070 planos direcionais validos, mas abriu 0 trades.
+- Mais de 72% dos planos validos foram bloqueados por `ENTRY_TOO_LATE_WAIT_PULLBACK`; 94-98 chegaram a `SCOUT_READY`, mas terminaram como `EXECUTION_ENGINE_NOT_READY` no gatilho final.
+- Forcar todos os planos bloqueados nao e solucao: o contrafactual anual ficou com PF abaixo de 1 nos dois modos.
+- Corrigir primeiro o acompanhamento persistente de `WAIT_PULLBACK` e `SCOUT_READY`, usando reentrada propria e microgatilho 5m, sem remover blockers globalmente.
+- Validar por shadow pareado, deduplicacao de evento, portfolio e walk-forward antes de mudar producao.
+
+Evidencia: `docs/audits/replay_btc_2025_corrigido_2026-07-31.md`.
+
+Links: [[execution_watcher]], [[backtest]], [[replay_30d_90d]]
+
 ## 2026-07-30 - Instalacao limpa nao reproduz toda a suite
 
 Severidade: ALTO

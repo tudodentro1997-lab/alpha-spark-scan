@@ -9,6 +9,22 @@
 
 Links: [[replay_30d_90d]], [[score_e_filtros]]
 
+## 2026-07-31 - Replay BTC 2025 corrigido concluido
+
+- Fonte oficial Binance Vision Futures, BTCUSDT, ano civil de 2025.
+- Por modo: 8.760 decisoes 1h e 105.120 candles de execucao 5m, com zero lookahead.
+- Q1 repetido produziu o mesmo hash deterministico apos excluir somente campos de geracao.
+- Conservador: 1.077 planos direcionais, 0 trades, contrafactual -21,06R e PF 0,9250.
+- Cacador: 1.081 planos direcionais, 0 trades, contrafactual -8,31R e PF 0,9711.
+- O contrafactual nao e PnL de carteira; os snapshots se sobrepoem e todos estavam bloqueados.
+- Principal gargalo: `ENTRY_TOO_LATE_WAIT_PULLBACK` em mais de 72% dos planos validos, seguido do contrato `EXECUTION_ENGINE_NOT_READY`.
+- Q3 foi fortemente negativo e Q4 fortemente positivo, evidenciando dependencia de regime.
+- Veredito: instrumento aprovado; motor continua NO-GO para execucao automatica e recalibracao direta.
+
+Relatorio: `docs/audits/replay_btc_2025_corrigido_2026-07-31.md`.
+
+Links: [[replay_30d_90d]], [[execution_watcher]], [[entrada_stop_tp]], [[score_e_filtros]]
+
 Regras para backtest, replay e simulacao.
 
 ## Objetivo

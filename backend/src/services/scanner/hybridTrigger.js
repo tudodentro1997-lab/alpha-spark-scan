@@ -783,6 +783,8 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     alphaEntryScore: dynamicAlphaEntryScore,
     triggerScore: Math.min(100, Math.round(triggerScore)),
     reason,
+    fullBlockReason: fullHardReason,
+    scoutBlockReason: scoutHardReason,
     displayReason: translateDecisionReason(reason),
     reasons,
     displayReasons: translateReasonList(reasons),

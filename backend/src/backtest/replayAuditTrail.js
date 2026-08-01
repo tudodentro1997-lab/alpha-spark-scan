@@ -19,8 +19,16 @@ const ENGINE_FINGERPRINT_FILES = [
   'backend/src/services/analysis/earlyMoveEngine.js',
   'backend/src/services/analysis/entryTimingEngine.js',
   'backend/src/services/analysis/decisionEngine.js',
+  'backend/src/services/analysis/scoreCalibration.js',
+  'backend/src/services/analysis/smartMoney.js',
+  'backend/src/services/analysis/indicators.js',
+  'backend/src/services/analysis/setupAwarePlanBuilder.js',
+  'backend/src/services/analysis/zoneEngine.js',
   'backend/src/services/analysis/tradeContextClassifier.js',
   'backend/src/services/scanner/executionWatcher.js',
+  'backend/src/services/scanner/hybridTrigger.js',
+  'backend/src/services/scanner/entryTriggerEngine.js',
+  'backend/src/services/scanner/regimeExecutionPlanBuilder.js',
   'backend/src/backtest/liveReplayEngine.js',
   'backend/src/backtest/tradeSimulator.js',
   'backend/src/backtest/noLookaheadValidator.js'
@@ -248,7 +256,8 @@ export function buildDecisionAuditTrail({
   plan = {},
   btcBias = null,
   riskConfig = {},
-  analysisHistoryPolicy = {}
+  analysisHistoryPolicy = {},
+  replayConfig = {}
 } = {}) {
   const dataIntegrity = buildDataIntegritySnapshot({
     closedByTimeframe: replay.closedByTimeframe,
@@ -262,6 +271,7 @@ export function buildDecisionAuditTrail({
     watcherOptions: mode.watcherOptions,
     analysisOptions: mode.analysisOptions,
     analysisHistoryPolicy,
+    replayConfig,
     riskConfig
   });
 
@@ -310,6 +320,8 @@ export function buildDecisionAuditTrail({
 }
 
 function compactAnalysisSummary(analysis = {}) {
+  const hybrid = analysis.hybridTrigger || {};
+  const timing = analysis.entryTiming || {};
   return {
     side: normalizeSide(analysis.rawSignal || analysis.signal),
     signal: analysis.signal || null,
@@ -321,7 +333,12 @@ function compactAnalysisSummary(analysis = {}) {
     marketContext: analysis.tradeContext?.marketContext || null,
     dominantRegime: analysis.marketRegime?.dominantRegime || null,
     regimeAction: analysis.marketRegime?.action || null,
-    entryTimingPhase: analysis.entryTiming?.phase || analysis.entryTiming?.entryPhase || null,
+    entryTimingPhase: timing.phase || timing.entryPhase || null,
+    entryTimingAction: timing.action || null,
+    entryTimingBlocked: timing.blocked === true,
+    entryTimingMetrics: timing.metrics || timing.details || null,
+    flowConfirmation: round(num(analysis.scoreComponents?.flowConfirmation), 3),
+    flowDataAvailable: analysis.scoreComponents?.flowDataAvailable ?? null,
     earlyMove: analysis.earlyMove ? {
       available: analysis.earlyMove.available === true,
       direction: analysis.earlyMove.direction || null,
@@ -330,6 +347,8 @@ function compactAnalysisSummary(analysis = {}) {
       extended: analysis.earlyMove.extended === true
     } : null,
     entry: round(num(analysis.entryPrice, num(analysis.tradeStrategy?.plannedEntry))),
+    plannedEntry: round(num(analysis.tradeStrategy?.plannedEntry, num(analysis.plannedEntry))),
+    analysisPrice: round(num(analysis.analysisPrice, num(analysis.price))),
     stopLoss: round(num(analysis.tradeStrategy?.stopLoss)),
     takeProfit1: round(num(analysis.tradeStrategy?.takeProfit)),
     takeProfit2: round(num(analysis.tradeStrategy?.takeProfit2)),
@@ -337,6 +356,18 @@ function compactAnalysisSummary(analysis = {}) {
     hasStructuralTP1: analysis.hasStructuralTP1 === true || analysis.tradeStrategy?.hasStructuralTP1 === true,
     executionBlockers: (analysis.executionBlockers || []).slice(0, 8),
     executionWarnings: (analysis.executionWarnings || []).slice(0, 8),
+    hybridTrigger: hybrid.version ? {
+      allowed: hybrid.allowed === true,
+      executionMode: hybrid.executionMode || null,
+      signal: normalizeSide(hybrid.signal),
+      triggerScore: round(num(hybrid.triggerScore), 3),
+      reason: hybrid.reason || null,
+      fullBlockReason: hybrid.fullBlockReason || null,
+      scoutBlockReason: hybrid.scoutBlockReason || null,
+      blockers: (hybrid.blockers || []).slice(0, 8),
+      checks: hybrid.checks || null,
+      replayMicroTimeframe: hybrid.replayMicroTimeframe || null
+    } : null,
     reason: analysis.reason || analysis.signalReason || analysis.noTradeReason || ''
   };
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-08-01 - Replay BTC 2025 reprovado para paridade operacional
+
+- Confirmado que os 105.120 ticks 5m alimentavam apenas posicoes ja abertas.
+- Watcher e microgatilho rodaram somente nos 8.760 pontos de decisao 1h.
+- `previousPlan` nao era preservado, impedindo acompanhar `WAIT_PULLBACK` e `SCOUT_READY` como no Radar real.
+- O resultado de zero trades foi reclassificado como invalido para medir execucao operacional.
+- Registrado conflito entre direcao final, early move, lifecycle e entry timing; nenhuma regra quantitativa foi alterada.
+- Confirmado descarte indevido do ultimo candle fechado no microgatilho do replay.
+- Confirmado que o contrafactual de pullback usou preco atual no lugar da zona planejada.
+- Confirmadas perdas de outcomes de ordens pendentes e ausencia dos gates finais de producao.
+- Adicionada telemetria de motivos FULL/SCOUT, timing, fluxo e entrada planejada; ampliado o fingerprint do motor.
+
+Links: [[backtest]], [[replay_30d_90d]], [[execution_watcher]], [[bugs_abertos]]
+
 ## 2026-07-31 - Replay BTC 2025 corrigido concluido
 
 - Baixados e validados candles oficiais Binance Vision de maio/2024 a dezembro/2025 para warmup e teste.

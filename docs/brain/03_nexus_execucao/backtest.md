@@ -91,6 +91,21 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 - Registrar alteracao em [[changelog]].
 - Registrar decisao estrutural em [[decisoes_importantes]].
 
+## Paridade operacional do Radar
+
+- Processar todo candle de 5m no simulador de posicoes nao basta para validar o Radar.
+- O replay precisa separar tres relogios: decisao/contexto, watcher persistente e microgatilho.
+- Uma tese criada no relogio de decisao deve preservar `previousPlan` e ser reavaliada em cada candle fechado do relogio de trigger ate confirmar, invalidar ou expirar.
+- O manifesto deve contar separadamente `positionExecutionTicks`, `watcherEvaluations` e `microTriggerEvaluations`.
+- Um replay com watcher/microgatilho avaliados somente no timeframe macro nao pode ser usado para afirmar quantos trades seriam executados.
+
+### 2026-08-01 - Replay BTC 2025 falhou na paridade do watcher
+
+- `liveReplayEngine.js` entregou todos os candles 5m ao `TradeSimulator`, mas o `continue` do relogio de decisao impediu watcher e microgatilho de rodarem entre as analises de 1h.
+- `buildExecutionWatcherDecision()` recebeu `previousPlan=null` em todos os pontos.
+- O resultado de zero trades foi reclassificado como invalido para medir execucao operacional.
+- Anti-lookahead, candles fechados e reprodutibilidade permanecem aprovados para os escopos que realmente foram testados.
+
 ## Risco Conhecido
 
 - A suite completa `binanceExecutor.test.js` tem falhas legadas ligadas a `ExchangeRegistry` nao inicializado em alguns testes antigos.

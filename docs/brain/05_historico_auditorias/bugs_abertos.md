@@ -403,3 +403,74 @@ Plano de correcao: Criar suites separadas de paridade para scanner, FULL, scout 
 Links:
 - [[calibracao_motor_sinais_2026_06_14]]
 - [[backtest]]
+### 2026-08-01 - Replay nao acompanha watcher e microgatilho em 5m
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Backtest / Radar / Execution Watcher
+Arquivo(s): `backend/src/backtest/liveReplayEngine.js`
+Descricao: O replay processa candles 5m apenas no `TradeSimulator`, mas executa watcher e microgatilho somente quando `tick.shouldAnalyze` e verdadeiro. Com decisao 1h, oportunidades nao sao reavaliadas nos candles intermediarios. O replay tambem passa `previousPlan=null` em todas as chamadas do watcher.
+Impacto: Estados `WAIT_PULLBACK` e `SCOUT_READY` nao evoluem como no Radar real; o resultado de zero trades e a taxa de conversao para entrada ficam tecnicamente invalidos.
+Plano de correcao: Persistir teses por identidade de mercado, preservar `previousPlan`, reavaliar watcher/microgatilho em cada candle 5m fechado e adicionar testes de transicao entre decisoes macro.
+Links:
+- [[backtest]]
+- [[execution_watcher]]
+- [[replay_30d_90d]]
+
+### 2026-08-01 - Direcao final conflita com early move e lifecycle
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Motor de analise / Direcao / Entry Timing
+Arquivo(s): `backend/src/services/analysis/decisionEngine.js`, `backend/src/services/analysis/entryTimingEngine.js`, `backend/src/services/analysis/index.js`
+Descricao: No replay BTC 2025 Conservador, 265 de 1.077 teses direcionais tinham `earlyMove.direction` e `movementLifecycle.direction` opostos a decisao final. Foram classificados 885 casos como `TOO_LATE_WAIT_PULLBACK`; 785 tinham baixo `lateEntryRisk` no lifecycle e early move nao estendido.
+Impacto: Autoridades internas podem discordar sem uma classificacao explicita de conflito; o timing pode bloquear uma tese com base em `plannedEntry` enquanto a saida publica mostra `entry` no preco atual.
+Plano de correcao: Exportar as metricas completas de entry timing, medir a origem da direcao por familia e testar uma politica de conflito em shadow antes de qualquer mudanca de threshold.
+Links:
+- [[motor_visao_geral]]
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+
+### 2026-08-01 - Replay remove candle fechado do microgatilho
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Backtest / Micro Trigger
+Arquivo(s): `backend/src/backtest/liveReplayEngine.js`, `backend/src/services/scanner/hybridTrigger.js`
+Descricao: O replay entrega arrays compostos apenas por candles fechados, mas o microgatilho remove sempre o ultimo item com `slice(0, -1)`. O candle mais recente e valido e descartado.
+Impacto: O gatilho e avaliado uma vela atrasado e pode perder rompimento, reclaim, deslocamento e expansao de volume.
+Plano de correcao: Formalizar o contrato de entrada do microgatilho (`closed_only` ou `includes_open_tail`) e testar ambos sem alterar o comportamento live.
+Links: [[backtest]], [[execution_watcher]]
+
+### 2026-08-01 - Pullback contrafactual usa preco atual em vez da zona planejada
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Backtest / Entrada / Pullback
+Arquivo(s): `backend/src/services/analysis/smartMoney.js`, `backend/src/backtest/liveReplayEngine.js`, `backend/src/backtest/tradeSimulator.js`
+Descricao: O motor retorna `entryPrice` no preco atual e `plannedEntry` na zona operacional. O replay prioriza `entryPrice`; ao simular pullback, a ordem pendente e criada no preco atual.
+Impacto: Fill, risco, PF e expectancy dos pullbacks bloqueados nao representam o plano aguardado pelo motor.
+Plano de correcao: Congelar a tese com zona e criar ordem pendente no nivel planejado somente quando o watcher confirmar que a tese continua valida.
+Links: [[entrada_stop_tp]], [[backtest]], [[replay_30d_90d]]
+
+### 2026-08-01 - Simulador perde outcomes de ordens pendentes
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Trade Simulator
+Arquivo(s): `backend/src/backtest/tradeSimulator.js`
+Descricao: Ordens pendentes expiradas, invalidadas antes do fill ou cujo TP foi atingido sem fill sao removidas sem registro `NOT_FILLED`. O limite diario e consumido na criacao, antes do preenchimento, e pendentes no fim do replay nao sao finalizadas.
+Impacto: Funil, fill rate, limite diario e contagem de resultados ficam incorretos.
+Plano de correcao: Criar ledger de pending outcomes, contar trade no fill e finalizar pendentes no encerramento do replay.
+Links: [[backtest]], [[replay_30d_90d]]
+
+### 2026-08-01 - Replay nao reproduz gates finais da producao
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Paridade de execucao
+Arquivo(s): `backend/src/backtest/liveReplayEngine.js`, `backend/src/services/scanner/radarService.js`, `backend/src/services/autoSignalFeedService.js`, `backend/src/services/binanceExecutor.js`
+Descricao: O replay abre apos watcher/hibrido e um Risk Guard simplificado. Producao ainda aplica Opportunity Quality Gate, contrato dos Sinais Automaticos, Risk Guard do executor e filtro de sessao.
+Impacto: Mesmo depois de corrigir o microgatilho, o numero de trades simulados pode divergir do fluxo real.
+Plano de correcao: Extrair contratos puros e reutiliza-los no replay, deixando I/O e ordem real fora da simulacao.
+Links: [[backtest]], [[execution_watcher]]

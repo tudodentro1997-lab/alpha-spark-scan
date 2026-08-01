@@ -839,7 +839,15 @@ export async function runLiveReplayBinance30d(options = {}) {
               plan,
               btcBias,
               riskConfig: simulator.getRiskConfig(),
-              analysisHistoryPolicy
+              analysisHistoryPolicy,
+              replayConfig: {
+                decisionTimeframe,
+                analysisTargetTimeframe,
+                executionTimeframe,
+                decisionSampleStep,
+                derivativesMode,
+                marketType
+              }
             }));
           }
           return auditTrail;

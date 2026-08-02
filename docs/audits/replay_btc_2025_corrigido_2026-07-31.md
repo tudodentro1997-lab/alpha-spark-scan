@@ -1,5 +1,7 @@
 # Replay BTC/USDT 2025 Corrigido
 
+> Atualizacao de 02/08/2026: o gate operacional foi refeito com watcher persistente, reanalise 5m, microgatilho historico real de 1m e semanal real. Consulte `docs/audits/replay_operacional_causa_raiz_2026-08-02.md`. As metricas operacionais antigas desta pagina permanecem apenas como historico do instrumento defeituoso.
+
 **Data:** 31/07/2026  
 **Branch:** `fix/auditoria-comparativa-measuring-instrument-1.0`  
 **Commit executado:** `304d2aabdd03f1d1f35972e527fb35fdac5f47dc`  

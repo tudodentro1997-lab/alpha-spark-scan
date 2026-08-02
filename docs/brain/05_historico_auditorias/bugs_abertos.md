@@ -406,12 +406,13 @@ Links:
 ### 2026-08-01 - Replay nao acompanha watcher e microgatilho em 5m
 
 Severidade: CRITICO
-Status: ABERTO
+Status: CORRIGIDO NA BRANCH; AGUARDA MERGE E REGRESSAO 90D
 Modulo: Backtest / Radar / Execution Watcher
 Arquivo(s): `backend/src/backtest/liveReplayEngine.js`
 Descricao: O replay processa candles 5m apenas no `TradeSimulator`, mas executa watcher e microgatilho somente quando `tick.shouldAnalyze` e verdadeiro. Com decisao 1h, oportunidades nao sao reavaliadas nos candles intermediarios. O replay tambem passa `previousPlan=null` em todas as chamadas do watcher.
 Impacto: Estados `WAIT_PULLBACK` e `SCOUT_READY` nao evoluem como no Radar real; o resultado de zero trades e a taxa de conversao para entrada ficam tecnicamente invalidos.
 Plano de correcao: Persistir teses por identidade de mercado, preservar `previousPlan`, reavaliar watcher/microgatilho em cada candle 5m fechado e adicionar testes de transicao entre decisoes macro.
+Atualizacao 2026-08-02: implementado. O tick de decisao tambem deixou de avaliar a tese antiga antes da atualizacao macro. Smoke 7d e Q1 90d concluiram sem erro de reanalise.
 Links:
 - [[backtest]]
 - [[execution_watcher]]
@@ -434,23 +435,25 @@ Links:
 ### 2026-08-01 - Replay remove candle fechado do microgatilho
 
 Severidade: CRITICO
-Status: ABERTO
+Status: CORRIGIDO NA BRANCH; AGUARDA MERGE E REGRESSAO 90D
 Modulo: Backtest / Micro Trigger
 Arquivo(s): `backend/src/backtest/liveReplayEngine.js`, `backend/src/services/scanner/hybridTrigger.js`
 Descricao: O replay entrega arrays compostos apenas por candles fechados, mas o microgatilho remove sempre o ultimo item com `slice(0, -1)`. O candle mais recente e valido e descartado.
 Impacto: O gatilho e avaliado uma vela atrasado e pode perder rompimento, reclaim, deslocamento e expansao de volume.
 Plano de correcao: Formalizar o contrato de entrada do microgatilho (`closed_only` ou `includes_open_tail`) e testar ambos sem alterar o comportamento live.
+Atualizacao 2026-08-02: criado contrato `CLOSED_ONLY`; replay passou a usar 1m historico real. O smoke mostrou que o proxy de 5m superestimava confirmacoes.
 Links: [[backtest]], [[execution_watcher]]
 
 ### 2026-08-01 - Pullback contrafactual usa preco atual em vez da zona planejada
 
 Severidade: CRITICO
-Status: ABERTO
+Status: CORRIGIDO NA BRANCH; AGUARDA MERGE E REGRESSAO 90D
 Modulo: Backtest / Entrada / Pullback
 Arquivo(s): `backend/src/services/analysis/smartMoney.js`, `backend/src/backtest/liveReplayEngine.js`, `backend/src/backtest/tradeSimulator.js`
 Descricao: O motor retorna `entryPrice` no preco atual e `plannedEntry` na zona operacional. O replay prioriza `entryPrice`; ao simular pullback, a ordem pendente e criada no preco atual.
 Impacto: Fill, risco, PF e expectancy dos pullbacks bloqueados nao representam o plano aguardado pelo motor.
 Plano de correcao: Congelar a tese com zona e criar ordem pendente no nivel planejado somente quando o watcher confirmar que a tese continua valida.
+Atualizacao 2026-08-02: replay usa `plannedEntry` para setups de pullback e mantem entrada corrente para continuacao. Teste focado passou.
 Links: [[entrada_stop_tp]], [[backtest]], [[replay_30d_90d]]
 
 ### 2026-08-01 - Simulador perde outcomes de ordens pendentes
@@ -474,3 +477,26 @@ Descricao: O replay abre apos watcher/hibrido e um Risk Guard simplificado. Prod
 Impacto: Mesmo depois de corrigir o microgatilho, o numero de trades simulados pode divergir do fluxo real.
 Plano de correcao: Extrair contratos puros e reutiliza-los no replay, deixando I/O e ordem real fora da simulacao.
 Links: [[backtest]], [[execution_watcher]]
+
+### 2026-08-02 - Ausencia de derivativos ainda nao tem semantica propria no gate BTC
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Hybrid Trigger / Dados de fluxo
+Arquivo(s): `backend/src/services/scanner/hybridTrigger.js`, `backend/src/backtest/liveReplayEngine.js`
+Descricao: O replay principal desabilita derivativos corretamente, mas `flowScore=0` ainda conduz ao motivo `BTC_FLOW_CONFIRMATION_REQUIRED_55`. O relatorio nao distingue no codigo do gate entre fluxo realmente fraco e fluxo historico indisponivel.
+Impacto: Zero trades no replay OHLCV-only nao pode ser projetado diretamente para o Radar live com CVD/OI/funding reais.
+Plano de correcao: Adotar disponibilidade tri-state no gate, manter o estudo principal bloqueado como `FLOW_DATA_UNAVAILABLE` e executar ablation separada sem tratar ausencia como confirmacao.
+Evidencia Q1: entre eventos microconfirmados bloqueados pelo gate de fluxo, 8/9 foram stop no Conservador e 7/7 no Cacador. Nao remover o gate globalmente.
+Links: [[backtest]], [[execution_watcher]], [[api_exchanges]]
+
+### 2026-08-02 - Deduplicacao de scouts ainda e apenas temporal
+
+Severidade: MEDIO
+Status: ABERTO
+Modulo: Backtest / Relatorio
+Arquivo(s): `backend/scripts/summarizeOperationalScoutReplay.mjs`
+Descricao: O resumo agrupa mesma direcao e setup por janela temporal, mas ainda nao usa estrutura protegida, faixa de preco e tese para formar `economicEventId`.
+Impacto: Contagens de oportunidades independentes podem variar conforme a janela de 30, 60 ou 240 minutos.
+Plano de correcao: implementar deduplicador economico deterministico e manter observacoes originais ligadas ao evento primario.
+Links: [[backtest]], [[replay_30d_90d]]

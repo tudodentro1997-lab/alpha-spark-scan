@@ -106,6 +106,19 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 - O resultado de zero trades foi reclassificado como invalido para medir execucao operacional.
 - Anti-lookahead, candles fechados e reprodutibilidade permanecem aprovados para os escopos que realmente foram testados.
 
+### 2026-08-02 - Relogio operacional, 1m e semanal corrigidos em branch
+
+- O replay passou a preservar teses e reavaliar watcher/microgatilho entre as decisoes de 1h.
+- Em tick de decisao, a tese macro e atualizada antes do gatilho; a tese antiga nao e avaliada duas vezes no mesmo timestamp.
+- O contrato `CLOSED_ONLY` preserva o ultimo candle fechado do microgatilho.
+- O replay usa 1m historico real com limite equivalente ao live e 1w real; 5m deixou de ser proxy principal e 1d deixou de fingir ser semanal.
+- Pullback usa `plannedEntry`; a direcao do hibrido so supera `NO_TRADE` depois de `allowed=true`.
+- Q1 BTC 2025: 2.160 decisoes, 25.920 ticks 5m, mais de 21 mil microavaliacoes por modo, zero lookahead e zero erro de reanalise.
+- Depois de microgatilho 1m confirmado e deduplicacao diagnostica de 60 minutos, houve 15 eventos por modo; 11 `LOSS_SL` no Conservador e 12 no Cacador.
+- Zero trades permaneceu, mas agora por gates explicitos. O resultado ainda nao mede producao live porque derivativos historicos reais e gates finais nao estao completos.
+
+Relatorio: `docs/audits/replay_operacional_causa_raiz_2026-08-02.md`.
+
 ## Risco Conhecido
 
 - A suite completa `binanceExecutor.test.js` tem falhas legadas ligadas a `ExchangeRegistry` nao inicializado em alguns testes antigos.

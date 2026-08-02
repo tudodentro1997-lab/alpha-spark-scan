@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-08-02 - Replay operacional passa a usar watcher persistente e microgatilho 1m real
+
+- Separados contexto 1h, execucao 5m e microgatilho 1m.
+- Corrigida a dupla avaliacao da tese antiga nos ticks de decisao.
+- O ultimo candle fechado deixou de ser descartado no contrato de replay.
+- Pullbacks passaram a congelar `plannedEntry` e a direcao hibrida so e usada depois da aprovacao.
+- Semanal real substituiu a copia indevida dos candles diarios.
+- A promocao de early move foi centralizada em modulo puro compartilhado entre Radar e replay.
+- Q1 BTC 2025 foi refeito: 15 eventos microconfirmados deduplicados por modo, com 11/12 stops e zero trades liberados.
+- Nenhum threshold, peso, score ou comportamento de ordem real foi alterado.
+
+Links: [[backtest]], [[execution_watcher]], [[replay_30d_90d]], [[bugs_abertos]]
+
 ## 2026-08-01 - Replay BTC 2025 reprovado para paridade operacional
 
 - Confirmado que os 105.120 ticks 5m alimentavam apenas posicoes ja abertas.

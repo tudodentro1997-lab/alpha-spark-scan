@@ -32,3 +32,14 @@ Converter oportunidades do Radar em gatilhos monitoraveis, sem confundir observa
 - [[multi_timeframe]]
 - [[risk_guard]]
 - [[nexus_execucao]]
+
+## Validacao operacional em replay - 2026-08-02
+
+- O replay passou a preservar `previousPlan` e reavaliar teses entre decisoes macro.
+- A decisao de 1h e o gatilho intermediario nao podem avaliar duas teses no mesmo timestamp: no tick horario, primeiro atualiza a tese e depois avalia uma vez.
+- O microgatilho de replay usa 30 candles historicos de 1m e contrato `CLOSED_ONLY`.
+- Q1 BTC 2025 produziu 15 eventos deduplicados com microgatilho confirmado por modo; 11 chegaram ao stop no Conservador e 12 no Cacador.
+- `BTC_FLOW_CONFIRMATION_REQUIRED_55` bloqueou 8 losses em 9 eventos Conservadores e 7 losses em 7 eventos Cacador neste recorte.
+- Isso nao valida o gate universalmente: derivativos historicos reais continuam ausentes. Ausencia precisa ser separada de valor zero em ablation propria.
+
+Relatorio: `docs/audits/replay_operacional_causa_raiz_2026-08-02.md`.

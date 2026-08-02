@@ -49,6 +49,19 @@ Replay final deve ser sem lookahead e com `decisionSampleStep=1`.
 
 Links: [[backtest]], [[execution_watcher]], [[oportunidades_perdidas]]
 
+### Gate operacional Q1 refeito - 2026-08-02
+
+- BTC/USDT Futures, 01/01/2025 a 01/04/2025.
+- 2.160 decisoes 1h e 25.920 ticks 5m por modo.
+- Watcher persistente, reanalise operacional 5m, microgatilho historico real 1m e semanal real 1w.
+- Zero lookahead e zero erro de reanalise.
+- Conservador: 21.586 microavaliacoes, 152 estados ScoutReady, zero liberados.
+- Cacador: 21.622 microavaliacoes, 166 estados ScoutReady, zero liberados.
+- Depois de microconfirmacao 1m e deduplicacao diagnostica de 60 minutos: 15 eventos por modo; 11 stops no Conservador e 12 no Cacador.
+- O resultado comprova baixa qualidade dos scouts proximos no Q1, mas nao mede a producao com fluxo historico real nem os gates finais completos.
+
+Relatorio: `docs/audits/replay_operacional_causa_raiz_2026-08-02.md`.
+
 ## Links
 
 - [[backtest]]

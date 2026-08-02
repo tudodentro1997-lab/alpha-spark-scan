@@ -386,6 +386,22 @@ test('buildHybridTriggerDecision allows scout trigger when full execution is not
   assert.ok(decision.triggerScore >= 55);
 });
 
+test('detectRegimeMicroTrigger preserves the latest candle when replay input is already closed', () => {
+  const candles = Array.from({ length: 15 }, (_, index) => ({
+    open: 100,
+    high: index === 14 ? 103 : 101,
+    low: 99.5,
+    close: index === 14 ? 102.8 : 100.2,
+    volume: index === 14 ? 300 : 100
+  }));
+  const result = detectRegimeMicroTrigger(candles, 'LONG', {
+    regime: 'TREND',
+    inputContract: 'CLOSED_ONLY'
+  });
+
+  assert.strictEqual(result.references.lastClose, 102.8);
+});
+
 test('buildHybridTriggerDecision exposes the real scout blocker separately from the full blocker', () => {
   const decision = buildHybridTriggerDecision({
     symbol: 'BTC/USDT',

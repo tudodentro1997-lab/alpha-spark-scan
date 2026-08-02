@@ -213,9 +213,16 @@ function buildRegimeRouteChecks({
   };
 }
 
-export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE') {
+function closedMicroCandles(klines = [], context = {}) {
+  if (!Array.isArray(klines) || klines.length <= 1) return [];
+  return String(context.inputContract || '').toUpperCase() === 'CLOSED_ONLY'
+    ? klines
+    : klines.slice(0, -1);
+}
+
+export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE', context = {}) {
   const direction = normalizeSignal(signal);
-  const candles = Array.isArray(klines1m) && klines1m.length > 1 ? klines1m.slice(0, -1) : [];
+  const candles = closedMicroCandles(klines1m, context);
   if (candles.length < 10 || (direction !== 'LONG' && direction !== 'SHORT')) {
     return {
       version: 'micro-trigger-v1',
@@ -288,9 +295,10 @@ export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE') {
   };
 }
 
-function microSnapshot(klines1m = []) {
-  const candles = Array.isArray(klines1m) && klines1m.length > 1
-    ? klines1m.slice(0, -1).map(candle => ({
+function microSnapshot(klines1m = [], context = {}) {
+  const source = closedMicroCandles(klines1m, context);
+  const candles = source.length
+    ? source.map(candle => ({
         open: num(candle.open),
         high: num(candle.high),
         low: num(candle.low),
@@ -372,9 +380,9 @@ function buildMicroResult({ version, direction, confirmed, score, reason, reason
   };
 }
 
-function detectMicroContinuationTrigger(klines1m = [], signal = 'NO_TRADE') {
+function detectMicroContinuationTrigger(klines1m = [], signal = 'NO_TRADE', context = {}) {
   const direction = normalizeSignal(signal);
-  const snap = microSnapshot(klines1m);
+  const snap = microSnapshot(klines1m, context);
   if (!snap.available || (direction !== 'LONG' && direction !== 'SHORT')) {
     return { version: 'micro-continuation-v1', available: false, confirmed: false, direction, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' };
   }
@@ -415,9 +423,9 @@ function detectMicroContinuationTrigger(klines1m = [], signal = 'NO_TRADE') {
   });
 }
 
-function detectMicroBreakoutTrigger(klines1m = [], signal = 'NO_TRADE') {
+function detectMicroBreakoutTrigger(klines1m = [], signal = 'NO_TRADE', context = {}) {
   const direction = normalizeSignal(signal);
-  const snap = microSnapshot(klines1m);
+  const snap = microSnapshot(klines1m, context);
   if (!snap.available || (direction !== 'LONG' && direction !== 'SHORT')) {
     return { version: 'micro-breakout-v1', available: false, confirmed: false, direction, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' };
   }
@@ -450,9 +458,9 @@ function detectMicroBreakoutTrigger(klines1m = [], signal = 'NO_TRADE') {
   });
 }
 
-function detectMicroSqueezeTrigger(klines1m = [], signal = 'NO_TRADE') {
+function detectMicroSqueezeTrigger(klines1m = [], signal = 'NO_TRADE', context = {}) {
   const direction = normalizeSignal(signal);
-  const snap = microSnapshot(klines1m);
+  const snap = microSnapshot(klines1m, context);
   if (!snap.available || (direction !== 'LONG' && direction !== 'SHORT')) {
     return { version: 'micro-squeeze-v1', available: false, confirmed: false, direction, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' };
   }
@@ -491,16 +499,16 @@ export function detectRegimeMicroTrigger(klines1m = [], signal = 'NO_TRADE', con
   const regime = context.regime || getRegimeContext(result, executionPlan).dominantRegime;
 
   if (regime === REGIME.TREND) {
-    return { ...detectMicroContinuationTrigger(klines1m, signal), regime };
+    return { ...detectMicroContinuationTrigger(klines1m, signal, context), regime };
   }
   if (regime === REGIME.BREAKOUT) {
-    return { ...detectMicroBreakoutTrigger(klines1m, signal), regime };
+    return { ...detectMicroBreakoutTrigger(klines1m, signal, context), regime };
   }
   if (regime === REGIME.SQUEEZE) {
-    return { ...detectMicroSqueezeTrigger(klines1m, signal), regime };
+    return { ...detectMicroSqueezeTrigger(klines1m, signal, context), regime };
   }
 
-  return { ...detectMicroReversalTrigger(klines1m, signal), regime: regime || REGIME.REVERSAL };
+  return { ...detectMicroReversalTrigger(klines1m, signal, context), regime: regime || REGIME.REVERSAL };
 }
 
 export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options = {}) {

@@ -71,7 +71,21 @@ try {
   if ($LASTEXITCODE -ne 0) { throw ("git diff --check falhou: {0}" -f ($check -join ' ')) }
 
   Invoke-Git -Arguments @('commit', '-m', 'chore: maintain Titan online launcher') | ForEach-Object { Write-SyncLog $_ }
-  Invoke-Git -Arguments @('push', 'origin', "HEAD:$branch") | ForEach-Object { Write-SyncLog $_ }
+
+  # The local worktree can carry older feature commits that are not ancestors
+  # of the remote launcher branch. Keep the daily push isolated from main and
+  # replace only the exact remote tip observed immediately before the push.
+  $remoteHead = @(Invoke-Git -Arguments @('ls-remote', '--heads', 'origin', $branch)) |
+    Where-Object { $_ -match "refs/heads/$([regex]::Escape($branch))$" } |
+    Select-Object -First 1
+
+  if ($remoteHead) {
+    $remoteSha = ($remoteHead -split '\s+')[0]
+    Invoke-Git -Arguments @('push', "--force-with-lease=refs/heads/$branch`:$remoteSha", 'origin', "HEAD:$branch") |
+      ForEach-Object { Write-SyncLog $_ }
+  } else {
+    Invoke-Git -Arguments @('push', 'origin', "HEAD:$branch") | ForEach-Object { Write-SyncLog $_ }
+  }
   Write-SyncLog ("Commit enviado para origin/{0}." -f $branch)
 } catch {
   Write-SyncLog ("SYNC_ERROR: {0}" -f $_.Exception.Message)

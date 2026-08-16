@@ -35,3 +35,4 @@ dist-ssr
 **/users.db
 
 audit_results/
+.titan-runtime/

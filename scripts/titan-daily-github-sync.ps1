@@ -19,7 +19,8 @@ $AllowedPaths = @(
   'scripts/start-online-titan.ps1',
   'scripts/start-online-titan.cmd',
   'scripts/titan-daily-github-sync.ps1',
-  'scripts/install-titan-automation.ps1'
+  'scripts/install-titan-automation.ps1',
+  'docs/brain/04_infra_dados/deploy_ngrok_render.md'
 )
 
 New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
@@ -43,6 +44,9 @@ function Invoke-Git {
 try {
   $branch = (Invoke-Git -Arguments @('branch', '--show-current')).Trim()
   if (-not $branch) { throw 'Nao foi possivel identificar a branch atual.' }
+  if ($branch -in @('main', 'master')) {
+    throw ("Commit automatico bloqueado na branch protegida: {0}." -f $branch)
+  }
 
   $preStaged = @(Invoke-Git -Arguments @('diff', '--cached', '--name-only'))
   if ($preStaged.Count -gt 0) {
@@ -51,18 +55,24 @@ try {
 
   $changes = @(Invoke-Git -Arguments (@('status', '--porcelain', '--') + $AllowedPaths))
   if ($changes.Count -eq 0) {
-    Write-SyncLog 'Sem alteracoes nos arquivos do launcher; nenhum commit criado.'
+    Write-SyncLog 'Sem alteracoes nos caminhos seguros; nenhum commit criado.'
     exit 0
   }
 
+  Write-SyncLog ("Alteracoes nos caminhos seguros: {0}" -f ($changes -join ', '))
   Invoke-Git -Arguments (@('add', '--') + $AllowedPaths) | Out-Null
   $staged = @(Invoke-Git -Arguments @('diff', '--cached', '--name-only'))
-  $unexpected = @($staged | Where-Object { $_ -notin $AllowedPaths })
+  $unexpected = @($staged | Where-Object {
+    $_ -notin $AllowedPaths
+  })
   if ($unexpected.Count -gt 0) {
     throw ("Staging inesperado bloqueado: {0}" -f ($unexpected -join ', '))
   }
 
-  $secretFiles = @($staged | Where-Object { $_ -match '(^|/)(\.env|.*\.pem|.*\.key)$' })
+  $secretFiles = @($staged | Where-Object {
+    $_ -match '(^|/)\.env(?:\..*)?$' -or
+      $_ -match '(^|/).*\.(?:pem|key|p12|pfx|crt)$'
+  })
   if ($secretFiles.Count -gt 0) {
     throw ("Possivel arquivo sensivel bloqueado: {0}" -f ($secretFiles -join ', '))
   }
@@ -70,7 +80,7 @@ try {
   $check = & git -C $ProjectDir diff --cached --check 2>&1
   if ($LASTEXITCODE -ne 0) { throw ("git diff --check falhou: {0}" -f ($check -join ' ')) }
 
-  Invoke-Git -Arguments @('commit', '-m', 'chore: maintain Titan online launcher') | ForEach-Object { Write-SyncLog $_ }
+  Invoke-Git -Arguments @('commit', '-m', 'chore: sync Titan safe launcher files') | ForEach-Object { Write-SyncLog $_ }
 
   # The local worktree can carry older feature commits that are not ancestors
   # of the remote launcher branch. Keep the daily push isolated from main and

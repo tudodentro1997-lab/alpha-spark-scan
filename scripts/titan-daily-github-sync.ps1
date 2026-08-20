@@ -82,20 +82,20 @@ try {
 
   Invoke-Git -Arguments @('commit', '-m', 'chore: sync Titan safe launcher files') | ForEach-Object { Write-SyncLog $_ }
 
-  # The local worktree can carry older feature commits that are not ancestors
-  # of the remote launcher branch. Keep the daily push isolated from main and
-  # replace only the exact remote tip observed immediately before the push.
+  # Do not force-push a divergent local history. A manual reconciliation is
+  # required before the scheduled task can publish again.
   $remoteHead = @(Invoke-Git -Arguments @('ls-remote', '--heads', 'origin', $branch)) |
     Where-Object { $_ -match "refs/heads/$([regex]::Escape($branch))$" } |
     Select-Object -First 1
 
   if ($remoteHead) {
     $remoteSha = ($remoteHead -split '\s+')[0]
-    Invoke-Git -Arguments @('push', "--force-with-lease=refs/heads/$branch`:$remoteSha", 'origin', "HEAD:$branch") |
-      ForEach-Object { Write-SyncLog $_ }
-  } else {
-    Invoke-Git -Arguments @('push', 'origin', "HEAD:$branch") | ForEach-Object { Write-SyncLog $_ }
+    & git -C $ProjectDir merge-base --is-ancestor $remoteSha $branch 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      throw ("Branch local divergente de origin/{0}; push automatico bloqueado para exigir reconciliacao manual." -f $branch)
+    }
   }
+  Invoke-Git -Arguments @('push', 'origin', "HEAD:$branch") | ForEach-Object { Write-SyncLog $_ }
   Write-SyncLog ("Commit enviado para origin/{0}." -f $branch)
 } catch {
   Write-SyncLog ("SYNC_ERROR: {0}" -f $_.Exception.Message)

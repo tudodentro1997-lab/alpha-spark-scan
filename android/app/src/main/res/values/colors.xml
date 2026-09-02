@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="andros_splash_background">#070A0F</color>
+    <color name="andros_icon_background">#070A0F</color>
+    <color name="andros_splash_text">#F4F6F8</color>
+    <color name="andros_splash_muted">#A8B0BA</color>
+</resources>

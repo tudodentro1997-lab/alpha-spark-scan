@@ -1,0 +1,222 @@
+{
+  "main": {
+    "id": "e219b116c6e278c4",
+    "type": "split",
+    "children": [
+      {
+        "id": "1ff7ae4897e06c2c",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "4e191c7a4bdef84b",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Visualização em gráfico"
+            }
+          }
+        ],
+        "stacked": true
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "354824f74c9d0088",
+    "type": "split",
+    "children": [
+      {
+        "id": "0acfc2844b357686",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "9cf359be841839dd",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Explorador de arquivos"
+            }
+          },
+          {
+            "id": "591ee631e465625b",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Procurar"
+            }
+          },
+          {
+            "id": "1f6e91b9dfdd5ebe",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {},
+              "icon": "lucide-bookmark",
+              "title": "Marcadores"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 200
+  },
+  "right": {
+    "id": "09b994e530e961b0",
+    "type": "split",
+    "children": [
+      {
+        "id": "b5e4523b4edd1666",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "a8faa9591921c1d6",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "collapseAll": true,
+                "extraContext": true,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Links inversos"
+            }
+          },
+          {
+            "id": "0275a15061fc6587",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "analise_manual.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Links de saída para analise_manual"
+            }
+          },
+          {
+            "id": "64c0e41e736db4d7",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Etiquetas"
+            }
+          },
+          {
+            "id": "95379a47934381ca",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "Todas as propriedades"
+            }
+          },
+          {
+            "id": "bc43bd712be015e2",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "analise_manual.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Sumário de analise_manual"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Abrir a troca rápida": false,
+      "graph:Abrir visualização em gráfico": false,
+      "canvas:Criar novo canvas": false,
+      "daily-notes:Abrir a nota de hoje": false,
+      "templates:Inserir modelo": false,
+      "command-palette:Abrir paleta de comandos": false,
+      "bases:Criar nova base": false
+    }
+  },
+  "active": "4e191c7a4bdef84b",
+  "lastOpenFiles": [
+    "mapa_mental.md",
+    "Sem título 2.canvas",
+    "03_nexus_execucao/motor_pullback.md",
+    "relatorio_auditoria_analise_manual_timing_2026_07_08.md",
+    "02_abas_produto/08_nexus_dashboard/nexus_dashboard.md",
+    "03_nexus_execucao/nexus_execucao.md",
+    "03_nexus_execucao/andros_ia/andros_ia_altcoins.md",
+    "Sem título 1.base",
+    "03_nexus_execucao/andros_ia/andros_ia_index.md",
+    "Sem título 1.canvas",
+    "03_nexus_execucao/andros_ia/andros_ia_relatorios.md",
+    "03_nexus_execucao/andros_ia/andros_ia_exaustao.md",
+    "03_nexus_execucao/andros_ia/andros_ia_lateralizacao.md",
+    "03_nexus_execucao/andros_ia/andros_ia_falsos_rompimentos.md",
+    "03_nexus_execucao/andros_ia/andros_ia_rompimentos.md",
+    "03_nexus_execucao/andros_ia/andros_ia_reversao.md",
+    "03_nexus_execucao/andros_ia_inteligente.md",
+    "03_nexus_execucao/andros_ia/andros_ia_pullback.md",
+    "Sem título.base",
+    "04_infra_dados/mercado_acoes.md",
+    "04_infra_dados/mercado_cripto.md",
+    "04_infra_dados/mercado_commodities.md",
+    "04_infra_dados/mercado_forex.md",
+    "04_infra_dados/yahoo_finance.md",
+    "02_abas_produto/05_live_pro/live_pro.md",
+    "02_abas_produto/02_sinais/sinais.md",
+    "02_abas_produto/02_sinais/varredura_automatica.md",
+    "Sem título.canvas",
+    "02_abas_produto/08_nexus_dashboard",
+    "02_abas_produto/02_sinais/busca_manual.md",
+    "02_abas_produto/01_overview/overview.md",
+    "05_historico_auditorias",
+    "04_infra_dados",
+    "03_nexus_execucao",
+    "02_abas_produto/07_ico_scanner",
+    "02_abas_produto/06_alpha_news",
+    "02_abas_produto/05_live_pro",
+    "02_abas_produto/04_analise_fundamentalista"
+  ]
+}

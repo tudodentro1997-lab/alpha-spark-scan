@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/andros_splash_background"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingStart="32dp"
+        android:paddingEnd="32dp">
+
+        <ImageView
+            android:layout_width="156dp"
+            android:layout_height="156dp"
+            android:contentDescription="@string/andros_logo_content_description"
+            android:src="@drawable/andros_splash_icon" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.32"
+            android:text="ANDROS"
+            android:textColor="@color/andros_splash_text"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="104dp"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/andros_splash_rule" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.18"
+            android:text="INTELIGENCIA DE MERCADO"
+            android:textColor="@color/andros_splash_muted"
+            android:textSize="10sp"
+            android:textStyle="normal" />
+    </LinearLayout>
+</FrameLayout>

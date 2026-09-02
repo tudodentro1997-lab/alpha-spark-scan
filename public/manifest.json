@@ -1,0 +1,28 @@
+{
+  "name": "ANDROS",
+  "short_name": "ANDROS",
+  "description": "Inteligencia artificial premium para mercados financeiros",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070A0F",
+  "theme_color": "#070A0F",
+  "lang": "pt-BR",
+  "scope": "./",
+  "icons": [
+    {
+      "src": "./brand/andros-avatar.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./brand/andros-mark.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["finance", "utilities"],
+  "screenshots": []
+}

@@ -4282,3 +4282,8 @@ Validacao:
 - `node --test backend/src/tests/scannerAutoSignalExecution.test.js` aprovado.
 - `node --test backend/src/tests/autoSignalFeedService.test.js` aprovado.
 - `npm.cmd run build` aprovado.
+
+## 2026-10-22 - Hardening de secrets pre-publicacao
+
+- Sanitizado `.env.example`, ampliado `.gitignore`, removidos segredos padrao legados e logs de senha do teste de e-mail; restaurada validacao TLS em Nodemailer.
+- Registrado bloqueio de publicacao por credenciais em historico Git. Rotacao e auditoria de todos os refs continuam pendentes. Ver [[seguranca]] e [[bugs_abertos]].

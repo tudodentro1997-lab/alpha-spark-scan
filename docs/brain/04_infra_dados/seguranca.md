@@ -90,3 +90,12 @@ Links:
 Links:
 - [[market_intelligence_engine]]
 - [[planos_e_creditos]]
+
+## 2026-10-22 - Auditoria antes de publicar o repositorio
+
+- **NO-GO para tornar `alpha-spark-scan` publico por enquanto.** O commit anterior a `14b8672` conserva `.env` com `MONGO_URI`, `JWT_SECRET`, `GMAIL_USER` e `GMAIL_PASS`. Um `.env.example` antigo tambem conservou credenciais de e-mail. Apagar no HEAD nao apaga o historico Git.
+- Revogar/substituir a senha de app Gmail, usuario/senha MongoDB e segredo JWT em todos os ambientes que os usam; invalidar sessoes emitidas com o segredo antigo e verificar acessos. Nunca registrar os valores nos documentos de auditoria.
+- Antes de qualquer publicacao, auditar todos os branches, tags e historico com scanner de segredos, revisar arquivos gerados e dados pessoais e publicar a partir de uma arvore/historico limpos. O repositorio atual inclui caches de mercado grandes e relatorios gerados; `.gitignore` nao remove arquivos ja rastreados.
+- No HEAD, `.env.example` continha um JWT fixo e `backend/scratch/test_send_email.js` imprimia `GMAIL_PASS`. Removidos nesta PR. Foram removidos os segredos padrao do codigo legado e `rejectUnauthorized: false` nos fluxos de e-mail revisados.
+- `src/lib/firebase.ts` e `android/app/google-services.json` incluem a chave de cliente Firebase. Esta chave de identificacao e publica por desenho quando restrita aos servicos adequados; revisar restricoes da chave, regras Firebase e App Check no console antes da publicacao.
+- Esta revisao do HEAD e dos caminhos historicos identificados **nao equivale a uma auditoria exaustiva de todos os commits, branches, arquivos ou ambientes**. O `main` observado teve ultimo push em 2026-09-02; confirmar qual branch representa o Andros atual.

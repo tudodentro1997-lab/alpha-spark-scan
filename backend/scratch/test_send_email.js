@@ -13,8 +13,7 @@ const user = process.env.GMAIL_USER ? process.env.GMAIL_USER.trim() : '';
 const pass = process.env.GMAIL_PASS ? process.env.GMAIL_PASS.replace(/\s+/g, '') : '';
 
 console.log('Testando credenciais com precisão:');
-console.log('GMAIL_USER:', JSON.stringify(user), 'Tamanho:', user.length);
-console.log('GMAIL_PASS (sem espaços):', JSON.stringify(pass), 'Tamanho:', pass.length);
+console.log('Credenciais de email configuradas:', Boolean(user && pass));
 
 if (!user || !pass) {
   console.error('Erro: GMAIL_USER ou GMAIL_PASS não estão configurados no .env');
@@ -28,9 +27,6 @@ const transporter = nodemailer.createTransport({
   auth: {
     user: user,
     pass: pass
-  },
-  tls: {
-    rejectUnauthorized: false
   }
 });
 

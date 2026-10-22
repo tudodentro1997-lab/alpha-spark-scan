@@ -22,6 +22,22 @@ Links:
 
 ## Lista Atual
 
+### 2026-10-22 - Credenciais presentes no historico Git impedem publicacao do repositorio
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Infraestrutura / secrets
+Arquivo(s): `.env` historico, `.env.example` historico, `src/lib/auth.ts`, arquivos gerados e branches
+Descricao: Uma versao antiga do repositorio rastreou `.env` com credenciais MongoDB, Gmail e segredo JWT. A PR de hardening corrige exemplos e fallbacks no HEAD, mas nao revoga as credenciais nem limpa o historico.
+Impacto: Tornar este repositorio publico disponibilizaria credenciais historicas e possivelmente dados operacionais; JWTs antigos podem continuar aceitos se o segredo nao for rotacionado.
+Como reproduzir: Inspecionar o historico de `.env` anterior ao commit `14b8672` sem copiar os valores para logs ou issues.
+Evidencia: Historico Git do proprio repositorio; `docs/brain/04_infra_dados/seguranca.md`.
+Plano de correcao: Rotacionar/revogar credenciais e JWT, validar acesso e sessoes, auditar todos os refs com scanner de segredos e criar publicacao a partir de snapshot limpo e revisado.
+Links:
+- [[seguranca]]
+- [[infraestrutura]]
+
+
 ### 2026-07-06 - Andros IA tem uma divergencia residual entre outcome salvo e recalc
 
 Severidade: BAIXO

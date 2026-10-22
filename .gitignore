@@ -35,3 +35,18 @@ dist-ssr
 **/users.db
 
 audit_results/
+
+# Runtime secrets, local databases, and generated market data
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.sqlite
+*.sqlite3
+*.db
+backtest_cache/
+backend/backtest_cache/
+backend/data/reports/

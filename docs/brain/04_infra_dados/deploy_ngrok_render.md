@@ -66,3 +66,11 @@ Nota especifica para ambiente local remoto, ngrok, Render e comandos de dev.
 - [[infraestrutura]]
 - [[seguranca]]
 - [[testes_pre_lancamento]]
+
+## 2026-10-04 - Quick Tunnel: correção do probe HTTPS
+
+- Causa reproduzida no Windows: `Test-HttpEndpoint` encerrava o processo Node com `process.exit()` logo após receber os headers do `fetch`, antes de consumir o corpo. O resultado foi `UV_HANDLE_CLOSING`, estado `degraded` e ausência de notificação.
+- O probe agora consome a resposta com `arrayBuffer()` e usa `process.exitCode`, permitindo o encerramento normal do Node.
+- Validação: parser PowerShell sem erros, build Vite aprovado, frontend público HTTP 200, `/api/system/health` HTTP 200 (`ready=true`), monitor `online` e envio do link aceito pelo Telegram.
+- O backend saudável foi reutilizado; não foi reiniciado nem houve alteração no bot, motor, sinais ou regras de execução.
+- O Quick Tunnel é temporário e não equivale a deploy estável no Render.

@@ -94,7 +94,7 @@ function Test-HttpEndpoint {
   if ($Url.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)) {
     # Windows PowerShell can fail Schannel validation for the public tunnel,
     # while the Node runtime used by the app validates the same certificate.
-    $probe = "const u=process.argv[1];try{const r=await fetch(u,{headers:{'Bypass-Tunnel-Reminder':'true'}});process.exit(r.status>=200&&r.status<400?0:1)}catch{process.exit(1)}"
+    $probe = "const u=process.argv[1];try{const r=await fetch(u,{headers:{'Bypass-Tunnel-Reminder':'true'}});await r.arrayBuffer();process.exitCode=r.status>=200&&r.status<400?0:1}catch{process.exitCode=1}"
     $null = & $NodePath '--use-system-ca' '--input-type=module' '-e' $probe $Url 2>$null
     return $LASTEXITCODE -eq 0
   }

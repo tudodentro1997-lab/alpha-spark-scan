@@ -1170,3 +1170,26 @@ Validacao:
 - `node --check` aprovado nos quatro arquivos.
 - `npm run build` aprovado.
 - Testes de Sinais Automaticos e Auditoria Autoscan aprovados; falhas restantes observadas apenas em testes do `binanceExecutor` por adapter Binance nao registrado no ambiente.
+
+## 2026-10-04 - Probe HTTPS do launcher Titan encerrava Node abruptamente
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Infraestrutura / Quick Tunnel / Telegram
+
+Causa:
+- O teste público iniciado via Node executava `process.exit()` imediatamente após `fetch()` retornar headers. No Windows, o socket ainda encerrando gerava `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`; o launcher entrava em `degraded` e não alcançava o envio do Telegram.
+
+Correção:
+- `scripts/start-online-titan.ps1` agora consome o corpo da resposta e atribui `process.exitCode`, deixando o event loop fechar os handles normalmente.
+
+Validação:
+- Parser PowerShell: 0 erros; `git diff --check`: aprovado.
+- Build Vite: 2.664 módulos transformados, concluído; avisos existentes de Browserslist antigo e chunks grandes.
+- URL nova validada: frontend HTTP 200 e health da API HTTP 200 com `ready=true`/`success=true`.
+- O launcher registrou `online` e `[TELEGRAM] Link enviado para o celular.`; nenhum token foi exibido.
+- Backend PID 20080 foi reutilizado; não houve restart nem execução de ordem nesta tarefa.
+
+Limite: o endereço `trycloudflare.com` permanece temporário; deploy estável/Render não foi realizado.
+
+Links: [[deploy_ngrok_render]], [[infraestrutura]], [[changelog]].

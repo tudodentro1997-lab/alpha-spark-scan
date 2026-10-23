@@ -4282,3 +4282,11 @@ Validacao:
 - `node --test backend/src/tests/scannerAutoSignalExecution.test.js` aprovado.
 - `node --test backend/src/tests/autoSignalFeedService.test.js` aprovado.
 - `npm.cmd run build` aprovado.
+
+## 2026-10-04 - Titan Quick Tunnel recuperado e aviso Telegram confirmado
+
+- Corrigido no launcher o health check HTTPS que provocava `UV_HANDLE_CLOSING`: a resposta HTTP agora é consumida antes do encerramento natural do Node.
+- Build Vite aprovado; novo Quick Tunnel alcançou estado `online`, com frontend e `/api/system/health` HTTP 200.
+- O launcher enviou o endereço atualizado ao Telegram e manteve o monitor contínuo ativo.
+- Backend já saudável foi reutilizado; nenhum restart, ordem, mudança de estratégia ou modificação do motor ocorreu.
+- Esta ação restabelece o acesso temporário do Titan local; não publica uma release estável no Render nem faz commit/push do checkout.

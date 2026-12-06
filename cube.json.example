@@ -1,0 +1,9 @@
+{
+  "name": "andros-beta",
+  "type": "site",
+  "language": "node",
+  "version": "24",
+  "build": "npm ci --prefix backend --ignore-scripts --no-audit --no-fund && npm run build",
+  "command": "npm start",
+  "memoryMb": 6144
+}

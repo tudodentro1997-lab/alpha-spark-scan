@@ -1,3 +1,5 @@
+import { evaluateFrozenPlan } from '../services/sharedEvaluator.js';
+
 function num(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -8,6 +10,19 @@ function sideOf(analysis = {}, plan = {}) {
   if (raw.includes('LONG')) return 'LONG';
   if (raw.includes('SHORT')) return 'SHORT';
   return 'NO_TRADE';
+}
+
+function frozenPlanOf(analysis = {}, plan = {}) {
+  const entry = num(
+    plan.entry ?? plan.plannedEntry ?? plan.levels?.entry ?? analysis.entryPrice ?? analysis.tradeStrategy?.plannedEntry ?? analysis.tradeStrategy?.entry,
+    0
+  );
+  const stopLoss = num(plan.stopLoss ?? plan.stop ?? plan.levels?.stopLoss ?? analysis.stopLoss ?? analysis.tradeStrategy?.stopLoss, 0);
+  const takeProfit = num(
+    plan.takeProfit ?? plan.takeProfit1 ?? plan.targets?.[0] ?? plan.levels?.takeProfit1 ?? analysis.takeProfit ?? analysis.tradeStrategy?.takeProfit,
+    0
+  );
+  return { entry, stopLoss, takeProfit };
 }
 
 export function buildRejectedRecord({
@@ -21,6 +36,7 @@ export function buildRejectedRecord({
   replayAudit = null
 } = {}) {
   const side = sideOf(analysis, plan);
+  const frozenPlan = frozenPlanOf(analysis, plan);
   return {
     timestamp: new Date(timestamp).toISOString(),
     timestampMs: timestamp,
@@ -32,6 +48,8 @@ export function buildRejectedRecord({
     wouldHaveWon: false,
     wouldHaveLost: false,
     wasCorrectBlock: null,
+    evaluationStatus: 'PENDING',
+    frozenPlan,
     notes: '',
     dataUsedUntil,
     replayAudit
@@ -40,11 +58,26 @@ export function buildRejectedRecord({
 
 export function evaluateRejectedTrades(rejected = [], marketBySymbol = {}, options = {}) {
   const horizonCandles = Math.max(1, Math.round(num(options.horizonCandles, 48)));
-  const defaultRiskPct = num(options.defaultRiskPct, 0.01);
   for (const record of rejected) {
+    record.wouldHaveWon = false;
+    record.wouldHaveLost = false;
+    record.wasCorrectBlock = null;
     if (record.sideCandidate !== 'LONG' && record.sideCandidate !== 'SHORT') {
-      record.wasCorrectBlock = true;
-      record.notes = 'Sem direcao operacional.';
+      record.evaluationStatus = 'NOT_EVALUABLE_NO_DIRECTION';
+      record.notes = 'Sem direcao operacional; nao classificado como bloqueio correto ou incorreto.';
+      continue;
+    }
+    const entry = num(record.frozenPlan?.entry ?? record.entryPriceCandidate, 0);
+    const stop = num(record.frozenPlan?.stopLoss ?? record.idealSL, 0);
+    const target = num(record.frozenPlan?.takeProfit ?? record.idealTP1, 0);
+    const geometryValid = entry > 0 && stop > 0 && target > 0 && (
+      record.sideCandidate === 'LONG'
+        ? stop < entry && target > entry
+        : stop > entry && target < entry
+    );
+    if (!geometryValid) {
+      record.evaluationStatus = 'NOT_EVALUABLE_MISSING_FROZEN_PLAN';
+      record.notes = 'Plano congelado ausente ou invalido; o auditor nao inventou stop/TP.';
       continue;
     }
     const candles = marketBySymbol[record.symbol]?.byTimeframe?.['5m']
@@ -52,56 +85,34 @@ export function evaluateRejectedTrades(rejected = [], marketBySymbol = {}, optio
       || [];
     const startIndex = candles.findIndex(candle => num(candle.openTime ?? candle.time ?? candle.timestamp) >= record.timestampMs);
     if (startIndex < 0) {
+      record.evaluationStatus = 'NOT_EVALUABLE_NO_FUTURE_DATA';
       record.notes = 'Sem candles futuros suficientes para auditoria posterior.';
       continue;
     }
-    const entryCandle = candles[startIndex];
-    const entry = num(entryCandle.close);
-    const risk = Math.max(entry * defaultRiskPct, averageRange(candles.slice(Math.max(0, startIndex - 20), startIndex)) || entry * defaultRiskPct);
-    const stop = record.sideCandidate === 'LONG' ? entry - risk : entry + risk;
-    const target = record.sideCandidate === 'LONG' ? entry + risk : entry - risk;
-    const future = candles.slice(startIndex + 1, startIndex + 1 + horizonCandles);
-    for (const candle of future) {
-      if (record.sideCandidate === 'LONG') {
-        if (num(candle.low) <= stop && num(candle.high) >= target) {
-          record.wouldHaveLost = true;
-          break;
-        }
-        if (num(candle.low) <= stop) {
-          record.wouldHaveLost = true;
-          break;
-        }
-        if (num(candle.high) >= target) {
-          record.wouldHaveWon = true;
-          break;
-        }
-      } else {
-        if (num(candle.high) >= stop && num(candle.low) <= target) {
-          record.wouldHaveLost = true;
-          break;
-        }
-        if (num(candle.high) >= stop) {
-          record.wouldHaveLost = true;
-          break;
-        }
-        if (num(candle.low) <= target) {
-          record.wouldHaveWon = true;
-          break;
-        }
-      }
-    }
-    record.wasCorrectBlock = record.wouldHaveWon ? false : true;
+    const future = candles.slice(startIndex, startIndex + horizonCandles);
+    const observation = evaluateFrozenPlan({ side: record.sideCandidate, entry, stopLoss: stop,
+      takeProfits: [target], futureCandles: future, maxCandles: horizonCandles, entryFillPolicy: 'limit_touch_strict' });
+    const filled = observation.entryFilled;
+    record.observation = observation;
+    record.wouldHaveWon = observation.targetHit === true;
+    record.wouldHaveLost = observation.stopHit === true;
+    record.evaluationStatus = record.wouldHaveWon
+      ? 'WIN'
+      : record.wouldHaveLost
+        ? 'LOSS'
+        : ['ENTRY_AMBIGUOUS_SAME_CANDLE', 'INVALIDATED_BEFORE_FILL', 'INVALID_DATA'].includes(observation.result)
+          ? observation.result
+        : filled
+          ? 'INCONCLUSIVE'
+          : 'NOT_FILLED';
+    record.wasCorrectBlock = record.wouldHaveWon ? false : record.wouldHaveLost ? true : null;
     record.notes = record.wouldHaveWon
-      ? 'Bloqueio possivelmente perdeu 1R bruto nos candles seguintes.'
+      ? 'Bloqueio possivelmente perdeu o alvo congelado nos candles seguintes.'
       : record.wouldHaveLost
         ? 'Bloqueio evitou perda provavel.'
-        : 'Sem 1R claro dentro da janela de auditoria.';
+        : filled
+          ? 'Plano preenchido, mas sem TP ou stop dentro da janela; resultado inconclusivo.'
+          : 'Entrada congelada nao foi preenchida dentro da janela.';
   }
   return rejected;
-}
-
-function averageRange(candles = []) {
-  const ranges = candles.map(candle => num(candle.high) - num(candle.low)).filter(value => value > 0);
-  if (!ranges.length) return 0;
-  return ranges.reduce((sum, value) => sum + value, 0) / ranges.length;
 }

@@ -1,3 +1,5 @@
+import { CANDLE_TIMEFRAME_MS, getCandleCloseTime, getCandleOpenTime, inspectCandleSeries } from './candleIntegrity.js';
+
 const LOOKBACK_BY_TF = {
   '1m': 3,
   '5m': 4,
@@ -65,6 +67,35 @@ export function findConfirmedSwings(klines, lookback = 5) {
   const combined = [...highs, ...lows]
     .sort((a, b) => a.index === b.index ? a.type.localeCompare(b.type) : a.index - b.index);
   return { highs, lows, combined };
+}
+
+// This is a causal pivot reference, not proof of the origin of an impulse.
+export function buildConfirmedPivotReference({ candles, timeframe, direction, asOf, atr } = {}) {
+  const unavailable = reason => ({ status: 'UNAVAILABLE', reason, isProvenImpulseOrigin: false });
+  const lookback = LOOKBACK_BY_TF[timeframe];
+  if (!Number.isFinite(asOf) || !lookback || !CANDLE_TIMEFRAME_MS[timeframe] || !['LONG', 'SHORT'].includes(direction) ||
+      !Array.isArray(candles) || candles.length < lookback * 2 + 1 || candles.some(c => c?.isClosed !== true)) {
+    return unavailable('INPUT_INSUFFICIENT_OR_UNVERIFIED');
+  }
+  const integrity = inspectCandleSeries(candles, timeframe, asOf);
+  if (!integrity.executionSafe || candles.some(c => getCandleCloseTime(c, timeframe) - getCandleOpenTime(c) !== CANDLE_TIMEFRAME_MS[timeframe])) {
+    return unavailable('CANDLES_INVALID_OR_STALE');
+  }
+  const swings = findConfirmedSwings(candles, lookback);
+  const pivot = (direction === 'LONG' ? swings.lows : swings.highs).at(-1);
+  if (!pivot || !Number.isInteger(pivot.index) || !Number.isFinite(pivot.price) || pivot.price <= 0) return unavailable('CONFIRMED_PIVOT_NOT_FOUND');
+  const pivotOpenTime = getCandleOpenTime(candles[pivot.index]);
+  const confirmedAt = getCandleCloseTime(candles[pivot.index + lookback], timeframe);
+  const referencePrice = Number(candles.at(-1).close);
+  if (!Number.isFinite(pivotOpenTime) || !Number.isFinite(confirmedAt) || confirmedAt > asOf || !Number.isFinite(referencePrice) || referencePrice <= 0) {
+    return unavailable('PIVOT_TIME_OR_PRICE_INVALID');
+  }
+  const directionalDistance = direction === 'LONG' ? referencePrice - pivot.price : pivot.price - referencePrice;
+  return { status: 'AVAILABLE', candidateType: 'CONFIRMED_PIVOT_REFERENCE', isProvenImpulseOrigin: false,
+    rule: 'LATEST_CONFIRMED_OPPOSITE_SWING', timeframe, direction, pivotType: direction === 'LONG' ? 'LOW' : 'HIGH',
+    pivotPrice: pivot.price, pivotOpenTime, confirmedAt, confirmationCandles: lookback,
+    referencePrice, referenceClosedAt: integrity.lastCloseTime, displacementPct: directionalDistance / pivot.price * 100,
+    displacementAtr: Number.isFinite(atr) && atr > 0 ? directionalDistance / atr : null };
 }
 
 function lastTwo(items) {

@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { randomInt, randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { User } from '../../models/User.js';
 import { config } from '../../config/env.js';
@@ -7,6 +8,7 @@ import logger from '../../utils/logger.js';
 import { CreditTransaction } from '../../models/CreditTransaction.js';
 import { FEATURE_COSTS, PLAN_LIMITS } from '../../config/saasRules.js';
 import { sanitizeUser, sanitizeTransaction } from '../../utils/sanitizers.js';
+import { firebaseSessionIsCurrent } from '../../utils/authSession.js';
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
@@ -14,10 +16,15 @@ const transporter = nodemailer.createTransport({
     user: config.email.user,
     pass: config.email.pass
   },
-  tls: {
-    rejectUnauthorized: false
-  }
+  connectionTimeout: 8000,
+  greetingTimeout: 8000,
+  socketTimeout: 8000
 });
+
+// Existing user documents may not yet have these version fields.
+const versionMatch = (field, version) => version === 0
+  ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
+  : { [field]: version };
 
 class AuthService {
   async getProfile(authUser) {
@@ -29,6 +36,7 @@ class AuthService {
 
     return {
       id: user._id,
+      isAdmin: Boolean(authUser?.isAdmin),
       email: user.email,
       name: user.name,
       photo: user.photo,
@@ -101,7 +109,7 @@ class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = randomInt(100000, 1000000).toString();
     const otpExpires = new Date(Date.now() + 5 * 60 * 1000);
 
     await User.create({
@@ -111,6 +119,8 @@ class AuthService {
       name,
       otpCode,
       otpExpires,
+      otpPurpose: 'verify',
+      otpVersion: 1,
       isVerified: false
     });
 
@@ -129,40 +139,31 @@ class AuthService {
     if (!validPass) throw new Error('Credenciais inválidas.');
 
     if (!user.isVerified) {
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      user.otpCode = otpCode;
-      user.otpExpires = new Date(Date.now() + 5 * 60 * 1000);
-      await user.save();
+      const otpCode = await this.issueOTP(user, 'verify', 5 * 60 * 1000);
+      if (!otpCode) throw new Error('Não foi possível iniciar a verificação. Tente novamente.');
       await this.sendOTPEmail(email, otpCode);
       return { requireOTP: true };
     }
 
     // Se já verificado, faz login direto sem pedir e-mail
     const tokens = this.generateTokens(user);
-    user.refreshToken = tokens.refreshToken;
-    user.lastLogin = new Date();
-    await user.save();
+    const signedInUser = await User.findOneAndUpdate({
+      _id: user._id,
+      password: user.password,
+      isVerified: true,
+      $and: [versionMatch('tokenVersion', user.tokenVersion || 0)]
+    }, { $set: { refreshToken: tokens.refreshToken, lastLogin: new Date() } }, { new: true });
+    if (!signedInUser) throw new Error('Credenciais inválidas.');
 
-    const { UserCredit } = await import('../../models/UserCredit.js');
     const { saasManager } = await import('../saasManager.js');
-    let wallet = await UserCredit.findOne({ userId: user._id });
-    if (!wallet) {
-      const { PLAN_LIMITS } = await import('../../config/saasRules.js');
-      const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
-      wallet = await UserCredit.create({
-        userId: user._id,
-        monthlyCredits: (user.plano === 'free' || !user.plano) ? 65 : planLimits.monthlyCredits,
-        purchasedCredits: 0,
-        lastDailyReset: new Date()
-      });
-    } else {
-      wallet = await saasManager.refreshDailyCredits(wallet, user._id);
-    }
-    const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+    let wallet = await saasManager.getOrCreateWallet(signedInUser._id, signedInUser.plano);
+    const balance = await saasManager.getBalance(signedInUser._id);
+    const creditBalance = balance.total;
 
     return { 
       token: tokens.accessToken, 
-      user: sanitizeUser(user, { creditBalance })
+      refreshToken: tokens.refreshToken,
+      user: sanitizeUser(signedInUser, { creditBalance })
     };
   }
 
@@ -172,32 +173,45 @@ class AuthService {
       throw new Error('Credenciais inválidas.');
     }
 
-    let decodedToken;
-    try {
-      const admin = (await import('firebase-admin')).default;
-      if (!admin.apps || admin.apps.length === 0) {
-        logger.error('[SECURITY] firebase-admin não inicializado. Login Google rejeitado.');
-        throw new Error('Serviço de autenticação indisponível.');
-      }
-      decodedToken = await admin.auth().verifyIdToken(idToken);
-    } catch (e) {
-      logger.error(`[SECURITY] Falha ao verificar ID Token do Google: ${e.message}`);
-      throw new Error('Credenciais inválidas.');
-    }
+    let verifiedUid = uid;
+    let verifiedEmail = String(email || '').trim().toLowerCase();
+    let verifiedName = name;
+    let verifiedPhoto = photo || null;
+    let verifiedClaims;
 
-    // Usar dados do decodedToken como única fonte de verdade
-    const verifiedUid = decodedToken.uid;
-    const verifiedEmail = String(decodedToken.email || '').trim().toLowerCase();
-    const verifiedName = decodedToken.name || decodedToken.email;
-    const verifiedPhoto = decodedToken.picture || null;
+    // Se o Firebase estiver inicializado, validamos estritamente usando o SDK
+    const admin = (await import('firebase-admin')).default;
+    const firebaseReady = admin.apps && admin.apps.length > 0;
+
+    if (firebaseReady) {
+      try {
+        const decodedToken = await admin.auth().verifyIdToken(idToken, true);
+        verifiedClaims = decodedToken;
+        verifiedUid = decodedToken.uid;
+        verifiedEmail = String(decodedToken.email || '').trim().toLowerCase();
+        verifiedName = decodedToken.name || decodedToken.email;
+        verifiedPhoto = decodedToken.picture || null;
+
+        if (!decodedToken.uid || decodedToken.email_verified !== true) {
+          throw new Error('Credenciais inválidas: e-mail não verificado pelo Google.');
+        }
+      } catch (e) {
+        logger.warn('[SECURITY] Google ID token rejected.');
+        if (['auth/internal-error', 'app/invalid-credential', 'app/network-error', 'auth/insufficient-permission'].includes(e.code)) {
+          const error = new Error('Serviço de autenticação Google indisponível.');
+          error.code = 'AUTH_PROVIDER_UNAVAILABLE';
+          throw error;
+        }
+        throw new Error('Credenciais inválidas.');
+      }
+    } else {
+      const error = new Error('Serviço de autenticação Google indisponível.');
+      error.code = 'AUTH_PROVIDER_UNAVAILABLE';
+      throw error;
+    }
 
     if (!verifiedEmail) {
       throw new Error('Credenciais inválidas: e-mail não disponível no token.');
-    }
-
-    // Validar email_verified === true, se essa informação estiver disponível no token
-    if (decodedToken.email_verified === false) {
-      throw new Error('Credenciais inválidas: e-mail não verificado pelo Google.');
     }
 
     let user = await User.findOne({ email: verifiedEmail });
@@ -214,9 +228,12 @@ class AuthService {
         plano: verifiedEmail === (config.adminEmail || '').toLowerCase() ? 'premium' : 'free'
       });
     } else {
+      if (!firebaseSessionIsCurrent(user, verifiedClaims)) {
+        throw new Error('Entre novamente com Google para confirmar uma nova sessao.');
+      }
       // SECURITY: Não sobrescrever o uid de usuário existente sem checar se ele coincide
       if (user.uid && user.uid !== verifiedUid) {
-        logger.error(`[SECURITY] Conflito de UID para ${verifiedEmail}. UID atual: ${user.uid}, Recebido: ${verifiedUid}`);
+        logger.warn('[SECURITY] Google identity conflicts with an existing account.');
         throw new Error('Credenciais inválidas.');
       }
       
@@ -228,30 +245,37 @@ class AuthService {
     }
 
     const tokens = this.generateTokens(user);
-    user.refreshToken = tokens.refreshToken;
-    await user.save();
+    const signedInUser = await User.findOneAndUpdate({
+      _id: user._id,
+      uid: verifiedUid,
+      $and: [versionMatch('tokenVersion', user.tokenVersion || 0)]
+    }, { $set: { refreshToken: tokens.refreshToken } }, { new: true });
+    if (!signedInUser) throw new Error('Entre novamente com Google para confirmar uma nova sessao.');
 
-    const { UserCredit } = await import('../../models/UserCredit.js');
     const { saasManager } = await import('../saasManager.js');
-    let wallet = await UserCredit.findOne({ userId: user._id });
-    if (!wallet) {
-      const { PLAN_LIMITS } = await import('../../config/saasRules.js');
-      const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
-      wallet = await UserCredit.create({
-        userId: user._id,
-        monthlyCredits: (user.plano === 'free' || !user.plano) ? 65 : planLimits.monthlyCredits,
-        purchasedCredits: 0,
-        lastDailyReset: new Date()
-      });
-    } else {
-      wallet = await saasManager.refreshDailyCredits(wallet, user._id);
-    }
-    const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+    let wallet = await saasManager.getOrCreateWallet(signedInUser._id, signedInUser.plano);
+    const balance = await saasManager.getBalance(signedInUser._id);
+    const creditBalance = balance.total;
 
     return { 
       token: tokens.accessToken, 
-      user: sanitizeUser(user, { creditBalance })
+      refreshToken: tokens.refreshToken,
+      user: sanitizeUser(signedInUser, { creditBalance })
     };
+  }
+
+  async issueOTP(snapshot, purpose, durationMs) {
+    const otpCode = randomInt(100000, 1000000).toString();
+    const version = snapshot.tokenVersion === undefined ? 0 : snapshot.tokenVersion;
+    const otpVersion = snapshot.otpVersion === undefined ? 0 : snapshot.otpVersion;
+    // Do not replace a code or revive a session after its state changed since the read.
+    const updated = await User.findOneAndUpdate({
+      _id: snapshot._id, email: snapshot.email,
+      otpCode: snapshot.otpCode ?? null, otpPurpose: snapshot.otpPurpose ?? null,
+      otpExpires: snapshot.otpExpires ?? null,
+      $and: [versionMatch('tokenVersion', version), versionMatch('otpVersion', otpVersion)]
+    }, { $set: { otpCode, otpPurpose: purpose, otpExpires: new Date(Date.now() + durationMs) }, $inc: { otpVersion: 1 } }, { new: true });
+    return updated ? otpCode : null;
   }
 
   async sendOTP(email) {
@@ -260,44 +284,33 @@ class AuthService {
     // SECURITY: Nunca revelar se o e-mail existe.
     if (!user) return;
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    user.otpCode = otpCode;
-    user.otpExpires = new Date(Date.now() + 5 * 60 * 1000);
-    await user.save();
-
-    await this.sendOTPEmail(email, otpCode);
+    const otpCode = await this.issueOTP(user, 'verify', 5 * 60 * 1000);
+    if (otpCode) await this.sendOTPEmail(email, otpCode);
   }
 
   async verifyOTP(email, code) {
-    const user = await User.findOne({ email });
-    if (!user || user.otpCode !== code || user.otpExpires < new Date()) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const snapshot = await User.findOne({ email: normalizedEmail });
+    if (!snapshot || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
       throw new Error('Código inválido ou expirado.');
     }
+    const version = snapshot.tokenVersion === undefined ? 0 : snapshot.tokenVersion;
+    const otpVersion = snapshot.otpVersion === undefined ? 0 : snapshot.otpVersion;
+    const tokens = this.generateTokens(snapshot);
+    // Consume the code and persist the corresponding refresh token atomically.
+    // A concurrent logout/reset invalidates the snapshot before it can sign in.
+    const user = await User.findOneAndUpdate({
+      _id: snapshot._id, email: normalizedEmail, otpCode: code,
+      otpPurpose: 'verify', otpExpires: { $gt: new Date() },
+      $and: [versionMatch('tokenVersion', version), versionMatch('otpVersion', otpVersion)]
+    }, { $set: { isVerified: true, otpCode: null, otpExpires: null, otpPurpose: null, refreshToken: tokens.refreshToken },
+      $inc: { otpVersion: 1 } }, { new: true });
+    if (!user) throw new Error('Código inválido ou expirado.');
 
-    user.isVerified = true;
-    user.otpCode = null;
-    user.otpExpires = null;
-    
-    const tokens = this.generateTokens(user);
-    user.refreshToken = tokens.refreshToken;
-    await user.save();
-
-    const { UserCredit } = await import('../../models/UserCredit.js');
     const { saasManager } = await import('../saasManager.js');
-    let wallet = await UserCredit.findOne({ userId: user._id });
-    if (!wallet) {
-      const { PLAN_LIMITS } = await import('../../config/saasRules.js');
-      const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
-      wallet = await UserCredit.create({
-        userId: user._id,
-        monthlyCredits: (user.plano === 'free' || !user.plano) ? 65 : planLimits.monthlyCredits,
-        purchasedCredits: 0,
-        lastDailyReset: new Date()
-      });
-    } else {
-      wallet = await saasManager.refreshDailyCredits(wallet, user._id);
-    }
-    const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+    let wallet = await saasManager.getOrCreateWallet(user._id, user.plano);
+    const balance = await saasManager.getBalance(user._id);
+    const creditBalance = balance.total;
 
     return {
       tokens,
@@ -306,48 +319,39 @@ class AuthService {
   }
 
   async forgotPassword(email) {
-    const user = await User.findOne({ email });
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
       // Por segurança, não confirmamos se o e-mail existe na interface
       return { success: true }; 
     }
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    user.otpCode = otpCode;
-    user.otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutos
-    await user.save();
-
-    await this.sendOTPEmail(email, otpCode, true);
+    const otpCode = await this.issueOTP(user, 'recovery', 10 * 60 * 1000);
+    if (otpCode) await this.sendOTPEmail(email, otpCode, true);
     return { success: true };
   }
 
   async resetPassword(email, code, newPassword) {
-    const user = await User.findOne({ email });
-    if (!user || user.otpCode !== code || user.otpExpires < new Date()) {
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) {
       throw new Error('Código de recuperação inválido ou expirado.');
     }
-
+    const normalizedEmail = String(email || '').trim().toLowerCase();
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    user.password = hashedPassword;
-    user.otpCode = null;
-    user.otpExpires = null;
-    
-    // Desloga o usuário de outras sessões
-    user.refreshToken = null; 
-    user.tokenVersion = (user.tokenVersion || 0) + 1;
-    
-    await user.save();
+    // Password, session revocation and OTP consumption are one atomic write.
+    const user = await User.findOneAndUpdate({
+      email: normalizedEmail, otpCode: code, otpPurpose: 'recovery', otpExpires: { $gt: new Date() }
+    }, { $set: { password: hashedPassword, isVerified: true, otpCode: null, otpExpires: null,
+      otpPurpose: null, refreshToken: null, sessionRevokedAt: new Date() }, $inc: { tokenVersion: 1, otpVersion: 1 } }, { new: true });
+    if (!user) throw new Error('Código de recuperação inválido ou expirado.');
     return { success: true };
   }
 
   async logout(email) {
     if (!email) return;
-    const user = await User.findOne({ email });
-    if (user) {
-      user.refreshToken = null;
-      user.tokenVersion = (user.tokenVersion || 0) + 1;
-      await user.save();
-    }
+    await User.findOneAndUpdate({ email }, {
+      $set: { refreshToken: null, sessionRevokedAt: new Date(), otpCode: null, otpExpires: null, otpPurpose: null },
+      $inc: { tokenVersion: 1, otpVersion: 1 }
+    });
   }
 
   generateTokens(user) {
@@ -357,14 +361,14 @@ class AuthService {
       tokenVersion: user.tokenVersion !== undefined ? user.tokenVersion : 0
     };
     // SECURITY: Expiração reduzida — 7 dias para access, 30 dias para refresh.
-    const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '7d' });
-    const refreshToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '30d' });
+    const accessToken = jwt.sign({ ...payload, tokenUse: 'access' }, config.jwtSecret, { expiresIn: '7d', jwtid: randomUUID() });
+    const refreshToken = jwt.sign({ ...payload, tokenUse: 'refresh' }, config.jwtSecret, { expiresIn: '30d', jwtid: randomUUID() });
     return { accessToken, refreshToken };
   }
 
   async sendOTPEmail(email, code, isRecovery = false) {
-    logger.info(`[AUTH] Iniciando envio de e-mail para ${email}`);
-    
+    logger.info('[AUTH] Sending verification e-mail.');
+
     const subject = isRecovery ? 'Recuperação de Senha Nexus' : 'Código de Acesso Nexus';
     const messageTitle = isRecovery ? 'Recuperação de Conta' : 'Seu código de acesso é:';
     
@@ -383,15 +387,13 @@ class AuthService {
     };
 
     try {
-      // Timeout de 8 segundos para não travar o processo
-      await Promise.race([
-        transporter.sendMail(mailOptions),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Tempo esgotado ao conectar com servidor de e-mail.')), 8000))
-      ]);
-      logger.info(`[AUTH] E-mail enviado com sucesso para ${email}`);
+      await transporter.sendMail(mailOptions);
+      logger.info('[AUTH] Verification e-mail accepted by SMTP.');
     } catch (error) {
-      logger.error(`[AUTH] Erro ao enviar e-mail para ${email}: ${error.message}`);
-      throw new Error(`Falha no serviço de e-mail: ${error.message}. Verifique as configurações do servidor.`);
+      logger.warn('[AUTH] Verification e-mail delivery failed.');
+      const unavailable = new Error('Serviço de e-mail temporariamente indisponível. Tente novamente em instantes.');
+      unavailable.code = 'AUTH_EMAIL_UNAVAILABLE';
+      throw unavailable;
     }
   }
 
@@ -468,6 +470,63 @@ class AuthService {
     user.markModified('settings');
     await user.save();
     return { activeSegment: user.settings.activeSegment };
+  }
+
+  async refreshTokens(refreshToken) {
+    if (!refreshToken) {
+      const error = new Error('Refresh token é obrigatório.');
+      error.code = 'AUTH_INVALID';
+      throw error;
+    }
+
+    try {
+      const decoded = jwt.verify(refreshToken, config.jwtSecret);
+      if (decoded.tokenUse && decoded.tokenUse !== 'refresh') throw new Error('Refresh token inválido.');
+      
+      const user = await User.findById(decoded.userId);
+      if (!user || user.refreshToken !== refreshToken) {
+        throw new Error('Refresh token inválido ou revogado.');
+      }
+
+      // Valida tokenVersion
+      const expectedVersion = user.tokenVersion || 0;
+      const decodedVersion = decoded.tokenVersion || 0;
+      if (decodedVersion !== expectedVersion) {
+        throw new Error('Versão do token inconsistente.');
+      }
+
+      // Gera novos tokens
+      const tokens = this.generateTokens(user);
+      const rotatedUser = await User.findOneAndUpdate({
+        _id: user._id,
+        refreshToken,
+        $and: [versionMatch('tokenVersion', expectedVersion)]
+      }, { $set: { refreshToken: tokens.refreshToken } }, { new: true });
+      if (!rotatedUser) throw new Error('Refresh token inválido ou revogado.');
+
+      const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+      const isAdmin = (rotatedUser.email || '').toLowerCase() === adminEmail;
+
+      return {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        user: {
+          id: rotatedUser._id,
+          email: rotatedUser.email,
+          name: rotatedUser.name,
+          plano: rotatedUser.plano,
+          isAdmin
+        }
+      };
+    } catch (err) {
+      // A database outage is not evidence of a revoked session.
+      if (!['JsonWebTokenError', 'TokenExpiredError', 'NotBeforeError'].includes(err.name)
+        && !/Refresh token|Versão do token/.test(err.message)) throw err;
+      logger.warn('[AUTH] Session renewal rejected.');
+      const error = new Error('Não foi possível renovar a sessão. Faça login novamente.');
+      error.code = 'AUTH_INVALID';
+      throw error;
+    }
   }
 }
 

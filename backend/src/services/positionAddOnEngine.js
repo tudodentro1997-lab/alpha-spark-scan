@@ -1,6 +1,7 @@
 import logger from '../utils/logger.js';
 import { binanceExecutor } from './binanceExecutor.js';
 import { isTrendContinuationContext } from './analysis/tradeContextClassifier.js';
+import { isObservationOnly } from './exchange/observationExecutionLock.js';
 
 const DEFAULT_ADD_ON_CONFIG = {
   enabled: true,
@@ -226,6 +227,7 @@ class PositionAddOnEngine {
   }
 
   async rollbackAddedAmount(trade, addAmount, exchangeName) {
+    if (isObservationOnly()) return false;
     try {
       const adapter = binanceExecutor.getAdapter(exchangeName, trade.executionMode || 'SCOUT');
       const amount = Number(adapter.ccxt.amountToPrecision(trade.symbol, addAmount));
@@ -241,6 +243,7 @@ class PositionAddOnEngine {
   }
 
   async executeAddOn(trade, assessment, plan, { skipPhysical = false } = {}) {
+    if (isObservationOnly()) return false;
     if (!plan?.ready) return false;
     const lockKey = `${trade.exchange || 'binance'}:${trade.symbol}:ADD_ON`;
     if (this.locks.has(lockKey)) {

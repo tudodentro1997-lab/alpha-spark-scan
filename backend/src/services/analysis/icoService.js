@@ -6,6 +6,7 @@ import { exchange } from '../exchange.js';
 import fs from 'node:fs';
 import { ICOProject } from '../../models/ICOProject.js';
 import { ICOScanSnapshot } from '../../models/ICOScanSnapshot.js';
+import { evaluateSecurityEvidence } from './securityEvidencePolicy.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NexusScanner/2.0';
 const TIMEOUT = 15000;
@@ -23,6 +24,70 @@ const EVM_CHAIN_IDS = {
   fantom: 250,
   base: 8453
 };
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+function parseGoPlusFlag(value) {
+  if (value === '1' || value === 1 || value === true) return true;
+  if (value === '0' || value === 0 || value === false) return false;
+  return null;
+}
+
+function parseGoPlusNumber(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'string' && !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : null;
+}
+
+function parseGoPlusOwnershipRenounced(data) {
+  if (!Object.prototype.hasOwnProperty.call(data, 'owner_address')) return null;
+  const address = String(data.owner_address || '').trim().toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(address)) return null;
+  return address === ZERO_ADDRESS;
+}
+
+function mergeSecurityEvidence(first = {}, second = {}, source = '') {
+  const left = first.goPlusData;
+  const right = second.goPlusData;
+  const merged = { ...first };
+  if (left || right) {
+    const result = { ...(left || right) };
+    if (left && right) {
+      for (const key of ['isScam', 'isHoneypot', 'cannotSellAll', 'hasMint', 'isProxy', 'slippageModifiable']) {
+        result[key] = left[key] === true || right[key] === true ? true : left[key] === false && right[key] === false ? false : null;
+      }
+      for (const key of ['transferable', 'lpLocked']) {
+        result[key] = left[key] === false || right[key] === false ? false : left[key] === true && right[key] === true ? true : null;
+      }
+      for (const key of ['buyTax', 'sellTax']) {
+        const values = [left[key], right[key]].filter(value => typeof value === 'number' && Number.isFinite(value));
+        result[key] = values.length ? Math.max(...values) : null;
+      }
+      const alerts = [left.riskAlert, right.riskAlert].filter(Boolean);
+      if (alerts.length) result.riskAlert = alerts.sort((a, b) => String(b.observedAt || '').localeCompare(String(a.observedAt || '')))[0];
+    }
+    if (result.isScam === true || result.isHoneypot === true || result.cannotSellAll === true || result.transferable === false) {
+      result.isScam = true;
+      merged.rugPullRisk = 'CRITICO';
+    }
+    merged.goPlusData = result;
+    merged.evidenceSources = [...new Set([...(first.evidenceSources || []), ...(second.evidenceSources || []), ...(source ? [source] : [])])];
+  }
+  merged.anomaliesFound = [...new Set([...(first.anomaliesFound || []), ...(second.anomaliesFound || [])])];
+  return merged;
+}
+
+function goPlusRiskAlert(chainId, address, data) {
+  if (data.isScam !== true) return null;
+  const contractAddress = String(address || '').toLowerCase();
+  return { id: `${chainId}:${contractAddress}:goplus-critical`, source: 'GoPlus', confirmed: true, identity: { chainId: String(chainId), contractAddress }, observedAt: new Date().toISOString() };
+}
+
+function deriveGoPlusScamStatus({ isHoneypot, buyTax, sellTax, cannotSellAll, transferable }) {
+  if (isHoneypot === true || cannotSellAll === true || transferable === false || buyTax >= 0.1 || sellTax >= 0.1) return true;
+  if (isHoneypot === false && cannotSellAll === false && transferable === true && buyTax !== null && sellTax !== null) return false;
+  return null;
+}
 
 /**
  * ============================================================
@@ -68,13 +133,85 @@ class ICOService {
   }
 
   normalizeContractAddress(value = '') {
-    return String(value || '').trim().toLowerCase();
+    const address = String(value || '').trim();
+    return /^0x[0-9a-f]+$/i.test(address) ? address.toLowerCase() : address;
   }
 
   normalizeChainKey(value = '') {
     const raw = String(value || '').trim().toLowerCase();
     if (!raw) return 'unknown';
     return String(EVM_CHAIN_IDS[raw] || raw);
+  }
+
+  withSecurityLifecycle(item) {
+    const goPlus = item?.security?.goPlusData;
+    if (goPlus?.isScam === false) {
+      const buyTax = parseGoPlusNumber(goPlus.buyTax);
+      const sellTax = parseGoPlusNumber(goPlus.sellTax);
+      const knownRisk = goPlus.isHoneypot === true || goPlus.cannotSellAll === true || (buyTax !== null && buyTax >= 0.1) || (sellTax !== null && sellTax >= 0.1);
+      const critical = knownRisk || item.verdict === 'RISCO CRITICO' || item.verdict === 'RISCO CRÍTICO';
+      const verdict = critical ? 'RISCO CRITICO' : item.verdict === 'EVITAR' ? 'EVITAR' : 'AGUARDAR DADOS';
+      const score = critical ? 0 : Number.isFinite(item.score) ? Math.min(item.score, 3.5) : null;
+      const previousRisk = item.security.rugPullRisk;
+      const risk = critical ? 'CRITICO' : ['ALTO', 'CRITICO', 'CRÍTICO'].includes(previousRisk) ? previousRisk : 'DESCONHECIDO';
+      return this.withSecurityLifecycle({
+        ...item, verdict, recommendation: verdict, score, qualityScore: score, confidenceScore: null, isGem: false,
+        dataQuality: { ...item.dataQuality, confidenceScore: null }, dueDiligence: { ...item.dueDiligence, confidenceScore: null },
+        security: { ...item.security, rugPullRisk: risk, legacySecurityStatus: 'UNVERIFIED', goPlusData: { ...goPlus, isScam: knownRisk ? true : null, transferable: null } },
+        risks: [...new Set([...(item.risks || []), 'Dados antigos de seguranca exigem nova verificacao.'])],
+      });
+    }
+    if (item?.security?.goPlusData?.isScam !== true) return item;
+    const alert = item.security.goPlusData.riskAlert;
+    const chain = this.normalizeChainKey(item.contract?.chainId || item.contract?.chain || item.blockchain || item.chain || 'unknown');
+    const address = this.normalizeContractAddress(item.contract?.address || item.contractAddress || '');
+    const matches = alert && chain !== 'unknown' && chain === this.normalizeChainKey(alert.identity?.chainId) && address && address === this.normalizeContractAddress(alert.identity?.contractAddress);
+    const lifecycle = matches ? evaluateSecurityEvidence({ alert }) : { status: 'UNKNOWN', blocksPromotion: true, reason: 'IDENTITY_OR_TIMESTAMP_UNAVAILABLE' };
+    return { ...item, security: { ...item.security, alertLifecycle: lifecycle } };
+  }
+
+  withUnavailableSecurityHistory(item) {
+    const critical = item?.security?.goPlusData?.isScam === true || item.verdict === 'RISCO CRITICO';
+    const verdict = critical ? 'RISCO CRITICO' : item.verdict === 'EVITAR' ? 'EVITAR' : 'AGUARDAR DADOS';
+    const reason = 'Historico persistente de alertas nao verificado.';
+    const score = critical ? 0 : Number.isFinite(item.score) ? Math.min(item.score, 3.5) : null;
+    const priorRisk = item.security?.rugPullRisk;
+    const risk = critical ? 'CRITICO' : ['ALTO', 'CRITICO', 'CRÍTICO'].includes(priorRisk) ? priorRisk : 'DESCONHECIDO';
+    return this.withSecurityLifecycle({
+      ...item,
+      verdict,
+      recommendation: verdict,
+      score,
+      qualityScore: score,
+      confidenceScore: null,
+      isGem: false,
+      dataQuality: { ...item.dataQuality, confidenceScore: null },
+      dueDiligence: { ...item.dueDiligence, confidenceScore: null },
+      security: { ...item.security, rugPullRisk: risk, historyStatus: 'UNAVAILABLE' },
+      risks: [...new Set([...(item.risks || []), reason])],
+    });
+  }
+
+  async reconcileCachedSecurity(items = []) {
+    if (!items.length) return [];
+    if (!this.isMongoReady()) return items.map(item => this.withUnavailableSecurityHistory(item));
+    const keyed = items.map(item => ({ item, key: this.buildProjectKey(item) }));
+    const keys = [...new Set(keyed.map(entry => entry.key).filter(Boolean))];
+    if (!keys.length) return items.map(item => this.withUnavailableSecurityHistory(item));
+    try {
+      const projects = await ICOProject.find({ projectKey: { $in: keys } }, { projectKey: 1, security: 1, data: 1, firstSeenAt: 1, lastSeenAt: 1, lastScanAt: 1, scanCount: 1, changeLog: 1 }, { maxTimeMS: 2500 }).lean();
+      const byKey = new Map(projects.map(project => [project.projectKey, project]));
+      return keyed.map(({ item, key }) => {
+        const project = key && byKey.get(key);
+        if (!project) return this.withUnavailableSecurityHistory(item);
+        const persistedCritical = project.security?.goPlusData?.isScam === true || project.data?.security?.goPlusData?.isScam === true;
+        if (persistedCritical) return this.hydrateGlobalProject(project);
+        return this.withSecurityLifecycle(item);
+      });
+    } catch {
+      logger.warn('[ico] Historico de seguranca indisponivel durante reconciliacao do cache');
+      return items.map(item => this.withUnavailableSecurityHistory(item));
+    }
   }
 
   extractWebsiteHost(item = {}) {
@@ -94,14 +231,13 @@ class ICOService {
       item.contract?.address || item.contractAddress || (String(item.id || '').startsWith('dex-') ? String(item.id).slice(4) : '')
     );
     const chain = this.normalizeChainKey(item.contract?.chainId || item.contract?.chain || item.blockchain || item.chain || 'unknown');
-    if (contractAddress) return `contract:${chain}:${contractAddress}`;
+    if (contractAddress && chain !== 'unknown') return `contract:${chain}:${contractAddress}`;
 
-    const symbol = String(item.symbol || '').trim().toLowerCase();
-    const websiteHost = this.extractWebsiteHost(item);
-    if (symbol && websiteHost) return `web:${symbol}:${websiteHost}`;
-
-    const normalizedName = this.normalizeName(item.name || item.id || 'unknown');
-    return `name:${symbol || 'unknown'}:${normalizedName || 'unknown'}`;
+    // A provider's record ID isolates its own observations; it is not proof that
+    // similarly named records from different providers refer to the same asset.
+    const source = String(item.source || '').trim();
+    const sourceId = String(item.id || '').trim();
+    return source && sourceId ? `source:${encodeURIComponent(source)}:${encodeURIComponent(sourceId)}` : null;
   }
 
   buildProjectPersistence(item = {}, nowDate = new Date()) {
@@ -179,8 +315,12 @@ class ICOService {
   }
 
   hydrateGlobalProject(project = {}) {
-    const data = project.data || {};
-    return {
+    const raw = project.data || {};
+    const topCritical = project.security?.goPlusData?.isScam === true;
+    const data = topCritical && raw.security?.goPlusData?.isScam !== true
+      ? { ...raw, score: 0, qualityScore: 0, verdict: 'RISCO CRITICO', recommendation: 'RISCO CRITICO', security: project.security }
+      : raw;
+    return this.withSecurityLifecycle({
       ...data,
       globalProjectId: String(project._id || ''),
       projectKey: project.projectKey,
@@ -190,13 +330,13 @@ class ICOService {
       scanCount: project.scanCount || 0,
       globalChangeLog: project.changeLog || [],
       globalCache: true,
-    };
+    });
   }
 
   async getFreshGlobalICOs({ maxAgeMs = this.CACHE_DURATION, limit = 120 } = {}) {
     if (!this.isMongoReady()) return [];
     const cutoff = new Date(Date.now() - maxAgeMs);
-    const projects = await ICOProject.find({ lastScanAt: { $gte: cutoff } })
+    const projects = await ICOProject.find({ lastScanAt: { $gte: cutoff }, projectKey: { $not: /^(?:web:|name:|contract:unknown:)/ } })
       .sort({ score: -1, confidenceScore: -1, lastScanAt: -1 })
       .limit(limit)
       .lean();
@@ -205,7 +345,7 @@ class ICOService {
 
   async getLatestGlobalICOs({ limit = 120 } = {}) {
     if (!this.isMongoReady()) return [];
-    const projects = await ICOProject.find({})
+    const projects = await ICOProject.find({ projectKey: { $not: /^(?:web:|name:|contract:unknown:)/ } })
       .sort({ lastScanAt: -1, score: -1 })
       .limit(limit)
       .lean();
@@ -213,18 +353,32 @@ class ICOService {
   }
 
   async persistGlobalResults(items = [], nowDate = new Date()) {
-    if (!this.isMongoReady() || !Array.isArray(items) || items.length === 0) return items;
+    if (!Array.isArray(items) || items.length === 0) return items;
+    if (!this.isMongoReady()) return items.map(item => this.withUnavailableSecurityHistory(item));
 
     const persisted = [];
     for (const item of items) {
       const next = this.buildProjectPersistence(item, nowDate);
+      if (!next.projectKey) {
+        persisted.push(this.withUnavailableSecurityHistory(item));
+        continue;
+      }
       try {
         const existing = await ICOProject.findOne({ projectKey: next.projectKey });
+        const incomingCritical = next.security?.goPlusData?.isScam === true;
+        if (!incomingCritical && (existing?.security?.goPlusData?.isScam === true || existing?.data?.security?.goPlusData?.isScam === true)) {
+          persisted.push(this.hydrateGlobalProject(existing.toObject()));
+          continue;
+        }
         const changes = this.buildGlobalChangeLog(existing, next, nowDate);
         const currentLog = existing?.changeLog || [];
         const changeLog = [...changes, ...currentLog].slice(0, 40);
         const project = await ICOProject.findOneAndUpdate(
-          { projectKey: next.projectKey },
+          incomingCritical ? { projectKey: next.projectKey } : {
+            projectKey: next.projectKey,
+            'security.goPlusData.isScam': { $ne: true },
+            'data.security.goPlusData.isScam': { $ne: true },
+          },
           {
             $set: { ...next, changeLog },
             $setOnInsert: { firstSeenAt: nowDate },
@@ -262,8 +416,18 @@ class ICOService {
 
         persisted.push(this.hydrateGlobalProject(project.toObject()));
       } catch (error) {
+        // A concurrent critical update can make the guarded upsert hit the
+        // unique projectKey index. Return that observation instead of a clean
+        // result. This still requires an actual unique index in MongoDB.
+        if (error.code === 11000) {
+          const current = await ICOProject.findOne({ projectKey: next.projectKey }).catch(() => null);
+          if (current?.security?.goPlusData?.isScam === true || current?.data?.security?.goPlusData?.isScam === true) {
+            persisted.push(this.hydrateGlobalProject(current.toObject()));
+            continue;
+          }
+        }
         logger.warn(`[ico] Falha ao persistir projeto global ${next.projectKey}: ${error.message}`);
-        persisted.push(item);
+        persisted.push(this.withUnavailableSecurityHistory(item));
       }
     }
 
@@ -274,7 +438,7 @@ class ICOService {
     const now = Date.now();
     if (this.cache.data && (now - this.cache.timestamp < this.CACHE_DURATION)) {
       logger.info(`[ico] Cache válido — ${this.cache.data.length} projetos`);
-      return this.cache.data;
+      return this.reconcileCachedSecurity(this.cache.data);
     }
 
     if (this.activeRefresh) {
@@ -291,7 +455,7 @@ class ICOService {
         if (globalCached.length > 0) {
           logger.info(`[ico] Cache global Mongo valido - ${globalCached.length} projetos`);
           this.cache = { data: globalCached, timestamp: Date.now() };
-          return globalCached;
+          return this.reconcileCachedSecurity(globalCached);
         }
 
         logger.info('[ico] Buscando dados frescos em todas as fontes...');
@@ -343,14 +507,14 @@ class ICOService {
         if (filtered.length > 0) {
           const persisted = await this.persistGlobalResults(filtered).catch(error => {
             logger.warn(`[ico] Falha na persistencia global; retornando resultado em memoria: ${error.message}`);
-            return filtered;
+            return filtered.map(item => this.withUnavailableSecurityHistory(item));
           });
           this.cache = { data: persisted, timestamp: Date.now() };
-          return persisted;
+          return this.reconcileCachedSecurity(persisted);
         } else {
           logger.warn('[ico] Todas as fontes falharam, retornaram vazio ou foram filtradas por estarem na exchange. Tentando retornar cache anterior/global.');
           const latestGlobal = await this.getLatestGlobalICOs().catch(() => []);
-          return this.cache.data || latestGlobal || [];
+          return this.reconcileCachedSecurity(this.cache.data || latestGlobal || []);
         }
       } finally {
         this.activeRefresh = null;
@@ -383,17 +547,17 @@ class ICOService {
       const data = res.data?.result?.[tokenAddress.toLowerCase()];
       if (!data) return null;
 
-      const isHoneypot = data.is_honeypot === '1';
-      const buyTax = parseFloat(data.buy_tax || '0');
-      const sellTax = parseFloat(data.sell_tax || '0');
-      const cannotSellAll = data.cannot_sell_all === '1';
-      const isOpenSource = data.is_open_source === '1';
-      const ownerAddress = data.owner_address || '';
-      const ownershipRenounced = ownerAddress === '' || ownerAddress === '0x0000000000000000000000000000000000000000';
-      const hasMint = data.is_mintable === '1';
-      const slippageModifiable = data.slippage_modifiable === '1';
-      const isProxy = data.is_proxy === '1';
-      const transferable = data.is_transferable !== '0';
+      const isHoneypot = parseGoPlusFlag(data.is_honeypot);
+      const buyTax = parseGoPlusNumber(data.buy_tax);
+      const sellTax = parseGoPlusNumber(data.sell_tax);
+      const cannotSellAll = parseGoPlusFlag(data.cannot_sell_all);
+      const isOpenSource = parseGoPlusFlag(data.is_open_source);
+      const ownershipRenounced = parseGoPlusOwnershipRenounced(data);
+      const hasMint = parseGoPlusFlag(data.is_mintable);
+      const slippageModifiable = parseGoPlusFlag(data.slippage_modifiable);
+      const isProxy = parseGoPlusFlag(data.is_proxy);
+      // The public Token Security response does not document is_transferable.
+      const transferable = null;
 
       const burnAddresses = new Set([
         '0x0000000000000000000000000000000000000000',
@@ -417,7 +581,7 @@ class ICOService {
 
       const lpLocked = lpHolders.length > 0 ? (lockedLpPct >= 0.70) : null;
 
-      return {
+      const result = {
         isHoneypot,
         buyTax,
         sellTax,
@@ -429,8 +593,10 @@ class ICOService {
         isProxy,
         transferable,
         lpLocked,
-        isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll || !transferable
+        isScam: deriveGoPlusScamStatus({ isHoneypot, buyTax, sellTax, cannotSellAll, transferable })
       };
+      result.riskAlert = goPlusRiskAlert(chainId, tokenAddress, result);
+      return result;
     } catch (e) {
       logger.warn(`[ico] Falha ao consultar GoPlus para ${tokenAddress}: ${e.message}`);
       return null;
@@ -454,17 +620,16 @@ class ICOService {
           continue;
         }
         
-        const isHoneypot = data.is_honeypot === '1';
-        const buyTax = parseFloat(data.buy_tax || '0');
-        const sellTax = parseFloat(data.sell_tax || '0');
-        const cannotSellAll = data.cannot_sell_all === '1';
-        const isOpenSource = data.is_open_source === '1';
-        const ownerAddress = data.owner_address || '';
-        const ownershipRenounced = ownerAddress === '' || ownerAddress === '0x0000000000000000000000000000000000000000';
-        const hasMint = data.is_mintable === '1';
-        const slippageModifiable = data.slippage_modifiable === '1';
-        const isProxy = data.is_proxy === '1';
-        const transferable = data.is_transferable !== '0';
+        const isHoneypot = parseGoPlusFlag(data.is_honeypot);
+        const buyTax = parseGoPlusNumber(data.buy_tax);
+        const sellTax = parseGoPlusNumber(data.sell_tax);
+        const cannotSellAll = parseGoPlusFlag(data.cannot_sell_all);
+        const isOpenSource = parseGoPlusFlag(data.is_open_source);
+        const ownershipRenounced = parseGoPlusOwnershipRenounced(data);
+        const hasMint = parseGoPlusFlag(data.is_mintable);
+        const slippageModifiable = parseGoPlusFlag(data.slippage_modifiable);
+        const isProxy = parseGoPlusFlag(data.is_proxy);
+        const transferable = null;
 
         const burnAddresses = new Set([
           '0x0000000000000000000000000000000000000000',
@@ -488,7 +653,7 @@ class ICOService {
 
         const lpLocked = lpHolders.length > 0 ? (lockedLpPct >= 0.70) : null;
 
-        parsedResults[addr.toLowerCase()] = {
+        const security = {
           isHoneypot,
           buyTax,
           sellTax,
@@ -500,8 +665,10 @@ class ICOService {
           isProxy,
           transferable,
           lpLocked,
-          isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll || !transferable
+          isScam: deriveGoPlusScamStatus({ isHoneypot, buyTax, sellTax, cannotSellAll, transferable })
         };
+        security.riskAlert = goPlusRiskAlert(chainId, addr, security);
+        parsedResults[addr.toLowerCase()] = security;
       }
       return parsedResults;
     } catch (e) {
@@ -722,9 +889,9 @@ class ICOService {
 
       for (const pair of pairs) {
         if (!pair.baseToken?.address) continue;
-        const addrLower = pair.baseToken.address.toLowerCase();
-        if (seenAddresses.has(addrLower)) continue;
-        seenAddresses.add(addrLower);
+        const addressKey = `${this.normalizeChainKey(pair.chainId)}:${this.normalizeContractAddress(pair.baseToken.address)}`;
+        if (seenAddresses.has(addressKey)) continue;
+        seenAddresses.add(addressKey);
         uniquePairs.push(pair);
       }
 
@@ -739,35 +906,34 @@ class ICOService {
       }
 
       // Query GoPlus in batch for each chainId in parallel
-      const batchPromises = Object.entries(groups).map(([cId, addresses]) =>
-        this.checkGoPlusSecurityBatch(Number(cId), addresses)
+      const batchPromises = Object.entries(groups).map(async ([cId, addresses]) =>
+        [cId, await this.checkGoPlusSecurityBatch(Number(cId), addresses)]
       );
       
       const batchResultsArray = await Promise.all(batchPromises);
       
       // Merge all batch results into a single map (address -> securityCheck)
       const securityMap = {};
-      for (const batchResult of batchResultsArray) {
-        Object.assign(securityMap, batchResult);
+      for (const [chainId, batchResult] of batchResultsArray) {
+        for (const [address, evidence] of Object.entries(batchResult)) securityMap[`${chainId}:${address}`] = evidence;
       }
 
       const results = [];
       for (const pair of uniquePairs) {
-        const addrLower = pair.baseToken.address.toLowerCase();
-        const securityCheck = securityMap[addrLower] || null;
+        const addrLower = this.normalizeContractAddress(pair.baseToken.address);
+        const chainId = EVM_CHAIN_IDS[String(pair.chainId || '').toLowerCase()];
+        const securityCheck = chainId ? securityMap[`${chainId}:${addrLower}`] || null : null;
         const isVerified = securityCheck?.isOpenSource ?? false;
         
-        let rugRisk = 'ALTO';
+        let rugRisk = 'DESCONHECIDO';
         if (securityCheck) {
-          if (securityCheck.isScam) rugRisk = 'CRÍTICO';
-          else if (securityCheck.ownershipRenounced && !securityCheck.hasMint) rugRisk = 'BAIXO';
-          else rugRisk = 'MÉDIO';
-        } else if (pair.liquidity?.usd > 50000) {
-          rugRisk = 'MÉDIO';
+          if (securityCheck.isScam === true) rugRisk = 'CRÍTICO';
+          else if (securityCheck.isScam === false && securityCheck.ownershipRenounced === true && securityCheck.hasMint === false) rugRisk = 'BAIXO';
+          else if (securityCheck.isScam === false) rugRisk = 'MÉDIO';
         }
 
         // Achar o profile que tem a descrição e os links
-        const profile = latestTokens.find(t => t.tokenAddress?.toLowerCase() === addrLower) || {};
+        const profile = latestTokens.find(t => this.normalizeChainKey(t.chainId) === this.normalizeChainKey(pair.chainId) && this.normalizeContractAddress(t.tokenAddress) === addrLower) || {};
 
         results.push({
           id: `dex-${pair.baseToken.address}`,
@@ -881,16 +1047,18 @@ class ICOService {
 
       const securityMap = {};
       const batchResults = await Promise.all(
-        Object.entries(groups).map(([chainId, addresses]) => this.checkGoPlusSecurityBatch(Number(chainId), addresses))
+        Object.entries(groups).map(async ([chainId, addresses]) => [chainId, await this.checkGoPlusSecurityBatch(Number(chainId), addresses)])
       );
-      for (const batchResult of batchResults) Object.assign(securityMap, batchResult);
+      for (const [chainId, batchResult] of batchResults) {
+        for (const [address, evidence] of Object.entries(batchResult)) securityMap[`${chainId}:${address}`] = evidence;
+      }
 
       return normalizedPools
         .filter(item => item.symbol && item.symbol !== 'NEW')
         .map(item => {
           const attrs = item.attributes;
           const tokenAddress = item.tokenAddress;
-          const securityCheck = tokenAddress ? securityMap[tokenAddress] || null : null;
+          const securityCheck = tokenAddress && item.chainId ? securityMap[`${item.chainId}:${tokenAddress}`] || null : null;
           const isVerified = securityCheck?.isOpenSource ?? false;
           const liquidityUsd = Number(attrs.reserve_in_usd || 0) || 0;
           const volume24h = Number(attrs.volume_usd?.h24 || 0) || 0;
@@ -899,13 +1067,11 @@ class ICOService {
           const createdAt = attrs.pool_created_at || null;
           const poolUrl = item.pairAddress ? `https://www.geckoterminal.com/${item.networkId}/pools/${item.pairAddress}` : null;
 
-          let rugRisk = 'ALTO';
+          let rugRisk = 'DESCONHECIDO';
           if (securityCheck) {
-            if (securityCheck.isScam) rugRisk = 'CRITICO';
-            else if (securityCheck.ownershipRenounced && !securityCheck.hasMint && liquidityUsd >= 50000) rugRisk = 'MEDIO';
-            else rugRisk = 'ALTO';
-          } else if (liquidityUsd >= 100000) {
-            rugRisk = 'MEDIO';
+            if (securityCheck.isScam === true) rugRisk = 'CRITICO';
+            else if (securityCheck.isScam === false && securityCheck.ownershipRenounced === true && securityCheck.hasMint === false && liquidityUsd >= 50000) rugRisk = 'MEDIO';
+            else if (securityCheck.isScam === false) rugRisk = 'ALTO';
           }
 
           return {
@@ -1526,7 +1692,8 @@ class ICOService {
   // Nova versao sem hype falso. Como esta definida depois da antiga, esta e a implementacao usada.
   scoreAndSort(items) {
     return items
-      .map(item => {
+      .map(rawItem => {
+        const item = this.withSecurityLifecycle(rawItem);
         const linkAudit = this.validateProjectLinks(item);
         const missingLinks = linkAudit.missingLinks;
         const sourceType = this.getSourceType(item);
@@ -1690,9 +1857,9 @@ class ICOService {
             tokenomicsChart: item.institutionalData?.tokenomicsChart || null,
             unlockTimeline: item.institutionalData?.unlockTimeline || [],
             socialHeatmap: {
-              twitterVolume: hypeScore * 100,
-              sentiment: hypeScore >= 7 ? 'Bullish' : (hypeScore <= 4 ? 'Bearish' : 'Neutral'),
-              botActivity: hypeScore >= 8 && missingLinks.length > 0 ? 'High (Suspicious)' : 'Normal'
+              twitterVolume: null,
+              sentiment: 'Unavailable',
+              botActivity: 'Unavailable'
             }
           },
           _sourceCount: sourceCount,
@@ -1705,29 +1872,20 @@ class ICOService {
 
   deduplicate(items) {
     const seen = new Map();
+    let unknownIdentityIndex = 0;
     for (const item of items) {
       const sym = item.symbol?.toLowerCase() || '';
-      const nameClean = item.name?.toLowerCase().replace(/[^a-z0-9]/g, '') || '';
       if (!sym) continue;
       
       let contractAddr = this.normalizeContractAddress(item.contract?.address || item.contractAddress || '');
       if (!contractAddr && item.id && item.id.startsWith('dex-')) {
-        contractAddr = item.id.substring(4).toLowerCase();
+        contractAddr = this.normalizeContractAddress(item.id.substring(4));
       }
       const chainKey = this.normalizeChainKey(item.contract?.chainId || item.contract?.chain || item.blockchain || item.chain || 'unknown');
       
-      let websiteHost = '';
-      if (item.links?.website) {
-        try {
-          const urlStr = item.links.website.trim();
-          const parsed = new URL(urlStr.startsWith('http') ? urlStr : `https://${urlStr}`);
-          websiteHost = parsed.hostname.replace(/^www\./, '').toLowerCase();
-        } catch {}
-      }
-      
-      const key = contractAddr 
-        ? `contract-${chainKey}-${contractAddr}` 
-        : (websiteHost ? `${sym}-web-${websiteHost}` : `${sym}-name-${nameClean}`);
+      const key = contractAddr
+        ? (chainKey === 'unknown' ? `unknown-contract-${unknownIdentityIndex++}` : `contract-${chainKey}-${contractAddr}`)
+        : `unverified-${unknownIdentityIndex++}`;
       
       if (!seen.has(key)) {
         seen.set(key, { 
@@ -1738,12 +1896,16 @@ class ICOService {
         });
       } else {
         const existing = seen.get(key);
+        if (contractAddr && chainKey !== 'unknown') {
+          existing.security = mergeSecurityEvidence({ ...existing.security, evidenceSources: existing.security?.evidenceSources || (existing.security?.goPlusData ? [existing.source] : []) }, item.security, item.source);
+        }
         if (!existing._sources.includes(item.source)) {
           existing._sources.push(item.source);
           existing._sourceCount = existing._sources.length;
           existing._consensusLevel = existing._sourceCount >= 3 ? 'ALTA' : existing._sourceCount === 2 ? 'MÉDIA' : 'BAIXA';
           // Mescla score mantendo o mais seguro/validado
           existing.metrics.engagement = Math.max(existing.metrics.engagement || 0, item.metrics?.engagement || 0);
+          existing.security ||= {};
           if (item.security?.audited) existing.security.audited = true;
           if (item.security?.contractAvailable) existing.security.contractAvailable = true;
           existing.links = { ...existing.links, ...item.links }; // Junta links encontrados

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { ExperimentalPlanDiagnostic } from './ExperimentalPlanDiagnostic';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,6 +18,7 @@ import { analyzeChartScreenshot, type ChartScreenshotAnalysis } from "@/lib/exch
 import { cn } from "@/lib/utils";
 import { FeatureCostBadge } from "@/components/FeatureCostBadge";
 import { useAuth } from "@/context/AuthContext";
+import { getUserFacingChecklistStatus, getUserFacingDecisionReason, getUserFacingErrorMessage, getUserFacingPublicText, getUserFacingSetupLabel } from "@/lib/public-messages";
 
 const TIMEFRAMES = ["5m", "15m", "1h", "4h", "1d"];
 
@@ -47,6 +49,30 @@ const textFromValue = (value: unknown, fallback = "Nao definido") => {
   return String(value);
 };
 
+const agreementLabel = (value?: string) => ({
+  ALINHADO: "Leitura coerente",
+  PARCIAL: "Coerência parcial",
+  DIVERGENTE: "Leituras diferentes",
+  CONFLITO: "Leituras em conflito",
+  NAO_VERIFICADO: "Sem confirmação",
+}[String(value || "").toUpperCase()] || "Sem confirmação");
+
+const directionLabel = (value?: string) => ({
+  LONG: "Viés comprador",
+  SHORT: "Viés vendedor",
+  NEUTRAL: "Sem direção predominante",
+  NO_TRADE: "Sem entrada validada",
+}[String(value || "").toUpperCase()] || "Não definido");
+
+const regimeLabel = (value?: string) => ({
+  RANGE: "Mercado lateral",
+  SQUEEZE: "Compressão de preço",
+  BREAKOUT: "Rompimento em avaliação",
+  TRENDING_UP: "Tendência de alta",
+  TRENDING_DOWN: "Tendência de baixa",
+  REVERSAL: "Possível reversão",
+}[String(value || "").toUpperCase()] || getUserFacingDecisionReason(value, "Contexto em avaliação."));
+
 const InfoLine = ({ label, value }: { label: string; value: unknown }) => (
   <div className="rounded-xl border border-white/8 bg-[#080817]/55 p-3">
     <p className="text-[9px] font-black uppercase tracking-[0.18em] text-[#9CA3D4]/70">{label}</p>
@@ -75,8 +101,11 @@ const ListBlock = ({ title, items }: { title: string; items?: unknown[] }) => {
 export const ChartScreenshotSignal = () => {
   const { refreshProfile } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const imageRevision = useRef(0);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [symbol, setSymbol] = useState("");
+  const [exchange, setExchange] = useState<"" | "binance" | "bybit">("");
+  const [market, setMarket] = useState<"" | "spot" | "futures">("");
   const [timeframe, setTimeframe] = useState("1h");
   const [notes, setNotes] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -93,8 +122,10 @@ export const ChartScreenshotSignal = () => {
       return;
     }
 
+    const revision = ++imageRevision.current;
     const reader = new FileReader();
     reader.onload = () => {
+      if (revision !== imageRevision.current) return;
       setImagePreview(String(reader.result || ""));
       setResult(null);
     };
@@ -109,15 +140,19 @@ export const ChartScreenshotSignal = () => {
     }
 
     setIsAnalyzing(true);
+    setResult(null);
+    const revision = imageRevision.current;
     try {
       const analysis = await analyzeChartScreenshot({
         image: imagePreview,
         symbol: symbol.trim(),
         timeframe,
         notes: notes.trim(),
-        market: "futures"
+        market: market || undefined,
+        exchange: exchange || undefined
       });
       void refreshProfile();
+      if (revision !== imageRevision.current) return;
       setResult(analysis);
       if (analysis.available === false) {
         toast.info("Análise visual retornou em modo seguro.");
@@ -125,14 +160,13 @@ export const ChartScreenshotSignal = () => {
         toast.success("Print analisado com sucesso.");
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Falha ao analisar o print.");
+      if (revision === imageRevision.current) toast.error(getUserFacingErrorMessage(error, "Não foi possível analisar a imagem agora. Tente novamente."));
     } finally {
       setIsAnalyzing(false);
     }
   };
 
   const decision = result?.decision || "AGUARDAR";
-  const confidence = Math.max(0, Math.min(100, Number(result?.confidence || 0)));
 
   return (
     <section className="relative group">
@@ -205,6 +239,7 @@ export const ChartScreenshotSignal = () => {
                 type="button"
                 variant="outline"
                 onClick={() => {
+                  imageRevision.current += 1;
                   setImagePreview(null);
                   setResult(null);
                 }}
@@ -220,7 +255,7 @@ export const ChartScreenshotSignal = () => {
             <div className="grid gap-3 md:grid-cols-[1fr_auto]">
               <Input
                 value={symbol}
-                onChange={(event) => setSymbol(event.target.value)}
+                onChange={(event) => { imageRevision.current += 1; setResult(null); setSymbol(event.target.value); }}
                 placeholder="Ativo opcional: BTC, SOL, WIF..."
                 className="h-12 rounded-xl border-[#4F46E5]/20 bg-[#080817]/60 text-xs font-bold text-white placeholder:text-[#9CA3D4]/45 focus-visible:border-[#00D1FF]/50"
               />
@@ -229,7 +264,7 @@ export const ChartScreenshotSignal = () => {
                   <button
                     key={item}
                     type="button"
-                    onClick={() => setTimeframe(item)}
+                    onClick={() => { imageRevision.current += 1; setResult(null); setTimeframe(item); }}
                     className={cn(
                       "h-10 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all",
                       timeframe === item
@@ -250,6 +285,15 @@ export const ChartScreenshotSignal = () => {
               className="min-h-[86px] rounded-xl border-[#4F46E5]/20 bg-[#080817]/60 text-xs font-semibold text-white placeholder:text-[#9CA3D4]/45 focus-visible:border-[#00D1FF]/50"
             />
 
+            <div className="grid grid-cols-2 gap-2">
+              <select aria-label="Corretora do print" value={exchange} onChange={event => { imageRevision.current += 1; setResult(null); setExchange(event.target.value as typeof exchange); }} className="h-10 rounded-lg border border-white/15 bg-[#080817] px-2 text-xs text-white">
+                <option value="">Corretora nao informada</option><option value="binance">Binance</option><option value="bybit">Bybit</option>
+              </select>
+              <select aria-label="Mercado do print" value={market} onChange={event => { imageRevision.current += 1; setResult(null); setMarket(event.target.value as typeof market); }} className="h-10 rounded-lg border border-white/15 bg-[#080817] px-2 text-xs text-white">
+                <option value="">Mercado nao informado</option><option value="spot">Spot</option><option value="futures">Futuros</option>
+              </select>
+            </div>
+
             <Button
               type="button"
               onClick={analyze}
@@ -269,8 +313,18 @@ export const ChartScreenshotSignal = () => {
               )}
             </Button>
 
-            {result ? (
+            {result?.available === false ? (
+              <div role="alert" className="space-y-3 rounded-2xl border border-amber-500/30 bg-[#060612]/70 p-4">
+                <p className="text-sm font-bold text-white">Não foi possível concluir a análise visual.</p>
+                <p className="text-xs text-white/75">Nenhuma direção ou plano foi confirmado. Verifique a imagem e tente novamente.</p>
+                <p className="text-xs text-amber-200">Uma nova tentativa pode consumir créditos.</p>
+                <Button type="button" onClick={analyze} disabled={isAnalyzing}>
+                  Tentar novamente
+                </Button>
+              </div>
+            ) : result ? (
               <div className="space-y-3 rounded-2xl border border-[#4F46E5]/20 bg-[#060612]/70 p-4">
+                <ExperimentalPlanDiagnostic value={(result as unknown as { experimentalPlanDiagnostic?: unknown }).experimentalPlanDiagnostic} />
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#9CA3D4]/70">Decisao do print</p>
@@ -283,18 +337,9 @@ export const ChartScreenshotSignal = () => {
                       </span>
                     </div>
                   </div>
-                  <div className="min-w-[150px]">
-                    <div className="mb-1 flex items-center justify-between text-[9px] font-black uppercase tracking-[0.16em] text-[#9CA3D4]">
-                      <span>confianca</span>
-                      <span>{confidence}%</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#00D1FF] to-[#4F46E5]"
-                        style={{ width: `${confidence}%` }}
-                      />
-                    </div>
-                  </div>
+                  <p className="max-w-44 text-right text-[10px] leading-relaxed text-[#9CA3D4]">
+                    Leitura visual auxiliar; não é uma probabilidade de acerto.
+                  </p>
                 </div>
 
                 <div className="rounded-xl border border-primary/20 bg-primary/10 p-3">
@@ -313,15 +358,14 @@ export const ChartScreenshotSignal = () => {
                         <p className="text-[9px] font-black uppercase tracking-[0.18em]">Validacao por candles reais</p>
                       </div>
                       <span className="rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[9px] font-black uppercase tracking-widest">
-                        {result.apiValidation.agreement || "nao verificado"}
+                        {agreementLabel(result.apiValidation.agreement)}
                       </span>
                     </div>
                     <p className="text-xs font-bold leading-relaxed text-white">{result.apiValidation.summary}</p>
                     <p className="mt-1 text-[11px] font-semibold leading-relaxed text-white/75">{result.apiValidation.recommendation}</p>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                      <InfoLine label="API" value={result.apiValidation.apiDirection || "Nao verificado"} />
-                      <InfoLine label="Regime API" value={result.apiValidation.apiRegime || result.apiValidation.status} />
-                      <InfoLine label="Score API" value={result.apiValidation.apiScore !== undefined ? `${result.apiValidation.apiScore}%` : "Sem score"} />
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <InfoLine label="Viés dos dados de mercado" value={directionLabel(result.apiValidation.apiDirection)} />
+                      <InfoLine label="Contexto dos dados de mercado" value={regimeLabel(result.apiValidation.apiRegime)} />
                     </div>
                     {result.apiValidation.nextTrigger && (
                       <div className="mt-2 rounded-lg border border-white/10 bg-black/20 p-2">
@@ -333,8 +377,10 @@ export const ChartScreenshotSignal = () => {
                 )}
 
                 <div className="grid gap-3 md:grid-cols-2">
-                  <InfoLine label="Regime visto" value={result.regime} />
-                  <InfoLine label="Setup" value={result.setup} />
+                  <InfoLine label="Ativo identificado no print" value={result.visibility?.symbolVisible ? result.symbol : 'Nao confirmado no print'} />
+                  <InfoLine label="Intervalo identificado" value={result.visibility?.timeframeVisible ? result.timeframe : 'Nao confirmado no print'} />
+                  <InfoLine label="Contexto observado" value={regimeLabel(result.regime)} />
+                  <InfoLine label="Padrão em avaliação" value={getUserFacingSetupLabel(result.setup, "Sem padrão claro") } />
                   <InfoLine label="Entrada" value={result.entryZone || result.entryStyle} />
                   <InfoLine label="Stop" value={result.stopLoss} />
                   <InfoLine label="Alvos" value={result.takeProfits} />
@@ -351,9 +397,9 @@ export const ChartScreenshotSignal = () => {
                       <div key={`${item.label}-${index}`} className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
                         <div className="mb-1 flex items-center gap-1.5 text-[#00D1FF]">
                           <CheckCircle2 size={13} />
-                          <span className="text-[9px] font-black uppercase tracking-[0.14em]">{item.status}</span>
+                          <span className="text-[9px] font-black uppercase tracking-[0.14em]">{getUserFacingChecklistStatus(item.status)}</span>
                         </div>
-                        <p className="text-[11px] font-bold leading-relaxed text-white">{item.label}</p>
+                        <p className="text-[11px] font-bold leading-relaxed text-white">{getUserFacingPublicText(item.label, "Ponto de verificação indisponível.")}</p>
                       </div>
                     ))}
                   </div>

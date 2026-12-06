@@ -55,10 +55,11 @@ function adversePrice(side, future = []) {
   return null;
 }
 
-function findTradeForEpisode(trades = [], episode) {
+function findTradeForEpisode(trades = [], episode, claimedTrades = new Set()) {
   const end = episode.firstTimestampMs + episode.horizonMs;
   return trades
     .filter(trade =>
+      !claimedTrades.has(trade) &&
       trade.symbol === episode.symbol &&
       trade.side === episode.side &&
       num(trade.entryTimestamp, 0) >= episode.firstTimestampMs &&
@@ -82,6 +83,7 @@ function buildEpisodeFromDecision({ decision, market, horizonCandles, minMovePct
   const maxMovePct = favorableMovePct(side, detectionPrice, bestPrice);
   if (maxMovePct < minMovePct) return null;
   return {
+    opportunityId: decision.opportunityId || null,
     symbol: decision.symbol,
     side,
     firstTimestampMs: num(decision.timestampMs, 0),
@@ -117,13 +119,17 @@ export function analyzeMovementCapture({
 
   const episodes = [];
   const latestByRoute = new Map();
+  const claimedTrades = new Set();
 
   for (const decision of sorted) {
     const side = normalizeSide(decision.decision || decision.sideCandidate);
-    const key = `${decision.symbol}|${side}`;
+    const key = decision.opportunityId || `${decision.symbol}|${side}`;
     const timestamp = num(decision.timestampMs, 0);
     const latest = latestByRoute.get(key);
-    if (Number.isFinite(latest) && timestamp - latest <= episodeGapMs) continue;
+    if (Number.isFinite(latest) && timestamp - latest <= episodeGapMs) {
+      latestByRoute.set(key, timestamp);
+      continue;
+    }
     const episode = buildEpisodeFromDecision({
       decision,
       market: markets[decision.symbol],
@@ -134,9 +140,10 @@ export function analyzeMovementCapture({
     if (!episode) continue;
     latestByRoute.set(key, timestamp);
 
-    const trade = findTradeForEpisode(trades, episode);
+    const trade = findTradeForEpisode(trades, episode, claimedTrades);
     const fullMove = Math.abs(num(episode.bestFavorablePrice, 0) - num(episode.firstDetectedPrice, 0));
     if (trade && fullMove > 0) {
+      claimedTrades.add(trade);
       const entryFill = num(trade.entryFill, num(trade.entry, 0));
       const delayMs = num(trade.entryTimestamp, 0) - episode.firstTimestampMs;
       const missedBeforeEntry = episode.side === 'LONG'
@@ -200,6 +207,7 @@ function summarizeMovementCapture(episodes = []) {
   return {
     opportunities: episodes.length,
     executed: executed.length,
+    uniqueExecutedTrades: executed.length,
     missed: missed.length,
     largeMissed: largeMissed.length,
     executionRatePct: episodes.length ? (executed.length / episodes.length) * 100 : 0,

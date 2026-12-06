@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { TrendingUp, TrendingDown, Minus, RefreshCw, Zap } from "lucide-react";
+import { RefreshCw, Zap } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/exchange-hub-api";
-import { Sparkline } from "./Sparkline";
 import { useI18n } from "@/lib/i18n";
 
 interface ScoreBreakdown {
@@ -13,21 +12,21 @@ interface ScoreBreakdown {
   emoji?: string;
 }
 
-interface MarketScoreData {
+export interface MarketScoreData {
   score: number | null;
   signal: "LONG" | "SHORT" | "NEUTRO" | "INSUFFICIENT";
   breakdown: ScoreBreakdown[];
   insight: string;
   available: number;
   missing: number;
-  rawData?: Record<string, any>;
+  rawData?: Record<string, number | null>;
   timestamp: number;
 }
 
 const API_BASE = getApiBaseUrl();
 
 // ─── SVG Gauge ──────────────────────────────────────────────────────────────
-export function ScoreGauge({ score, signal }: { score: number; signal: string }) {
+function ScoreGauge({ score, signal }: { score: number; signal: string }) {
   const { t } = useI18n();
   const radius = 80;
   const strokeWidth = 12;
@@ -131,7 +130,7 @@ export function ScoreGauge({ score, signal }: { score: number; signal: string })
 }
 
 // ─── Breakdown row ────────────────────────────────────────────────────────────
-export function BreakdownRow({ item }: { item: ScoreBreakdown }) {
+function BreakdownRow({ item }: { item: ScoreBreakdown }) {
   const pct = (item.pts / item.max) * 100;
   
   const barColor = item.name.includes("Fear") ? "bg-[#F1C40F]" : "bg-primary";
@@ -159,14 +158,20 @@ export function BreakdownRow({ item }: { item: ScoreBreakdown }) {
 
 // ─── Main Component: Circular Score Card ─────────────────────────────────────
 export const MarketScoreGaugeCard = ({ data, loading, compact = false }: { data: MarketScoreData | null, loading: boolean, compact?: boolean }) => {
-    const { t } = useI18n();
-    const score = Math.max(0, Math.min(100, Number(data?.score ?? 0)));
     const signal = data?.signal || "NEUTRO";
-    const signalLabel = signal === "LONG" ? t("bull").toUpperCase() : signal === "SHORT" ? t("bear").toUpperCase() : t("neutral").toUpperCase();
-    const tone =
-      score >= 70 ? "text-primary border-primary/25 bg-primary/10" :
-      score <= 30 ? "text-destructive border-destructive/25 bg-destructive/10" :
-      "text-[#F1C40F] border-[#F1C40F]/25 bg-[#F1C40F]/10";
+    const signalLabel = signal === "LONG" ? "Viés comprador" : signal === "SHORT" ? "Viés vendedor" : "Sem direção predominante";
+    const marketInsight = !data
+      ? "Aguarde novos dados para atualizar a leitura do mercado."
+      : signal === "LONG"
+        ? "Os indicadores usados nesta leitura apontam viés comprador. Confirme a estrutura e o risco antes de agir."
+        : signal === "SHORT"
+          ? "Os indicadores usados nesta leitura apontam viés vendedor. Confirme a estrutura e o risco antes de agir."
+          : "Os dados atuais não mostram direção predominante. Aguardar também é uma decisão de gestão de risco.";
+    const tone = signal === "LONG"
+      ? "text-primary border-primary/25 bg-primary/10"
+      : signal === "SHORT"
+        ? "text-destructive border-destructive/25 bg-destructive/10"
+        : "text-[#F1C40F] border-[#F1C40F]/25 bg-[#F1C40F]/10";
 
     if (compact) {
       return (
@@ -175,93 +180,47 @@ export const MarketScoreGaugeCard = ({ data, loading, compact = false }: { data:
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <Zap size={13} className="text-[#00FF9C]" />
-                <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.18em]">{t("market_score")}</h3>
+                <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.18em]">Contexto de mercado</h3>
               </div>
-              <p className="text-[11px] text-[#8B9CAD]/70 leading-snug">{t("global_directional_prob")}</p>
+              <p className="text-[11px] text-[#8B9CAD]/70 leading-snug">Leitura simplificada de sentimento e tendência.</p>
             </div>
             <div className={`px-2.5 py-1 rounded-full border text-[9px] font-black uppercase tracking-widest ${tone}`}>
               {signalLabel}
             </div>
           </div>
 
-          <div className="relative z-10 mt-5 flex items-end justify-between gap-5">
+          <div className="relative z-10 mt-5 min-h-12 flex items-center">
             {loading ? (
               <RefreshCw size={26} className="text-primary/30 animate-spin" />
             ) : (
-              <div className="flex items-end gap-2">
-                <span className="text-5xl font-black text-white leading-none tabular-nums">{score || "--"}</span>
-                <span className="pb-1.5 text-[11px] font-black text-[#8B9CAD]/70 uppercase">/100</span>
-              </div>
+              <p className="m-0 text-sm leading-relaxed text-white/75">{marketInsight}</p>
             )}
-            <div className="flex-1 min-w-[96px] pb-2">
-              <div className="h-2 rounded-full bg-white/5 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#FF4D4F] via-[#F1C40F] to-[#00FF9C] transition-all duration-700"
-                  style={{ width: `${loading ? 0 : score}%` }}
-                />
-              </div>
-              <div className="mt-2 flex justify-between text-[8px] font-black text-[#8B9CAD]/45 uppercase">
-                <span>Bear</span>
-                <span>Neutro</span>
-                <span>Bull</span>
-              </div>
-            </div>
           </div>
 
-          {data?.insight && (
-            <p className="relative z-10 mt-4 text-[11px] text-[#8B9CAD]/75 leading-snug line-clamp-2">
-              {data.insight}
-            </p>
-          )}
-
-          <div className="absolute bottom-0 left-0 w-full opacity-35 pointer-events-none -mb-4">
-            <Sparkline data={[30, 32, 28, 35, 33, 38, 33, 40, 38]} width={360} height={48} color="#00D1FF" className="w-full" />
-          </div>
+          <p className="relative z-10 mt-3 text-[10px] leading-relaxed text-[#8B9CAD]/65">Índice técnico simplificado; não representa probabilidade nem previsão de retorno.</p>
         </div>
       );
     }
 
     return (
-      <div className="glass-premium p-6 flex flex-col h-full min-h-[440px] relative overflow-hidden group">
+      <div className="glass-premium p-6 flex flex-col h-full min-h-[260px] relative overflow-hidden group">
         <div className="relative z-10 mb-2">
            <div className="flex items-center gap-2 mb-1">
               <Zap size={14} className="text-[#00FF9C]" />
-              <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">{t("market_score")}</h3>
+              <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">Contexto de mercado</h3>
            </div>
-           <p className="text-[11px] text-[#8B9CAD] opacity-60">{t("global_directional_prob")}</p>
+           <p className="text-[11px] text-[#8B9CAD] opacity-60">Leitura simplificada de sentimento e tendência.</p>
         </div>
 
-        <div className="flex-1 flex flex-col items-center justify-center relative z-10 py-4">
-           {loading ? (
-             <RefreshCw size={32} className="text-primary/20 animate-spin" />
-           ) : (
-             <ScoreGauge score={data?.score || 33} signal={data?.signal || "NEUTRO"} />
-           )}
+        <div className="flex-1 flex flex-col items-center justify-center relative z-10 py-4 text-center">
+          {loading ? <RefreshCw size={32} className="text-primary/20 animate-spin" /> : (
+            <>
+              <span className={`rounded-full border px-4 py-2 text-sm font-bold ${tone}`}>{signalLabel}</span>
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-white/75">{marketInsight}</p>
+            </>
+          )}
         </div>
-
-        {/* Bottom Legend */}
-        <div className="mt-4 flex justify-between items-center text-[9px] font-black text-[#8B9CAD]/60 uppercase tracking-widest relative z-10">
-           <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-[#FF4D4F]" /> 0 - 30 {t("bear")}
-           </div>
-           <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-[#F1C40F]" /> 31 - 60 {t("neutral")}
-           </div>
-           <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-[#00FF9C]" /> 70 - 100 {t("bull")}
-           </div>
-        </div>
-
-        {/* Bottom Line Sparkline Blue like in image */}
-        <div className="absolute bottom-0 left-0 w-full opacity-60 pointer-events-none -mb-1">
-           <Sparkline 
-            data={[30, 32, 28, 35, 33, 38, 33, 40, 38]} 
-            width={400} 
-            height={60} 
-            color="#00D1FF" 
-            className="w-full"
-           />
-        </div>
+        <p className="relative z-10 text-center text-[10px] leading-relaxed text-[#8B9CAD]/65">Índice técnico simplificado; não representa probabilidade nem previsão de retorno.</p>
       </div>
     );
 };
@@ -270,44 +229,28 @@ export const MarketScoreGaugeCard = ({ data, loading, compact = false }: { data:
 export const MarketScoreCompositionCard = ({ data }: { data: MarketScoreData | null }) => {
   const { t } = useI18n();
   const rawData = data?.rawData || {};
-  const breakdown = data?.breakdown || [];
-  
-  const getEmoji = (name: string) => {
-    if (name.includes("Fear")) return "😀";
-    if (name.includes("Dominance")) return "₿";
-    if (name.includes("Tendência")) return "📈";
-    if (name.includes("Macro")) return "🌐";
-    return "🔗";
-  };
+  const unavailable = t("unavailable");
+  const formatPercent = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? `${value > 0 ? "+" : ""}${value.toFixed(2)}%` : unavailable;
 
   return (
     <div className="glass-premium p-6 flex flex-col h-full min-h-[440px]">
       <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em] mb-6">
-         {t("score_composition")}
+         Contexto observado
       </h3>
       
-      <div className="space-y-4 flex-1">
-        {breakdown.length > 0 ? breakdown.map((item: any) => (
-          <BreakdownRow key={item.name} item={{ ...item, emoji: getEmoji(item.name) }} />
-        )) : (
-          <div className="flex flex-col items-center justify-center h-40 opacity-20">
-            <RefreshCw className="animate-spin mb-2" />
-            <span className="text-[10px] uppercase font-black">Carregando métricas...</span>
-          </div>
-        )}
-      </div>
+      <p className="flex-1 text-sm leading-relaxed text-[#8B9CAD]">Os indicadores abaixo aparecem somente quando a fonte fornece dados atuais.</p>
 
       <div className="mt-6 space-y-3">
         {[
-          { k: `BTC ${t("price_label")}`,    v: rawData.price ? `$ ${Number(rawData.price).toLocaleString()}` : "$ --" },
-          { k: t("funding_rate").toUpperCase(),      v: rawData.fundingRate ? `${(rawData.fundingRate * 100).toFixed(4)}%` : "0.0100%" },
-          { k: "SP500 (24h)",  v: rawData.sp500 ? `${rawData.sp500 > 0 ? '+' : ''}${rawData.sp500}%` : "--" },
-          { k: t("long_short").toUpperCase(),    v: rawData.longShortRatio ? rawData.longShortRatio.toFixed(2) : t("unavailable") },
-          { k: "OI",           v: rawData.openInterest ? `$ ${(rawData.openInterest / 1e9).toFixed(1)}B` : t("unavailable") },
+          { k: `BTC ${t("price_label")}`, v: typeof rawData.price === "number" && Number.isFinite(rawData.price) ? `$ ${rawData.price.toLocaleString("pt-BR")}` : unavailable },
+          { k: t("funding_rate"), v: typeof rawData.fundingRate === "number" && Number.isFinite(rawData.fundingRate) ? `${(rawData.fundingRate * 100).toFixed(4)}%` : unavailable },
+          { k: "S&P 500 (24h)", v: formatPercent(rawData.sp500) },
+          { k: "Contas compradas/vendidas", v: typeof rawData.longShortRatio === "number" && Number.isFinite(rawData.longShortRatio) ? rawData.longShortRatio.toFixed(2) : unavailable },
+          { k: "Open interest", v: typeof rawData.openInterest === "number" && Number.isFinite(rawData.openInterest) ? rawData.openInterest.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : unavailable },
         ].map(({ k, v }) => (
           <div key={k} className="flex justify-between items-center">
             <span className="text-[9px] font-black text-[#8B9CAD] tracking-widest uppercase">{k}</span>
-            <span className={`text-[11px] font-black tabular-nums ${v === t("unavailable") ? "text-[#8B9CAD]/40 font-medium" : "text-white"}`}>{v}</span>
+            <span className={`text-[11px] font-black tabular-nums ${v === unavailable ? "text-[#8B9CAD]/40 font-medium" : "text-white"}`}>{v}</span>
           </div>
         ))}
       </div>
@@ -326,7 +269,7 @@ export const MarketScore = () => {
                 const res = await fetch(`${API_BASE}/market/score`);
                 const json = await res.json();
                 if (json.success) setData(json.data);
-            } catch (e) {} finally {
+            } catch (e) { /* Optional operation: retain the existing fallback. */ } finally {
                 setLoading(false);
             }
         };
@@ -340,4 +283,3 @@ export const MarketScore = () => {
         </div>
     );
 };
-

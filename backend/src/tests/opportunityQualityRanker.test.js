@@ -43,6 +43,29 @@ describe('opportunityQualityRanker', () => {
     assert.equal(quality.executionAllowed, true);
     assert.equal(quality.hardBlockers.length, 0);
     assert.ok(quality.score >= 78);
+    assert.equal(quality.legacyPriorAudit.source, 'LEGACY_UNVERIFIED');
+    assert.equal(quality.reproducibleShadow.operational, false);
+    assert.equal(quality.reproducibleShadow.executionAllowed, false);
+  });
+
+  it('calcula comparacao neutra sem permitir que shadow promova execucao', () => {
+    const quality = rankOpportunityQuality({
+      analysis: baseAnalysis({ symbol: 'BTC/USDT', setupType: 'LONG_CONTINUATION' }),
+      executionPlan: {
+        direction: 'LONG',
+        score: 90,
+        route: { key: 'TREND' },
+        levels: { entry: 10, stopLoss: 9.5, takeProfit1: 11 },
+        checks: { structuralTarget: true }
+      },
+      symbol: 'BTC/USDT'
+    });
+
+    assert.notEqual(quality.legacyPriorAudit.setupPoints, 0);
+    assert.notEqual(quality.legacyPriorAudit.symbolPoints, 0);
+    assert.equal(quality.reproducibleShadow.setupPoints, 0);
+    assert.equal(quality.reproducibleShadow.symbolPoints, 0);
+    assert.equal(quality.reproducibleShadow.executionAllowed, false);
   });
 
   it('bloqueia execucao quando falta stop ou alvo tecnico', () => {

@@ -2,15 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DECISION_LANGUAGE_BLOCKLIST,
+  buildValidationMapVolumeData,
   generateValidationMap,
   VALIDATION_MAP_STATUS
 } from '../services/analysis/validationMap.js';
+import { buildAntiRepaintLedger } from '../services/analysis/antiRepaintLedger.js';
 
 function makeCandles(length = 120, range = 2, start = 100) {
   return Array.from({ length }, (_, index) => {
     const close = start + Math.sin(index / 6) * 0.3;
     return {
-      time: 1_700_000_000_000 + index * 60_000,
+      time: 1_700_000_000_000 + index * 3_600_000,
       open: close - 0.1,
       high: close + range / 2,
       low: close - range / 2,
@@ -68,7 +70,7 @@ function baseMarketData(overrides = {}) {
 }
 
 function baseParams(overrides = {}) {
-  return {
+  const params = {
     symbol: 'BTC/USDT',
     timeframe: '1h',
     candles: makeCandles(),
@@ -77,7 +79,197 @@ function baseParams(overrides = {}) {
     tradeSignal: null,
     ...overrides
   };
+  if (!Object.hasOwn(params.marketData, 'antiRepaintLedger') && !Object.hasOwn(params.marketData, 'antiRepaintVerdict')) {
+    params.marketData = { ...params.marketData, antiRepaintLedger: ledgerFor(params.candles) };
+  }
+  return params;
 }
+
+function ledgerFor(candles, asOfTime = candles.at(-1).time + 3_600_000) {
+  return buildAntiRepaintLedger({ executionTF: '1h', asOfTime,
+    timeframes: { '1h': { raw: candles, closed: candles } } });
+}
+
+test('actual v2 ledger permits a conditional map, never execution', () => {
+  const params = baseParams();
+  assert.equal(params.marketData.antiRepaintLedger.verdict.lookaheadProtected, true);
+  const result = generateValidationMap(params);
+  assert.equal(result.analysisStatus, 'SETUP_FORMING');
+  assert.equal(result.validationMap.currentDecision.action, 'WAIT');
+});
+
+test('modern ledger flags must be strict and internally consistent', () => {
+  for (const verdict of [{ lookaheadProtected: false, repaintRisk: 'low' },
+    { lookaheadProtected: 'true', repaintRisk: 'low' },
+    { lookaheadProtected: true, repaintRisk: 'elevated' },
+    { lookaheadProtected: true, repaintRisk: 'low', verdict: 'DIRTY' }]) {
+    const params = baseParams();
+    params.marketData.antiRepaintLedger.verdict = verdict;
+    assert.equal(generateValidationMap(params).analysisStatus, 'NO_TRADE');
+  }
+});
+
+test('missing, null and malformed anti-repaint evidence fail closed', () => {
+  for (const value of [undefined, null, 'CLEAN', {}, { lookaheadProtected: true },
+    { lookaheadProtected: 'true', repaintRisk: 'low' }, { lookaheadProtected: true, repaintRisk: 'elevated' }]) {
+    const result = generateValidationMap(baseParams({ marketData: baseMarketData({ antiRepaintVerdict: value }) }));
+    assert.equal(result.validationMap, null);
+    assert.equal(result.analysisStatus, 'NO_TRADE');
+    assert.match(result.audit.reason, /antiRepaintVerdict/);
+  }
+});
+
+test('an unsafe or absent full ledger cannot be bypassed by legacy CLEAN', () => {
+  for (const antiRepaintLedger of [null, { verdict: { lookaheadProtected: false, repaintRisk: 'elevated' } }]) {
+    const result = generateValidationMap(baseParams({ marketData: baseMarketData({
+      antiRepaintLedger, antiRepaintVerdict: { verdict: 'CLEAN' }
+    }) }));
+    assert.equal(result.analysisStatus, 'NO_TRADE');
+  }
+});
+
+test('real producer rejects future, duplicate, out-of-order and invalid OHLC candles', () => {
+  const original = makeCandles();
+  const duplicate = original.map(c => ({ ...c }));
+  duplicate[50].time = duplicate[49].time;
+  const reversed = original.map(c => ({ ...c }));
+  [reversed[50], reversed[51]] = [reversed[51], reversed[50]];
+  const invalid = original.map(c => ({ ...c }));
+  invalid[50].high = invalid[50].low - 1;
+  for (const candles of [duplicate, reversed, invalid]) {
+    assert.equal(generateValidationMap(baseParams({ candles })).analysisStatus, 'NO_TRADE');
+  }
+  const future = ledgerFor(original, original.at(-1).time);
+  assert.equal(future.verdict.lookaheadProtected, false);
+  assert.equal(generateValidationMap(baseParams({ marketData: baseMarketData({ antiRepaintLedger: future }) })).analysisStatus, 'NO_TRADE');
+});
+
+test('legacy CLEAN cannot replace the full ledger, even with modern-looking fields', () => {
+  assert.equal(generateValidationMap(baseParams({ marketData: baseMarketData({
+    antiRepaintVerdict: { verdict: 'CLEAN' }
+  }) })).analysisStatus, 'NO_TRADE');
+  assert.equal(generateValidationMap(baseParams({ marketData: baseMarketData({
+    antiRepaintVerdict: { verdict: 'CLEAN', lookaheadProtected: false, repaintRisk: 'low' }
+  }) })).analysisStatus, 'NO_TRADE');
+});
+
+test('an open candle is discarded upstream and cannot be reintroduced into the map', () => {
+  const params = baseParams();
+  const open = { ...params.candles.at(-1), time: params.candles.at(-1).time + 3_600_000, isClosed: false };
+  const raw = [...params.candles, open];
+  const antiRepaintLedger = buildAntiRepaintLedger({ executionTF: '1h', asOfTime: open.time,
+    timeframes: { '1h': { raw, closed: params.candles } } });
+  const marketData = { ...params.marketData, antiRepaintLedger };
+  assert.equal(antiRepaintLedger.timeframes['1h'].discardedCandles, 1);
+  assert.equal(generateValidationMap({ ...params, marketData }).analysisStatus, 'SETUP_FORMING');
+  assert.equal(generateValidationMap({ ...params, marketData, candles: raw }).analysisStatus, 'NO_TRADE');
+});
+
+test('a clean ledger cannot be reused with future candles or a different timeframe', () => {
+  const params = baseParams();
+  const future = params.candles.map(c => ({ ...c }));
+  future.at(-1).time += 3_600_000;
+  assert.equal(generateValidationMap({ ...params, candles: future }).analysisStatus, 'NO_TRADE');
+  assert.equal(generateValidationMap({ ...params, timeframe: '15m' }).analysisStatus, 'NO_TRADE');
+});
+
+test('closed volume adapter preserves zero and computes the actual last-20 average', () => {
+  const candles = makeCandles(25).map(c => ({ ...c, volume: 10 }));
+  candles[0].volume = 100000;
+  candles.at(-1).volume = 0;
+  const volume = buildValidationMapVolumeData(candles);
+  assert.equal(volume.currentVolume, 0);
+  assert.equal(volume.avgVolume, 9.5);
+  assert.equal(volume.sampleSize, 20);
+  assert.equal(volume.source, 'closed-candles-volume20');
+});
+
+test('missing, invalid and insufficient volume samples never become synthetic confirmation', () => {
+  for (const volume of [null, undefined, '', false, [], NaN, Infinity, -1]) {
+    const candles = makeCandles(20);
+    candles.at(-1).volume = volume;
+    const result = buildValidationMapVolumeData(candles);
+    assert.equal(result.currentVolume, null);
+    assert.equal(result.avgVolume, null);
+  }
+  assert.equal(buildValidationMapVolumeData(makeCandles(19)).avgVolume, null);
+  const invalidHistory = makeCandles(20);
+  invalidHistory[2].volume = null;
+  assert.equal(buildValidationMapVolumeData(invalidHistory).avgVolume, null);
+});
+
+test('absent volume is UNKNOWN with an explicit warning rather than fake DEAD or STRONG', () => {
+  const result = generateValidationMap(baseParams({ marketData: baseMarketData({
+    volumeState: null, volumeData: { currentVolume: null, avgVolume: null }
+  }) }));
+  assert.equal(result.analysisStatus, 'SETUP_FORMING');
+  assert.equal(result.validationMap.marketContext.volumeState, 'UNKNOWN');
+  assert.ok(result.validationMap.longScenario.warnings.includes('VOLUME_DATA_MISSING'));
+  assert.match(result.validationMap.marketContext.notes.join(' '), /indisponivel/);
+});
+
+test('real zero volume vetoes both scenarios', () => {
+  const result = generateValidationMap(baseParams({ marketData: baseMarketData({
+    volumeState: null, volumeData: { currentVolume: 0, avgVolume: 1000 }
+  }) }));
+  assert.equal(result.analysisStatus, 'NO_TRADE');
+  assert.equal(result.validationMap, null);
+});
+
+test('official MTF is used by the conflict gate, not only by scenario labels', () => {
+  const result = generateValidationMap(baseParams({ marketData: baseMarketData({
+    trend: { d1: 'bullish', h4: 'bullish', h1: 'bullish' }, rsi: 60, macd: { histogram: -1 },
+    multiTimeframeComposite: { timeframes: [
+      { timeframe: '1d', direction: 'LONG' }, { timeframe: '4h', direction: 'SHORT' },
+      { timeframe: '1h', direction: 'NEUTRAL' }
+    ] }
+  }) }));
+  assert.equal(result.analysisStatus, 'NO_TRADE');
+  assert.match(result.audit.reason, /conflito/);
+});
+
+test('repeated and interleaved calls leave market data and candles untouched', () => {
+  const first = baseParams();
+  const second = baseParams({ marketData: baseMarketData({ antiRepaintLedger: null }) });
+  const snapshot = JSON.stringify(first);
+  const one = generateValidationMap(first);
+  generateValidationMap(second);
+  const two = generateValidationMap(first);
+  assert.equal(JSON.stringify(first), snapshot);
+  assert.deepEqual(two, one);
+});
+
+test('invalid price and ATR cannot produce conditional geometry', () => {
+  for (const value of [null, undefined, false, '', NaN, Infinity, -1, 0]) {
+    assert.equal(generateValidationMap(baseParams({ currentPrice: value })).analysisStatus, 'NO_TRADE');
+    assert.equal(generateValidationMap(baseParams({ marketData: baseMarketData({ atr: value }) })).analysisStatus, 'NO_TRADE');
+  }
+});
+
+test('conditional LONG and SHORT geometry remains directional without entry authorization', () => {
+  const result = generateValidationMap(baseParams());
+  assert.equal(result.validationMap.currentDecision.action, 'WAIT');
+  for (const scenario of [result.validationMap.longScenario, result.validationMap.shortScenario]) {
+    if (!scenario.enabled) continue;
+    const { min, max } = scenario.suggestedEntryZone || scenario.retestZone;
+    if (scenario.direction === 'LONG') {
+      assert.ok(scenario.stopLoss < min);
+      assert.ok(scenario.targets.tp1 > max);
+    } else {
+      assert.ok(scenario.stopLoss > max);
+      assert.ok(scenario.targets.tp1 < min);
+    }
+  }
+});
+
+test('malformed verdict payload is never reflected into public errors', () => {
+  const marker = 'PRIVATE_TEST_MARKER_NOT_A_CREDENTIAL';
+  const result = generateValidationMap(baseParams({ marketData: baseMarketData({
+    antiRepaintVerdict: { verdict: marker, token: marker, stack: marker }
+  }) }));
+  assert.equal(result.analysisStatus, 'NO_TRADE');
+  assert.equal(JSON.stringify(result).includes(marker), false);
+});
 
 test('generateValidationMap returns NO_TRADE when candles are insufficient', () => {
   const result = generateValidationMap(baseParams({ candles: makeCandles(20) }));

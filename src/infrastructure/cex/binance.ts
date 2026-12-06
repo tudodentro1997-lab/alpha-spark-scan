@@ -7,6 +7,7 @@
 // ============================================================
 
 import axios from "axios"
+import type { BinanceCandleRow, BinanceTickerPayload } from '../../lib/exchange-payload-types'
 import { Candle, FuturesData } from "../../domain/Asset"
 
 const SPOT_BASE = "https://api.binance.com"
@@ -20,10 +21,10 @@ export async function fetchCandles(
   limit = 50
 ): Promise<Candle[]> {
   try {
-    const res = await axios.get(`${SPOT_BASE}/api/v3/klines`, {
+    const res = await axios.get<BinanceCandleRow[]>(`${SPOT_BASE}/api/v3/klines`, {
       params: { symbol, interval, limit }
     })
-    return res.data.map((k: any[]): Candle => ({
+    return res.data.map((k): Candle => ({
       openTime: k[0],
       open: parseFloat(k[1]),
       high: parseFloat(k[2]),
@@ -40,12 +41,12 @@ export async function fetchCandles(
 // ---- Top símbolos por volume (USDT) ----
 
 export async function fetchTopSymbols(limit = 60): Promise<string[]> {
-  const res = await axios.get(`${SPOT_BASE}/api/v3/ticker/24hr`)
+  const res = await axios.get<BinanceTickerPayload[]>(`${SPOT_BASE}/api/v3/ticker/24hr`)
   return res.data
-    .filter((t: any) => t.symbol.endsWith("USDT") && parseFloat(t.quoteVolume) > 1_000_000)
-    .sort((a: any, b: any) => parseFloat(b.quoteVolume) - parseFloat(a.quoteVolume))
+    .filter((t) => t.symbol.endsWith("USDT") && parseFloat(t.quoteVolume) > 1_000_000)
+    .sort((a, b) => parseFloat(b.quoteVolume) - parseFloat(a.quoteVolume))
     .slice(0, limit)
-    .map((t: any) => t.symbol)
+    .map((t) => t.symbol)
 }
 
 // ---- Open Interest ----

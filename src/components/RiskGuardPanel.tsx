@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Shield, AlertCircle, CheckCircle2, TrendingDown, Info, Zap } from "lucide-react";
+import { Shield, AlertCircle, TrendingDown, Info, Zap } from "lucide-react";
 import { authFetch, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
@@ -47,13 +47,14 @@ export function RiskGuardPanel() {
   if (loading || !status || !status.limits) return null;
 
   const isCritical = status.pnlPercentage <= -(status.limits?.dailyLossLimitPct || 3) * 0.8;
-  const isCircuitBreakerActive = status.isPaused;
+  const isCircuitBreakerActive = status.isPaused === true;
+  const pauseStateKnown = typeof status.isPaused === 'boolean';
 
   return (
     <div className={cn(
       "glass-premium p-6 border-l-4 transition-all duration-500",
       isCircuitBreakerActive ? "border-l-destructive bg-destructive/5" : 
-      isCritical ? "border-l-warning bg-warning/5" : "border-l-success bg-success/5"
+      isCritical ? "border-l-warning bg-warning/5" : "border-l-white/20 bg-white/[0.02]"
     )}>
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
@@ -75,9 +76,9 @@ export function RiskGuardPanel() {
                 <span className="text-[9px] font-black text-destructive uppercase">CIRCUIT BREAKER ATIVADO</span>
              </div>
            ) : (
-             <div className="px-3 py-1 rounded-full bg-success/20 border border-success/30 flex items-center gap-2">
-                <CheckCircle2 size={12} className="text-success" />
-                <span className="text-[9px] font-black text-success uppercase">SISTEMA SEGURO</span>
+             <div className="px-3 py-1 rounded-full bg-white/5 border border-white/15 flex items-center gap-2">
+                <Info size={12} className="text-white/60" />
+                <span className="text-[9px] font-black text-white/70 uppercase">{pauseStateKnown ? 'Sem pausa informada' : 'Estado não confirmado'}</span>
              </div>
            )}
         </div>

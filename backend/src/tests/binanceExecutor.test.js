@@ -6,18 +6,92 @@ import { Trade } from '../models/Trade.js';
 import { Settings } from '../models/Settings.js';
 import { BotLog } from '../models/BotLog.js';
 import { telegramService } from '../services/telegramService.js';
+import { riskGuard } from '../services/riskGuard.js';
+import { sessionFilter } from '../services/analysis/sessionFilter.js';
 
 function withMockFuturesClient(client, fn) {
   const previous = exchange.binanceFutures;
+  const previousPrivate = exchange.binanceFuturesPrivate;
+  const previousNodeEnv = process.env.NODE_ENV;
   exchange.binanceFutures = client;
+  // The executor intentionally prefers the private Futures client outside of
+  // the registry. Keep both aliases on the same isolated fake in these tests
+  // so no public network client can leak into an order-protection assertion.
+  exchange.binanceFuturesPrivate = client;
+  process.env.NODE_ENV = 'test';
   return Promise.resolve()
     .then(fn)
     .finally(() => {
       exchange.binanceFutures = previous;
+      exchange.binanceFuturesPrivate = previousPrivate;
+      process.env.NODE_ENV = previousNodeEnv;
     });
 }
 
-test('BinanceExecutor resolves closed trade PnL from Binance income events first', async () => {
+test('BinanceExecutor preserves the signed direction of discovered short positions', () => {
+  assert.strictEqual(binanceExecutor.getPositionContracts({
+    contracts: 3119,
+    side: 'short',
+    info: { positionAmt: '-3119' }
+  }), -3119);
+  assert.strictEqual(binanceExecutor.getPositionAmount({
+    contracts: 3119,
+    side: 'short',
+    info: { positionAmt: '-3119' }
+  }), 3119);
+});
+
+test('BinanceExecutor does not confirm an entry from the requested amount alone', async () => {
+  const adapter = {
+    ccxt: {
+      has: { fetchOrder: true },
+      fetchOrder: async () => ({ id: 'entry-1', status: 'open', amount: 0.01 }),
+      fetchPositions: async () => []
+    }
+  };
+
+  const result = await binanceExecutor.confirmEntryFill({
+    adapter,
+    symbol: 'BTC/USDT:USDT',
+    side: 'buy',
+    order: { success: true, orderId: 'entry-1', amount: 0.01, filled: null },
+    requestedAmount: 0.01,
+    fallbackPrice: 50000
+  });
+
+  assert.strictEqual(result.confirmed, false);
+  assert.strictEqual(result.amount, 0);
+});
+
+test('BinanceExecutor confirms an ambiguous fill from the signed exchange position', async () => {
+  const adapter = {
+    ccxt: {
+      has: { fetchOrder: false },
+      fetchPositions: async () => [{
+        symbol: 'BTC/USDT:USDT',
+        contracts: 0.01,
+        entryPrice: 50100,
+        info: { symbol: 'BTCUSDT', positionAmt: '0.01' }
+      }]
+    }
+  };
+
+  const result = await binanceExecutor.confirmEntryFill({
+    adapter,
+    symbol: 'BTC/USDT:USDT',
+    side: 'buy',
+    order: { success: true, orderId: 'entry-2', filled: null },
+    requestedAmount: 0.01,
+    fallbackPrice: 50000
+  });
+
+  assert.strictEqual(result.confirmed, true);
+  assert.strictEqual(result.amount, 0.01);
+  assert.strictEqual(result.price, 50100);
+  assert.strictEqual(result.source, 'EXCHANGE_POSITION');
+});
+
+test('BinanceExecutor does not attribute symbol-wide income without an exit receipt', async () => {
   const now = Date.now();
   await withMockFuturesClient({
     has: { fetchIncome: true },
@@ -33,9 +107,9 @@ test('BinanceExecutor resolves closed trade PnL from Binance income events first
       amount: 10
     });
 
-    assert.strictEqual(result.pnl, -3.25);
-    assert.strictEqual(result.source, 'BINANCE_INCOME_REALIZED_PNL');
-    assert.strictEqual(result.reliable, true);
+    assert.strictEqual(result.pnl, 0);
+    assert.strictEqual(result.source, 'UNRESOLVED_ZERO');
+    assert.strictEqual(result.reliable, false);
   });
 });
 
@@ -110,6 +184,88 @@ test('BinanceExecutor keeps auto-signal execution only while the live market sti
   assert.strictEqual(wideRangePoorRr.error, 'AUTO_SIGNAL_LIVE_RR_TOO_LOW');
 });
 
+test('BinanceExecutor validates a stale auto-signal before margin, leverage, or balance calls', async () => {
+  const originalFindOne = Trade.findOne;
+  const originalFind = Trade.find;
+  const originalSettingsFindOne = Settings.findOne;
+  const originalGetActiveExchanges = exchange.getActiveExchanges;
+  const originalGetClient = binanceExecutor.getClient;
+  const originalGetIsTestMode = binanceExecutor.getIsTestMode;
+  const originalCheckScoutDailyLimit = binanceExecutor.checkScoutDailyLimit;
+  const originalRiskCanTrade = riskGuard.canTrade;
+  const originalSessionCheck = sessionFilter.isGoodTradingTime;
+  const originalNodeEnv = process.env.NODE_ENV;
+  const calls = [];
+
+  try {
+    process.env.NODE_ENV = 'test';
+    exchange.getActiveExchanges = async () => ['binance'];
+    binanceExecutor.getIsTestMode = async () => false;
+    binanceExecutor.checkScoutDailyLimit = async () => ({ allowed: true, status: {} });
+    riskGuard.canTrade = () => ({ allowed: true });
+    sessionFilter.isGoodTradingTime = () => ({ allowed: true, session: { emoji: '✅', name: 'Teste', quality: 'high' } });
+    Settings.findOne = async ({ key }) => {
+      if (key === 'trading_profile') return { value: 'MODERATE' };
+      if (key === 'risk_config') return { value: { leverage: 3, marginType: 'ISOLATED' } };
+      return null;
+    };
+    Trade.findOne = () => ({ sort: async () => null });
+    Trade.find = (query = {}) => {
+      if (query.status === 'CLOSED') return { sort: () => ({ limit: async () => [] }) };
+      return Promise.resolve([]);
+    };
+    binanceExecutor.getClient = () => ({
+      fetchPositions: async () => [],
+      fetchTicker: async () => {
+        calls.push('TICKER');
+        return { last: 101, bid: 100.9, ask: 101.1 };
+      },
+      setMarginMode: async () => calls.push('MARGIN'),
+      setLeverage: async () => calls.push('LEVERAGE'),
+      fetchBalance: async () => {
+        calls.push('BALANCE');
+        return { total: { USDT: 1000 }, free: { USDT: 1000 } };
+      }
+    });
+
+    const result = await binanceExecutor.executeTrade({
+      symbol: 'BTC/USDT:USDT',
+      exchange: 'binance',
+      marketType: 'futures',
+      signal: 'LONG',
+      rawSignal: 'LONG',
+      confidenceScore: 90,
+      isExecutable: true,
+      signalStage: 'ENTRY',
+      executionMode: 'SCOUT',
+      executionPlan: { scoutReady: true, scout: { ready: true, minScore: 1 } },
+      strictSignalPlan: true,
+      entryPrice: 100,
+      entryLow: 99.8,
+      entryHigh: 100.2,
+      stopLoss: 98,
+      takeProfit: 104,
+      executionContract: { source: 'auto_signal_feed', lockedAt: new Date().toISOString(), entryLow: 99.8, entryHigh: 100.2 },
+      tradeStrategy: { planSource: 'auto_signal_feed', plannedEntry: 100, stopLoss: 98, takeProfit: 104 }
+    });
+
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.error, 'AUTO_SIGNAL_ABOVE_ENTRY_ZONE');
+    assert.deepStrictEqual(calls, ['TICKER']);
+  } finally {
+    Trade.findOne = originalFindOne;
+    Trade.find = originalFind;
+    Settings.findOne = originalSettingsFindOne;
+    exchange.getActiveExchanges = originalGetActiveExchanges;
+    binanceExecutor.getClient = originalGetClient;
+    binanceExecutor.getIsTestMode = originalGetIsTestMode;
+    binanceExecutor.checkScoutDailyLimit = originalCheckScoutDailyLimit;
+    riskGuard.canTrade = originalRiskCanTrade;
+    sessionFilter.isGoodTradingTime = originalSessionCheck;
+    process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+
 test('BinanceExecutor TEST automatic trades use the paper execution pipeline and create a tracked trade', async () => {
   const originalFindOne = Trade.findOne;
   const originalFind = Trade.find;
@@ -123,6 +279,7 @@ test('BinanceExecutor TEST automatic trades use the paper execution pipeline and
   const originalNodeEnv = process.env.NODE_ENV;
 
   const paperOrders = [];
+  const executionSequence = [];
   let createdTrade = null;
 
   const paperClient = {
@@ -151,6 +308,7 @@ test('BinanceExecutor TEST automatic trades use the paper execution pipeline and
     exchangeId: 'binance',
     ccxt: paperClient,
     createMarketOrder: async (symbol, side, amount, clientOrderId) => {
+      executionSequence.push('ENTRY_ORDER_SENT');
       const order = {
         success: true,
         id: `paper-${paperOrders.length + 1}`,
@@ -193,6 +351,7 @@ test('BinanceExecutor TEST automatic trades use the paper execution pipeline and
       };
     };
     Trade.create = async (doc) => {
+      executionSequence.push('EXECUTION_INTENT_PERSISTED');
       createdTrade = {
         ...doc,
         saveCalls: 0,
@@ -233,13 +392,16 @@ test('BinanceExecutor TEST automatic trades use the paper execution pipeline and
     assert.strictEqual(result.success, true);
     assert.notStrictEqual(result.mode, 'simulation');
     assert.strictEqual(paperOrders.length, 1);
+    assert.deepStrictEqual(executionSequence, ['EXECUTION_INTENT_PERSISTED', 'ENTRY_ORDER_SENT']);
     assert.ok(createdTrade);
     assert.strictEqual(createdTrade.mode, 'TEST');
     assert.strictEqual(createdTrade.status, 'OPEN');
     assert.strictEqual(createdTrade.orderState, 'PROTECTED_VIRTUAL');
     assert.strictEqual(createdTrade.isManual, false);
     assert.strictEqual(createdTrade.side, 'buy');
-    assert.strictEqual(createdTrade.saveCalls, 1);
+    assert.strictEqual(createdTrade.saveCalls, 2);
+    assert.strictEqual(createdTrade.executionEvents[0].type, 'EXECUTION_INTENT_CREATED');
+    assert.strictEqual(createdTrade.executionEvents[1].type, 'ENTRY_FILLED');
   } finally {
     Trade.findOne = originalFindOne;
     Trade.find = originalFind;
@@ -372,7 +534,7 @@ test('BinanceExecutor checks conditional stop orders before creating another sto
   await withMockFuturesClient({
     fetchOpenOrders: async (_symbol, _since, _limit, params) => {
       openOrderParams.push(params);
-      return [{ id: 'existing-sl', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.9 }];
+      return [{ id: 'existing-sl', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.9, amount: 10 }];
     },
     createOrder: async (...args) => {
       created.push(args);
@@ -384,6 +546,63 @@ test('BinanceExecutor checks conditional stop orders before creating another sto
     assert.strictEqual(protectedTrade, true);
     assert.deepStrictEqual(openOrderParams, [{ trigger: true }]);
     assert.strictEqual(created.length, 0);
+  });
+});
+
+test('BinanceExecutor rejects a stop with the desired price but the wrong amount', async () => {
+  const created = [];
+  let fetchCount = 0;
+
+  await withMockFuturesClient({
+    fetchOpenOrders: async () => {
+      fetchCount += 1;
+      return [{ id: 'wrong-size', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.9, amount: 2 }];
+    },
+    amountToPrecision: (_symbol, amount) => String(amount),
+    priceToPrecision: (_symbol, price) => String(price),
+    createOrder: async (...args) => {
+      created.push(args);
+      return { id: 'requested-stop' };
+    }
+  }, async () => {
+    const protectedTrade = await binanceExecutor.ensureStopLoss('XRP/USDT:USDT', 'buy', 0.9, 10);
+
+    assert.strictEqual(protectedTrade, false);
+    assert.strictEqual(created.length, 1);
+    assert.ok(fetchCount >= 4);
+  });
+});
+
+test('BinanceExecutor confirms the new stop before canceling the obsolete stop', async () => {
+  const sequence = [];
+  let fetchCount = 0;
+
+  await withMockFuturesClient({
+    fetchOpenOrders: async () => {
+      fetchCount += 1;
+      if (fetchCount === 1) {
+        return [{ id: 'old-stop', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.85, amount: 10 }];
+      }
+      return [
+        { id: 'old-stop', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.85, amount: 10 },
+        { id: 'new-stop', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.9, amount: 10 }
+      ];
+    },
+    amountToPrecision: (_symbol, amount) => String(amount),
+    priceToPrecision: (_symbol, price) => String(price),
+    createOrder: async () => {
+      sequence.push('create-new');
+      return { id: 'new-stop' };
+    },
+    cancelOrder: async id => {
+      sequence.push(`cancel-${id}`);
+      return { id };
+    }
+  }, async () => {
+    const protectedTrade = await binanceExecutor.ensureStopLoss('XRP/USDT:USDT', 'buy', 0.9, 10, 0.85);
+
+    assert.strictEqual(protectedTrade, true);
+    assert.deepStrictEqual(sequence, ['create-new', 'cancel-old-stop']);
   });
 });
 

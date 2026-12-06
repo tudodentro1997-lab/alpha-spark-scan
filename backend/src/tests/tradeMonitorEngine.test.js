@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { exchange } from '../services/exchange.js';
+import { Trade } from '../models/Trade.js';
+import { Settings } from '../models/Settings.js';
+import { binanceExecutor } from '../services/binanceExecutor.js';
 import {
   getRMultiple,
   planTradeManagementActions,
@@ -41,6 +44,72 @@ const baseAssessment = (overrides = {}) => ({
   continuationStructuralConfirmations: 0,
   indicatorSnapshot: { atr: 2 },
   ...overrides
+});
+
+test('TradeMonitorEngine reconciles missing take profits with the remaining target list', async () => {
+  const originalTradeFind = Trade.find;
+  const originalSettingsFindOne = Settings.findOne;
+  const originalGetClient = binanceExecutor.getClient;
+  const originalFetchProtectionOrders = binanceExecutor.fetchProtectionOrders;
+  const originalReplaceTakeProfitOrders = binanceExecutor.replaceTakeProfitOrders;
+  let replacement = null;
+
+  const trade = {
+    ...oldTrade({
+      status: 'OPEN',
+      mode: 'REAL',
+      exchange: 'binance',
+      autoManage: true,
+      isManual: false,
+      takeProfit: 120,
+      takeProfit2: null,
+      takeProfit3: null,
+      orderState: 'PROTECTED_WITH_TP_PENDING',
+      tpOrderIds: []
+    }),
+    save: async function save() { return this; },
+    markModified: () => {}
+  };
+
+  const client = {
+    fetchPositions: async () => [{
+      symbol: trade.symbol,
+      contracts: 10,
+      side: 'long',
+      info: { symbol: 'XRPUSDT', positionAmt: '10' }
+    }],
+    fetchTicker: async () => ({ last: 105 }),
+    amountToPrecision: (_symbol, amount) => String(amount)
+  };
+
+  try {
+    Trade.find = () => ({ sort: async () => [trade] });
+    Settings.findOne = async () => ({ value: true });
+    binanceExecutor.getClient = () => client;
+    binanceExecutor.fetchProtectionOrders = async () => ({
+      reliable: true,
+      orders: [{ id: 'stop-1', type: 'STOP_MARKET', side: 'sell', triggerPrice: 90, amount: 10, status: 'open', reduceOnly: true }]
+    });
+    binanceExecutor.replaceTakeProfitOrders = async (...args) => {
+      replacement = args;
+      return ['tp-1'];
+    };
+
+    await tradeMonitorEngine.reconcilePositions();
+
+    assert.ok(replacement);
+    assert.strictEqual(replacement[0], trade.symbol);
+    assert.strictEqual(replacement[1], trade.side);
+    assert.deepStrictEqual(replacement[3], [{ price: 120, pct: 0.5, label: 'TP1' }]);
+    assert.deepStrictEqual(trade.tpOrderIds, ['tp-1']);
+    assert.strictEqual(trade.orderState, 'PROTECTED');
+  } finally {
+    Trade.find = originalTradeFind;
+    Settings.findOne = originalSettingsFindOne;
+    binanceExecutor.getClient = originalGetClient;
+    binanceExecutor.fetchProtectionOrders = originalFetchProtectionOrders;
+    binanceExecutor.replaceTakeProfitOrders = originalReplaceTakeProfitOrders;
+  }
 });
 
 test('TradeMonitorEngine blocks management on a single unconfirmed indicator', () => {

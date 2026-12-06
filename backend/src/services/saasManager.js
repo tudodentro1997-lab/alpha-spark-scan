@@ -1,238 +1,144 @@
+import crypto from 'node:crypto';
 import { UserCredit } from '../models/UserCredit.js';
 import { CreditTransaction } from '../models/CreditTransaction.js';
+import { CreditOperation } from '../models/CreditOperation.js';
+import { UserUnlock } from '../models/UserUnlock.js';
 import { User } from '../models/User.js';
 import { Settings } from '../models/Settings.js';
-// Importação fictícia do modelo de conta de exchange, ajuste conforme o seu modelo real
-// import { ExchangeAccount } from '../models/ExchangeAccount.js';
 import { PLAN_LIMITS, FEATURE_COSTS } from '../config/saasRules.js';
+import { isAdminUser } from '../middlewares/auth.js';
+import { effectivePlan } from './entitlementService.js';
+import { creditOperation, creditError, creditHash } from './creditOperations.js';
 import logger from '../utils/logger.js';
 
 class SaasManager {
-
-  /**
-   * Verifica se virou o dia e adiciona créditos diários ao saldo do usuário.
-   * Os créditos diários ACUMULAM no saldo, não resetam.
-   */
-  async refreshDailyCredits(wallet, userId) {
-    if (!wallet) return wallet;
-
+  async getOrCreateWallet(userId) {
     const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-    // Se o lastDailyReset for menor que hojeStart, tentamos aplicar de forma atômica!
-    if (!wallet.lastDailyReset || new Date(wallet.lastDailyReset) < todayStart) {
-      // 1. Busca o plano do usuário para saber quantos créditos diários ganha
-      const user = await User.findById(userId);
-      const userPlan = (user?.plano || 'free').toUpperCase();
-      const planLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS['FREE'];
-      const dailyGrant = planLimits.dailyCredits || 5;
-
-      const lastReset = wallet.lastDailyReset ? new Date(wallet.lastDailyReset) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      const lastResetDay = new Date(lastReset.getFullYear(), lastReset.getMonth(), lastReset.getDate());
-      const daysPassed = Math.floor((todayStart - lastResetDay) / (1000 * 60 * 60 * 24));
-      
-      const totalGrant = dailyGrant * (daysPassed > 0 ? daysPassed : 1);
-      const refId = `daily-${todayStart.toISOString().slice(0, 10)}`;
-
-      // 2. Tentar criar a transação de ledger primeiro para garantir a idempotência
-      let ledgerTx;
-      try {
-        ledgerTx = await CreditTransaction.create({
-          userId,
-          type: 'daily_grant',
-          amount: totalGrant,
-          featureUsed: 'daily_credit_grant',
-          referenceId: refId
-        });
-      } catch (err) {
-        if (err.code === 11000) {
-          logger.info(`[SAAS] Concessão diária já realizada para o usuário ${userId} hoje.`);
-          return await UserCredit.findOne({ userId });
-        }
-        throw err;
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const referenceId = 'daily-' + today.toISOString().slice(0, 10);
+    await creditOperation({ userId, kind: 'daily', key: referenceId, fingerprint: referenceId }, async session => {
+      const user = await User.findById(userId).session(session);
+      if (!user) throw creditError('CREDIT_USER_NOT_FOUND', 401);
+      const limits = PLAN_LIMITS[effectivePlan(user)];
+      let wallet = await UserCredit.findOne({ userId }).session(session);
+      if (!wallet) {
+        [wallet] = await UserCredit.create([{ _id: userId, userId, monthlyCredits: limits.monthlyCredits,
+          dailyCredits: limits.dailyCredits, purchasedCredits: 0, lastDailyReset: now }], { session });
+        await CreditTransaction.create([{ userId, type: 'monthly_grant', amount: limits.monthlyCredits,
+          featureUsed: 'initial_wallet', referenceId: 'initial-wallet' }], { session });
+      } else if (!wallet.lastDailyReset || wallet.lastDailyReset < today) {
+        const legacy = await CreditTransaction.findOne({ userId, type: 'daily_reset', referenceId }).session(session);
+        if (legacy) throw creditError('CREDIT_RECONCILIATION_REQUIRED');
+        wallet = await UserCredit.findOneAndUpdate({ _id: wallet._id },
+          { $set: { dailyCredits: limits.dailyCredits, lastDailyReset: now } }, { new: true, session });
+        await CreditTransaction.create([{ userId, type: 'daily_reset', amount: limits.dailyCredits,
+          featureUsed: 'daily_bonus_reset', referenceId }], { session });
       }
-
-      // 3. Incrementa a carteira de forma atômica no banco
-      const updatedWallet = await UserCredit.findOneAndUpdate(
-        { 
-          userId,
-          $or: [
-            { lastDailyReset: { $lt: todayStart } },
-            { lastDailyReset: { $exists: false } },
-            { lastDailyReset: null }
-          ]
-        },
-        {
-          $inc: { monthlyCredits: totalGrant },
-          $set: { lastDailyReset: now }
-        },
-        { new: true }
-      );
-
-      if (updatedWallet) {
-        logger.info(`[SAAS] +${totalGrant} créditos diários concedidos a ${userId} (ledgTx: ${refId}).`);
-        return updatedWallet;
-      } else {
-        // Se falhou ao atualizar a carteira de forma atômica (outra req passou na frente),
-        // removemos a transação do ledger para não ficar inconsistente.
-        logger.warn(`[SAAS] Carteira já atualizada concorrentemente para ${userId}. Revertendo transação do ledger.`);
-        await CreditTransaction.deleteOne({ _id: ledgerTx._id });
-        return await UserCredit.findOne({ userId });
-      }
-    }
-
-    return wallet;
+      return {};
+    });
+    return UserCredit.findOne({ userId });
   }
 
-  /**
-   * Tenta consumir créditos do usuário para uma determinada feature.
-   * Lança erro caso não haja saldo.
-   */
-  async consumeCredits(userId, featureName, referenceId = null) {
+  async refreshDailyCredits(wallet, userId) {
+    return wallet ? this.getOrCreateWallet(userId) : wallet;
+  }
+
+  async _debit(userId, featureName, referenceId, session) {
+    const user = await User.findById(userId).session(session);
+    if (!user) throw creditError('CREDIT_USER_NOT_FOUND', 401);
     const cost = FEATURE_COSTS[featureName];
-    if (cost === undefined) {
-      throw new Error(`Feature desconhecida no sistema de custos: ${featureName}`);
-    }
+    if (!Number.isSafeInteger(cost) || cost < 0) throw creditError('UNKNOWN_CREDIT_FEATURE', 400);
+    if (cost === 0 || isAdminUser(user)) return { cost: 0, deductDaily: 0, deductMonthly: 0, deductPurchased: 0, referenceId };
+    const wallet = await UserCredit.findOne({ userId }).session(session);
+    if (!wallet) throw creditError('CREDIT_WALLET_UNAVAILABLE', 503);
+    const fields = ['dailyCredits', 'monthlyCredits', 'purchasedCredits'];
+    if (fields.some(field => !Number.isSafeInteger(wallet[field]) || wallet[field] < 0)) throw creditError('CREDIT_RECONCILIATION_REQUIRED');
+    const total = fields.reduce((sum, field) => sum + wallet[field], 0);
+    if (total < cost) throw Object.assign(creditError('INSUFFICIENT_CREDITS', 402), { required: cost, balance: total });
+    const deductDaily = Math.min(wallet.dailyCredits, cost);
+    const deductMonthly = Math.min(wallet.monthlyCredits, cost - deductDaily);
+    const deductPurchased = cost - deductDaily - deductMonthly;
+    const updated = await UserCredit.findOneAndUpdate({ _id: wallet._id, dailyCredits: { $gte: deductDaily },
+      monthlyCredits: { $gte: deductMonthly }, purchasedCredits: { $gte: deductPurchased } },
+      { $inc: { dailyCredits: -deductDaily, monthlyCredits: -deductMonthly, purchasedCredits: -deductPurchased } }, { new: true, session });
+    if (!updated) throw creditError('CREDIT_OPERATION_CONFLICT');
+    await CreditTransaction.create([{ userId, type: 'usage', amount: -cost, featureUsed: featureName, referenceId }], { session });
+    return { cost, deductDaily, deductMonthly, deductPurchased, referenceId };
+  }
 
-    // Se custo zero, apenas permite
-    if (cost === 0) return { cost: 0, deductMonthly: 0, deductPurchased: 0, referenceId };
-
-    // Carrega a carteira, cria se não existir (para retrocompatibilidade)
-    let wallet = await UserCredit.findOne({ userId });
-    if (!wallet) {
-      const user = await User.findById(userId);
-      const userPlan = (user?.plano || 'free').toUpperCase();
-      const planLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS['FREE'];
-      wallet = await UserCredit.create({
-        userId,
-        monthlyCredits: userPlan === 'FREE' ? 65 : planLimits.monthlyCredits,
-        dailyCredits: planLimits.dailyCredits || 7,
-        purchasedCredits: 0,
-        lastDailyReset: new Date()
-      });
-    }
-
-    // Concede créditos diários se virou o dia
-    wallet = await this.refreshDailyCredits(wallet, userId);
-
-    const totalBalance = wallet.monthlyCredits + wallet.purchasedCredits;
-    if (totalBalance < cost) {
-      const error = new Error('Saldo de Nexus Credits insuficiente.');
-      error.code = 'INSUFFICIENT_CREDITS';
-      error.required = cost;
-      error.balance = totalBalance;
-      throw error;
-    }
-
-    // SECURITY: Débito ATÔMICO via findOneAndUpdate para prevenir race conditions.
-    // Calcula split: primeiro do mensal, restante do avulso.
-    const deductMonthly = Math.min(wallet.monthlyCredits, cost);
-    const deductPurchased = cost - deductMonthly;
-
-    const updated = await UserCredit.findOneAndUpdate(
-      {
-        userId,
-        monthlyCredits: { $gte: deductMonthly },
-        purchasedCredits: { $gte: deductPurchased }
-      },
-      {
-        $inc: {
-          monthlyCredits: -deductMonthly,
-          purchasedCredits: -deductPurchased
-        }
-      },
-      { new: true }
-    );
-
-    if (!updated) {
-      // Race condition detectada: saldo mudou entre a leitura e a escrita
-      const error = new Error('Saldo de Nexus Credits insuficiente.');
-      error.code = 'INSUFFICIENT_CREDITS';
-      error.required = cost;
-      error.balance = 0;
-      throw error;
-    }
-
-    await CreditTransaction.create({
-      userId,
-      type: 'usage',
-      amount: -cost,
-      featureUsed: featureName,
-      referenceId
+  async consumeCredits(userId, featureName, referenceId = null, options = {}) {
+    const key = referenceId || crypto.randomUUID();
+    if (typeof key !== 'string' || key.length > 200) throw creditError('INVALID_CREDIT_REFERENCE', 400);
+    await this.getOrCreateWallet(userId);
+    const fingerprint = creditHash(JSON.stringify({ featureName, request: options.fingerprint || null }));
+    return creditOperation({ userId, kind: 'usage', key, fingerprint }, async session => {
+      const legacy = await CreditTransaction.findOne({ userId, type: 'usage', referenceId: key }).session(session);
+      if (legacy) throw creditError('CREDIT_RECONCILIATION_REQUIRED');
+      return this._debit(userId, featureName, key, session);
     });
-
-    logger.info(`[SAAS] Usuário ${userId} consumiu ${cost} créditos em ${featureName}. Saldo restante: ${updated.monthlyCredits + updated.purchasedCredits}`);
-    return { cost, deductMonthly, deductPurchased, referenceId };
   }
 
   async refundCredits(userId, usage, reason = 'feature_failed') {
     if (!usage?.cost || usage.cost <= 0) return false;
-    const refundReference = usage.referenceId ? `refund-${usage.referenceId}` : null;
-    if (refundReference) {
-      const existing = await CreditTransaction.findOne({ type: 'adjustment', referenceId: refundReference });
-      if (existing) return false;
-    }
-
-    const wallet = await UserCredit.findOne({ userId });
-    if (!wallet) return false;
-    wallet.monthlyCredits += Number(usage.deductMonthly || 0);
-    wallet.purchasedCredits += Number(usage.deductPurchased || 0);
-    await wallet.save();
-
-    await CreditTransaction.create({
-      userId,
-      type: 'adjustment',
-      amount: usage.cost,
-      featureUsed: reason,
-      referenceId: refundReference
+    if (!usage.operationId) throw creditError('CREDIT_RECONCILIATION_REQUIRED');
+    const result = await creditOperation({ userId, kind: 'refund', key: usage.operationId, fingerprint: usage.operationId }, async session => {
+      const original = await CreditOperation.findOne({ _id: usage.operationId, userId, kind: 'usage' }).session(session);
+      if (!original || original.status === 'refunded') throw creditError('INVALID_REFUND_OPERATION');
+      const value = original.result;
+      const refund = await UserCredit.updateOne({ userId }, { $inc: { dailyCredits: value.deductDaily,
+        monthlyCredits: value.deductMonthly, purchasedCredits: value.deductPurchased } }, { session });
+      if (refund.matchedCount !== 1) throw creditError('CREDIT_WALLET_UNAVAILABLE', 503);
+      await CreditTransaction.create([{ userId, type: 'adjustment', amount: value.cost,
+        featureUsed: reason, referenceId: 'refund-' + usage.operationId }], { session });
+      await CreditOperation.updateOne({ _id: usage.operationId }, { $set: { status: 'refunded' } }, { session });
+      return { refunded: true };
     });
-    logger.info(`[SAAS] Estorno de ${usage.cost} creditos para ${userId}: ${reason}`);
-    return true;
+    return !result.replayed && result.refunded;
   }
 
-  /**
-   * Retorna o saldo atual (já concedendo créditos diários se virou o dia)
-   */
+  async unlockResource(userId, { itemId, type, featureName }) {
+    if (typeof itemId !== 'string' || !itemId || itemId.length > 160) throw creditError('INVALID_UNLOCK_RESOURCE', 400);
+    await this.getOrCreateWallet(userId);
+    return creditOperation({ userId, kind: 'unlock', key: itemId, fingerprint: creditHash(JSON.stringify({ itemId, type, featureName })) }, async session => {
+      const legacy = await UserUnlock.findOne({ userId, itemId }).session(session);
+      if (legacy) {
+        const legacyType = legacy.type === 'auto_signals' ? 'signal' : legacy.type;
+        if (legacy.status !== 'completed' || legacyType !== type) throw creditError('UNLOCK_RECONCILIATION_REQUIRED');
+        const user = await User.findById(userId).session(session);
+        if (!user?.unlockedSignals?.includes(itemId)) throw creditError('UNLOCK_RECONCILIATION_REQUIRED');
+        return { cost: legacy.cost };
+      }
+      await UserUnlock.create([{ userId, itemId, type, cost: FEATURE_COSTS[featureName], status: 'pending' }], { session });
+      const usage = await this._debit(userId, featureName, itemId, session);
+      const grant = await User.updateOne({ _id: userId }, { $addToSet: { unlockedSignals: itemId } }, { session });
+      if (grant.matchedCount !== 1) throw creditError('CREDIT_USER_NOT_FOUND', 401);
+      await UserUnlock.updateOne({ userId, itemId }, { $set: { status: 'completed' } }, { session });
+      return usage;
+    });
+  }
+
   async getBalance(userId) {
-    let wallet = await UserCredit.findOne({ userId });
-    if (!wallet) return { monthlyCredits: 0, purchasedCredits: 0, total: 0 };
-
-    // Concede créditos diários se virou o dia
-    wallet = await this.refreshDailyCredits(wallet, userId);
-
-    return {
-      monthlyCredits: wallet.monthlyCredits,
-      purchasedCredits: wallet.purchasedCredits,
-      total: wallet.monthlyCredits + wallet.purchasedCredits
-    };
+    const present = await UserCredit.findOne({ userId });
+    if (!present) return { dailyCredits: 0, monthlyCredits: 0, purchasedCredits: 0, total: 0 };
+    const wallet = await this.getOrCreateWallet(userId);
+    return { dailyCredits: wallet.dailyCredits, monthlyCredits: wallet.monthlyCredits,
+      purchasedCredits: wallet.purchasedCredits, total: wallet.dailyCredits + wallet.monthlyCredits + wallet.purchasedCredits };
   }
 
-  /**
-   * Adiciona créditos avulsos (compra)
-   */
-  async addPurchasedCredits(userId, amount, referenceId = null) {
-    let wallet = await UserCredit.findOne({ userId });
-    if (!wallet) {
-       // Se o usuário não tem carteira, cria
-       wallet = await UserCredit.create({ userId, monthlyCredits: 0, purchasedCredits: amount });
-    } else {
-       wallet.purchasedCredits += amount;
-       await wallet.save();
-    }
-
-    await CreditTransaction.create({
-      userId,
-      type: 'purchase',
-      amount,
-      referenceId
+  async addPurchasedCredits(userId, amount, referenceId) {
+    if (!Number.isSafeInteger(amount) || amount <= 0 || typeof referenceId !== 'string' || !referenceId) throw creditError('INVALID_PURCHASE', 400);
+    return creditOperation({ userId, kind: 'purchase', key: referenceId, fingerprint: creditHash(String(amount)) }, async session => {
+      const user = await User.findById(userId).session(session);
+      if (!user) throw creditError('CREDIT_USER_NOT_FOUND', 401);
+      const legacy = await CreditTransaction.findOne({ type: 'purchase', referenceId }).session(session);
+      if (legacy) throw creditError('PAYMENT_RECONCILIATION_REQUIRED');
+      await UserCredit.updateOne({ userId }, { $inc: { purchasedCredits: amount },
+        $setOnInsert: { _id: userId, monthlyCredits: 0, dailyCredits: 0, lastDailyReset: new Date() } }, { upsert: true, session });
+      await CreditTransaction.create([{ userId, type: 'purchase', amount, referenceId }], { session });
+      return { amount };
     });
-
-    return wallet;
   }
 
-  /**
-   * Valida se o usuário pode ativar a execução automática da Nexus (Checklist ULTRA)
-   */
   async canEnableAutoExecution(userId) {
     const user = await User.findById(userId);
     if (!user) throw new Error("Usuário não encontrado.");

@@ -8,14 +8,16 @@ import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { WhaleRadarFeed } from "@/components/WhaleRadarFeed";
+import { getUserFacingErrorMessage, getUserFacingPublicText, getUserFacingSetupLabel, getUserFacingStageLabel } from "@/lib/public-messages";
 
 export interface Opportunity {
   id: string;
   market: string;
   direction: 'BUY' | 'SELL';
   source: 'AUTO_SIGNALS' | 'NEXUS_RADAR';
-  title: 'Sinal Detectado' | 'Pré-Movimento Detectado';
-  signalType: 'CONFIRMED' | 'PRE_MOVEMENT';
+  title: 'Sinal Detectado' | 'Pré-Movimento Detectado' | 'Ativo em observação';
+  signalType: 'CONFIRMED' | 'PRE_MOVEMENT' | 'RADAR_WATCH';
   strength: number;
   status: string;
   riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
@@ -48,7 +50,7 @@ export function OverviewOpportunities() {
     try {
       const data = await authApi.fetchOpportunities();
       setOpportunities(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao buscar oportunidades:", err);
     } finally {
       if (showSkeleton) setLoading(false);
@@ -90,8 +92,8 @@ export function OverviewOpportunities() {
         setSelectedOpportunity(unlockedOp);
         setIsDetailOpen(true);
       }
-    } catch (err: any) {
-      toast.error(err.message || "Erro ao desbloquear oportunidade.");
+    } catch (err: unknown) {
+      toast.error(getUserFacingErrorMessage(err, "Não foi possível liberar esta oportunidade. Confira seu saldo e tente novamente."));
     } finally {
       setUnlockingId(null);
     }
@@ -115,6 +117,8 @@ export function OverviewOpportunities() {
         </div>
       </div>
 
+      <WhaleRadarFeed limit={1} compact />
+
       {loading ? (
         <div className="rounded-2xl border border-white/5 bg-white/[0.01] p-6 text-center">
           <Loader2 size={24} className="animate-spin text-white/40 mx-auto" />
@@ -131,6 +135,9 @@ export function OverviewOpportunities() {
           {opportunities.map((op) => {
             const isRadar = op.source === "NEXUS_RADAR";
             const isUnlocked = op.isUnlocked;
+            const statusLabel = isRadar
+              ? getUserFacingStageLabel(op.status, "Em observação")
+              : getUserFacingSetupLabel(op.status, "Critérios técnicos em avaliação");
 
             return (
               <article 
@@ -167,7 +174,7 @@ export function OverviewOpportunities() {
                       )}
                     </div>
                     <p className="mt-1 text-[10px] font-bold text-white/45">
-                      Timeframe: {op.timeframe} · Força: {op.strength}/100
+                      Período do gráfico: {op.timeframe}
                     </p>
                   </div>
                   <div className="text-right">
@@ -186,7 +193,7 @@ export function OverviewOpportunities() {
                 <div className="mt-3.5 pl-1 space-y-3">
                   <div className="flex items-center justify-between text-xs border-b border-white/5 pb-2">
                     <span className="text-white/40 font-medium">Status</span>
-                    <span className="text-white font-bold">{op.status}</span>
+                    <span className="text-white font-bold">{statusLabel}</span>
                   </div>
 
                   {isUnlocked ? (
@@ -285,13 +292,13 @@ export function OverviewOpportunities() {
                 <div className="rounded-xl border border-white/5 bg-white/[0.015] p-3 text-left">
                   <span className="block text-[8px] font-black uppercase tracking-widest text-white/40">Zona de Entrada</span>
                   <strong className="mt-1 block text-base font-black text-white">
-                    {selectedOpportunity.entry ? `$${selectedOpportunity.entry.toLocaleString()}` : "N/D"}
+                    {selectedOpportunity.entry ? `$${selectedOpportunity.entry.toLocaleString()}` : "Indisponível"}
                   </strong>
                 </div>
                 <div className="rounded-xl border border-white/5 bg-white/[0.015] p-3 text-left">
                   <span className="block text-[8px] font-black uppercase tracking-widest text-white/40">Stop Loss</span>
                   <strong className="mt-1 block text-base font-black text-rose-300">
-                    {selectedOpportunity.stopLoss ? `$${selectedOpportunity.stopLoss.toLocaleString()}` : "N/D"}
+                    {selectedOpportunity.stopLoss ? `$${selectedOpportunity.stopLoss.toLocaleString()}` : "Indisponível"}
                   </strong>
                 </div>
               </div>
@@ -314,9 +321,9 @@ export function OverviewOpportunities() {
 
               {/* AI Justification */}
               <div className="rounded-xl border border-white/5 bg-white/[0.015] p-3 text-left">
-                <span className="block text-[8px] font-black uppercase tracking-widest text-white/40">Justificativa da IA</span>
+                <span className="block text-[8px] font-black uppercase tracking-widest text-white/40">Contexto da oportunidade</span>
                 <p className="mt-1.5 text-xs leading-relaxed text-white/70 m-0">
-                  {selectedOpportunity.aiReason}
+                  {getUserFacingPublicText(selectedOpportunity.aiReason, "A oportunidade foi identificada por critérios técnicos. Confirme os dados atuais e os riscos antes de decidir.")}
                 </p>
               </div>
 
@@ -328,7 +335,7 @@ export function OverviewOpportunities() {
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {selectedOpportunity.indicators.map((ind, idx) => (
                         <span key={idx} className="rounded bg-white/5 border border-white/5 px-1.5 py-0.5 text-[10px] font-bold text-white/60">
-                          {ind}
+                          {getUserFacingSetupLabel(ind, "Critério técnico em avaliação")}
                         </span>
                       ))}
                     </div>

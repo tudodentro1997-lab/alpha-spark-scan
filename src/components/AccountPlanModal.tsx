@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CalendarDays, Crown, History, Loader2, Sparkles, WalletCards, X, Zap } from "lucide-react";
+import { CalendarDays, Crown, History, Loader2, LogOut, Sparkles, WalletCards, X, Zap } from "lucide-react";
 import { authApi } from "@/lib/auth-api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
+import { PersonalNexusHistory, PersonalNexusSetup } from "@/components/PersonalNexusSetup";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
 
 type WalletTransaction = {
   id: string;
@@ -22,6 +24,7 @@ type WalletData = {
     historyLimit: number;
   };
   balance: {
+    dailyCredits: number;
     monthlyCredits: number;
     purchasedCredits: number;
     total: number;
@@ -45,6 +48,7 @@ const FEATURE_LABELS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   monthly_grant: "Crédito concedido",
   daily_grant: "Créditos diários",
+  daily_reset: "Reset do Bônus Diário",
   purchase: "Compra de créditos",
   usage: "Recurso utilizado",
   adjustment: "Ajuste de saldo",
@@ -59,10 +63,22 @@ export function AccountPlanModal({
   onClose: () => void;
   onOpenPricing: () => void;
 }) {
-  const { user, isAdmin, refreshProfile } = useAuth();
+  const { user, isAdmin, isAuthenticated, refreshProfile, logout } = useAuth();
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    onClose();
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -70,7 +86,7 @@ export function AccountPlanModal({
     setError("");
     authApi.getWallet(40)
       .then(setWallet)
-      .catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar sua conta."))
+      .catch((err) => setError(getUserFacingErrorMessage(err, "Não foi possível carregar sua conta agora. Tente novamente.")))
       .finally(() => setLoading(false));
     void refreshProfile();
   }, [open]);
@@ -94,6 +110,20 @@ export function AccountPlanModal({
         </header>
 
         <div className="space-y-5 p-4 md:p-6">
+          {isAuthenticated && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => { void handleLogout(); }}
+                disabled={loggingOut}
+                aria-label="Sair da conta"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#ef6272]/25 bg-[#ef6272]/[0.06] px-4 text-sm font-semibold text-[#f3a0a7] transition-colors hover:bg-[#ef6272]/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ef6272]/60 disabled:cursor-wait disabled:opacity-60"
+              >
+                {loggingOut ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <LogOut size={16} aria-hidden="true" />}
+                {loggingOut ? "Saindo…" : "Sair da conta"}
+              </button>
+            </div>
+          )}
           {loading ? (
             <div className="flex min-h-64 items-center justify-center gap-3 text-sm font-bold text-white/60">
               <Loader2 size={20} className="animate-spin text-[#00D1FF]" /> Carregando sua conta
@@ -105,15 +135,29 @@ export function AccountPlanModal({
               <div className="grid gap-3 md:grid-cols-3">
                 <SummaryCard icon={<Crown size={17} />} label="Plano atual" value={plan} detail={isAdmin ? "Acesso administrativo" : "Assinatura ativa"} />
                 <SummaryCard icon={<Zap size={17} />} label="Saldo disponível" value={isAdmin ? "Incluído" : String(balance)} detail={isAdmin ? "Sem consumo para admin" : "Nexus Credits"} />
-                <SummaryCard icon={<CalendarDays size={17} />} label="Créditos diários" value={isAdmin ? "Incluído" : `+${wallet?.planLimits.dailyCredits || 0}`} detail="Acumulados diariamente" />
+                <SummaryCard icon={<CalendarDays size={17} />} label="Bônus diário" value={isAdmin ? "Incluído" : String(wallet?.balance.dailyCredits ?? 0)} detail="Renova todos os dias, não acumula" />
               </div>
 
               {!isAdmin && (
                 <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center rounded-xl border border-[#4F46E5]/20 bg-[#4F46E5]/8 p-4">
-                  <div>
-                    <p className="text-xs font-black uppercase tracking-widest text-white">Detalhes do saldo</p>
-                    <p className="mt-1 text-xs text-white/55">
-                      Plano e créditos diários: {wallet?.balance.monthlyCredits || 0}. Comprados: {wallet?.balance.purchasedCredits || 0}.
+                  <div className="space-y-2">
+                    <p className="text-xs font-black uppercase tracking-widest text-white">Saldo disponível: <span className="text-[#00D1FF]">{balance} créditos</span></p>
+                    <div className="grid grid-cols-3 gap-4 text-xs text-white/75 bg-black/30 p-3 rounded-lg border border-white/5">
+                      <div>
+                        <p className="text-[10px] font-bold text-white/40 uppercase">Bônus diário</p>
+                        <p className="text-sm font-black text-[#00D1FF]">{wallet?.balance.dailyCredits ?? 0}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold text-white/40 uppercase">Plano mensal</p>
+                        <p className="text-sm font-black text-white">{wallet?.balance.monthlyCredits ?? 0}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold text-white/40 uppercase">Comprados</p>
+                        <p className="text-sm font-black text-emerald-400">{wallet?.balance.purchasedCredits ?? 0}</p>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-white/45">
+                      O bônus diário renova todos os dias e não acumula. Créditos comprados não expiram.
                     </p>
                   </div>
                   <Button onClick={() => { onClose(); onOpenPricing(); }} className="bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] font-black">
@@ -163,6 +207,13 @@ export function AccountPlanModal({
                   </div>
                 )}
               </section>
+
+              {isAdmin && (
+                <section className="space-y-4">
+                  <PersonalNexusSetup />
+                  <PersonalNexusHistory />
+                </section>
+              )}
 
               <div className="flex items-start gap-2 rounded-xl border border-cyan-400/15 bg-cyan-400/5 p-3 text-[11px] leading-relaxed text-white/50">
                 <Sparkles size={14} className="mt-0.5 shrink-0 text-cyan-300" />

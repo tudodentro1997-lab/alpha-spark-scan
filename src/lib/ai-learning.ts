@@ -51,7 +51,7 @@ export function getAIWeights(): AIWeights {
   try {
     const data = localStorage.getItem(WEIGHTS_KEY);
     if (data) return JSON.parse(data);
-  } catch {}
+  } catch { /* Optional operation: retain the existing fallback. */ }
   return { ...DEFAULT_WEIGHTS };
 }
 
@@ -63,7 +63,7 @@ export function getAllTrades(): TradeRecord[] {
   try {
     const data = localStorage.getItem(TRADES_KEY);
     if (data) return JSON.parse(data);
-  } catch {}
+  } catch { /* Optional operation: retain the existing fallback. */ }
   return [];
 }
 

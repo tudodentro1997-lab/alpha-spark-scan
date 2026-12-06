@@ -19,7 +19,14 @@ export class BybitAdapter extends BaseExchangeAdapter {
       }
 
       const order = await this.ccxt.createOrder(normalized, 'market', side, precisionAmount, null, params);
-      return { success: true, orderId: order.id, filled: parseFloat(order.filled || amount), raw: order };
+      const filled = Number(order.filled ?? order.info?.cumExecQty);
+      const price = Number(order.average ?? order.info?.avgPrice);
+      return {
+        success: true, orderId: order.id, clientOrderId: order.clientOrderId || clientOrderId || null,
+        filled: Number.isFinite(filled) && filled >= 0 ? filled : null,
+        price: Number.isFinite(price) && price > 0 ? price : null,
+        status: order.status || null, raw: order
+      };
     } catch (error) {
       return this.handleCcxtError(error, symbol, 'createMarketOrder');
     }

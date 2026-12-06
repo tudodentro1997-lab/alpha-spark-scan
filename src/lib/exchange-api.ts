@@ -1,3 +1,4 @@
+import type { BinanceCandleRow, StringCandleRow, BinanceTickerPayload, BybitTickerPayload, OkxTickerPayload, MexcContractTickerPayload, GateTickerPayload, KucoinTickerPayload, ExchangeListResponse, ExchangeDataResponse } from './exchange-payload-types';
 import { KlineData, TickerData } from "./binance-api";
 
 export type ExchangeName = "binance" | "bybit" | "mexc" | "okx" | "gateio" | "kucoin";
@@ -22,7 +23,7 @@ async function delay(ms: number) {
 }
 
 // Interceptador Fetch Seguro para bypass opcional de CORS com Retry Automático
-async function fetchSafe(url: string, useProxy: boolean = false, retryCount: number = 0): Promise<any> {
+async function fetchSafe<T>(url: string, useProxy: boolean = false, retryCount: number = 0): Promise<T> {
   const maxRetries = 3;
   const baseDelay = 1000;
   
@@ -33,21 +34,22 @@ async function fetchSafe(url: string, useProxy: boolean = false, retryCount: num
     });
     if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
     return await res.json();
-  } catch (err: any) {
-    const is429 = err?.status === 429 || err?.message?.includes("429");
-    const is5xx = err?.status >= 500 && err?.status < 600;
-    const isNetworkError = err?.message?.includes("Failed to fetch") || err?.message?.includes("NetworkError");
+  } catch (err: unknown) {
+    const detail = err && typeof err === 'object' ? err as { status?: number; message?: string } : null;
+    const is429 = detail?.status === 429 || detail?.message?.includes("429");
+    const is5xx = detail?.status >= 500 && detail?.status < 600;
+    const isNetworkError = detail?.message?.includes("Failed to fetch") || detail?.message?.includes("NetworkError");
     
     if ((is429 || is5xx || isNetworkError) && retryCount < maxRetries) {
       const retryDelay = baseDelay * Math.pow(2, retryCount);
       console.warn(`[Retry ${retryCount + 1}/${maxRetries}] ${url.substring(0, 40)}... after ${retryDelay}ms`);
       await delay(retryDelay);
-      return fetchSafe(url, useProxy, retryCount + 1);
+      return fetchSafe<T>(url, useProxy, retryCount + 1);
     }
     
     if (!useProxy && retryCount === 0) {
       console.warn(`[CORS/Fail] Fallback triggered via Proxy for: ${url.substring(0, 50)}...`);
-      return fetchSafe(url, true, 0);
+      return fetchSafe<T>(url, true, 0);
     }
     throw err;
   }
@@ -93,7 +95,7 @@ export async function fetchUniversalTicker(
   try {
     if (exchange === "binance") {
       const path = market === "futures" ? "/fapi/v1/ticker/24hr" : "/api/v3/ticker/24hr";
-      const data = await fetchSafe(`${base}${path}?symbol=${symbol.toUpperCase().replace("-", "")}`);
+      const data = await fetchSafe<BinanceTickerPayload>(`${base}${path}?symbol=${symbol.toUpperCase().replace("-", "")}`);
       return {
         symbol: data.symbol, lastPrice: parseFloat(data.lastPrice), priceChangePercent: parseFloat(data.priceChangePercent),
         volume: parseFloat(data.volume), quoteVolume: parseFloat(data.quoteVolume), highPrice: parseFloat(data.highPrice), lowPrice: parseFloat(data.lowPrice)
@@ -103,7 +105,7 @@ export async function fetchUniversalTicker(
     if (exchange === "bybit") {
       const ctg = market === "futures" ? "linear" : "spot";
       const formatSym = symbol.replace("-", "").toUpperCase();
-      const data = await fetchSafe(`${base}/v5/market/tickers?category=${ctg}&symbol=${formatSym}`);
+      const data = await fetchSafe<ExchangeListResponse<BybitTickerPayload>>(`${base}/v5/market/tickers?category=${ctg}&symbol=${formatSym}`);
       const t = data.result.list[0];
       if(!t) throw new Error("Ticker absent from bybit response");
       return {
@@ -118,7 +120,7 @@ export async function fetchUniversalTicker(
       let okxSym = symbol.includes("-") ? symbol : symbol.replace("USDT", "-USDT");
       if (market === "futures" && !okxSym.includes("SWAP")) okxSym += "-SWAP";
 
-      const data = await fetchSafe(`${base}/api/v5/market/ticker?instId=${okxSym.toUpperCase()}`);
+      const data = await fetchSafe<ExchangeDataResponse<OkxTickerPayload[]>>(`${base}/api/v5/market/ticker?instId=${okxSym.toUpperCase()}`);
       const t = data.data[0];
       const openTimePrice = parseFloat(t.sodUtc0);
       const last = parseFloat(t.last);
@@ -134,7 +136,7 @@ export async function fetchUniversalTicker(
       const formatSym = symbol.replace("-","").toUpperCase();
       if (market === "futures") {
         const mSym = formatSym.replace("USDT", "_USDT");
-        const data = await fetchSafe(`${base}/api/v1/contract/ticker?symbol=${mSym}`);
+        const data = await fetchSafe<ExchangeDataResponse<MexcContractTickerPayload>>(`${base}/api/v1/contract/ticker?symbol=${mSym}`);
         const t = data.data;
         const chg = t.lastPrice ? ((parseFloat(t.lastPrice) - parseFloat(t.fairPrice)) / parseFloat(t.fairPrice)) * 100 : 0; 
         return {
@@ -143,7 +145,7 @@ export async function fetchUniversalTicker(
           highPrice: parseFloat(t.high24Price), lowPrice: parseFloat(t.low24Price)
         };
       } else {
-        const data = await fetchSafe(`${base}/api/v3/ticker/24hr?symbol=${formatSym}`);
+        const data = await fetchSafe<BinanceTickerPayload>(`${base}/api/v3/ticker/24hr?symbol=${formatSym}`);
         return {
           symbol, lastPrice: parseFloat(data.lastPrice), priceChangePercent: parseFloat(data.priceChangePercent),
           volume: parseFloat(data.volume), quoteVolume: parseFloat(data.quoteVolume),
@@ -155,7 +157,7 @@ export async function fetchUniversalTicker(
     if (exchange === "gateio") {
       const sym = symbol.replace("-","").toUpperCase();
       const ctg = market === "futures" ? "futures" : "spot";
-      const data = await fetchSafe(`${base}/api/v4/${ctg}/tickers?currency_pair=${sym}`);
+      const data = await fetchSafe<GateTickerPayload[]>(`${base}/api/v4/${ctg}/tickers?currency_pair=${sym}`);
       const t = data[0];
       const chg = t.change ? parseFloat(t.change) * 100 : ((parseFloat(t.last) - parseFloat(t.open)) / parseFloat(t.open)) * 100;
       return {
@@ -169,7 +171,7 @@ export async function fetchUniversalTicker(
     if (exchange === "kucoin") {
       const sym = symbol.replace("-","").toUpperCase();
       const type = market === "futures" ? "index" : "spot";
-      const data = await fetchSafe(`${base}/api/v1/market/stat?type=${type}&symbol=${sym}`);
+      const data = await fetchSafe<ExchangeDataResponse<KucoinTickerPayload>>(`${base}/api/v1/market/stat?type=${type}&symbol=${sym}`);
       const t = data.data;
       return {
         symbol: t.symbol, lastPrice: parseFloat(t.last),
@@ -211,8 +213,8 @@ export async function fetchUniversalKlines(
     if (exchange === "binance") {
       const path = market === "futures" ? "/fapi/v1/klines" : "/api/v3/klines";
       const sym = symbol.toUpperCase().replace("-","");
-      const data = await fetchSafe(`${base}${path}?symbol=${sym}&interval=${interval}&limit=${limit}`);
-      return data.map((k: any[]) => ({
+      const data = await fetchSafe<BinanceCandleRow[]>(`${base}${path}?symbol=${sym}&interval=${interval}&limit=${limit}`);
+      return data.map((k) => ({
         openTime: k[0], open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
         close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: k[6]
       }));
@@ -221,10 +223,10 @@ export async function fetchUniversalKlines(
     if (exchange === "bybit") {
       const ctg = market === "futures" ? "linear" : "spot";
       const sym = symbol.toUpperCase().replace("-","");
-      const data = await fetchSafe(`${base}/v5/market/kline?category=${ctg}&symbol=${sym}&interval=${mappedInt}&limit=${limit}`);
+      const data = await fetchSafe<ExchangeListResponse<StringCandleRow>>(`${base}/v5/market/kline?category=${ctg}&symbol=${sym}&interval=${mappedInt}&limit=${limit}`);
       
       const list = data.result.list.reverse(); 
-      return list.map((k: any[]) => ({
+      return list.map((k) => ({
         openTime: parseInt(k[0]), open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
         close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) + 3600000
       }));
@@ -234,9 +236,9 @@ export async function fetchUniversalKlines(
       let okxSym = symbol.includes("-") ? symbol.toUpperCase() : symbol.toUpperCase().replace("USDT", "-USDT");
       if (market === "futures" && !okxSym.includes("SWAP")) okxSym += "-SWAP";
 
-      const data = await fetchSafe(`${base}/api/v5/market/candles?instId=${okxSym}&bar=${mappedInt}&limit=${limit}`);
+      const data = await fetchSafe<ExchangeDataResponse<StringCandleRow[]>>(`${base}/api/v5/market/candles?instId=${okxSym}&bar=${mappedInt}&limit=${limit}`);
       const list = data.data.reverse(); 
-      return list.map((k: any[]) => ({
+      return list.map((k) => ({
          openTime: parseInt(k[0]), open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
          close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0])
       }));
@@ -246,15 +248,15 @@ export async function fetchUniversalKlines(
       const sym = symbol.toUpperCase().replace("-","");
       if (market === "futures") {
         const mSym = sym.replace("USDT", "_USDT");
-        const data = await fetchSafe(`${base}/api/v1/contract/kline?symbol=${mSym}&type=${mappedInt}&limit=${limit}`);
+        const data = await fetchSafe<ExchangeDataResponse<StringCandleRow[]>>(`${base}/api/v1/contract/kline?symbol=${mSym}&type=${mappedInt}&limit=${limit}`);
         const list = data.data || [];
-        return list.map((k: any[]) => ({
+        return list.map((k) => ({
           openTime: parseInt(k[0]) * 1000, open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
           close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) * 1000 + 3600000
         }));
       } else {
-        const data = await fetchSafe(`${base}/api/v3/klines?symbol=${sym}&interval=${mappedInt}&limit=${limit}`);
-        return data.map((k: any[]) => ({
+        const data = await fetchSafe<BinanceCandleRow[]>(`${base}/api/v3/klines?symbol=${sym}&interval=${mappedInt}&limit=${limit}`);
+        return data.map((k) => ({
           openTime: k[0], open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
           close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: k[6]
         }));
@@ -264,9 +266,9 @@ export async function fetchUniversalKlines(
     if (exchange === "gateio") {
       const sym = symbol.toUpperCase().replace("-","");
       const ctg = market === "futures" ? "futures" : "spot";
-      const data = await fetchSafe(`${base}/api/v4/${ctg}/klines?currency_pair=${sym}&interval=${mappedInt}&limit=${limit}`);
+      const data = await fetchSafe<StringCandleRow[]>(`${base}/api/v4/${ctg}/klines?currency_pair=${sym}&interval=${mappedInt}&limit=${limit}`);
       const list = data.reverse();
-      return list.map((k: any[]) => ({
+      return list.map((k) => ({
         openTime: parseInt(k[0]) * 1000, open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
         close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) * 1000 + 3600000
       }));
@@ -275,9 +277,9 @@ export async function fetchUniversalKlines(
     if (exchange === "kucoin") {
       const sym = symbol.toUpperCase().replace("-","");
       const type = market === "futures" ? "index" : "spot";
-      const data = await fetchSafe(`${base}/api/v1/market/candles?type=${type}&symbol=${sym}&size=${limit}&kaiInterval=${mappedInt}`);
+      const data = await fetchSafe<ExchangeDataResponse<StringCandleRow[]>>(`${base}/api/v1/market/candles?type=${type}&symbol=${sym}&size=${limit}&kaiInterval=${mappedInt}`);
       const list = data.data.reverse();
-      return list.map((k: any[]) => ({
+      return list.map((k) => ({
         openTime: parseInt(k[0]) * 1000, open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
         close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) * 1000 + 3600000
       }));

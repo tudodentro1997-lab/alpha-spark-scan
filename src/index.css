@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;700&display=swap');
+@import './design-system/tokens.css';
 
 @tailwind base;
 @tailwind components;
@@ -89,6 +90,60 @@
   .light {
     --background: 0 0% 100%;
   }
+}
+
+.native-launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  overflow: hidden;
+  pointer-events: none;
+  background: #070A0F;
+  animation: native-launch-splash-exit 360ms ease 650ms forwards;
+}
+
+.native-launch-splash__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: native-launch-splash-enter 950ms ease-out both;
+}
+
+.native-launch-splash__progress {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+  width: 112px;
+  height: 2px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.native-launch-splash__progress span {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: #D7B36A;
+  box-shadow: 0 0 14px rgb(215 179 106 / 0.65);
+  animation: native-launch-splash-progress 900ms ease-in-out forwards;
+}
+
+@keyframes native-launch-splash-enter {
+  from { opacity: 0; transform: scale(1.018); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes native-launch-splash-exit {
+  to { opacity: 0; visibility: hidden; }
+}
+
+@keyframes native-launch-splash-progress {
+  from { transform: translateX(-150%); }
+  to { transform: translateX(270%); }
 }
 
 .light .andros-shell {
@@ -351,6 +406,16 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+
+  /* alias usado no código */
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -560,6 +625,13 @@ header.sticky {
     padding-bottom: 18px !important;
   }
 
+  /* Detail view is an APK canvas, not a nested desktop page. Keep the
+     background edge-to-edge and let CoinDetailView own its reading gutter. */
+  .andros-apk-shell main.andros-detail-main {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
   .andros-apk-shell main > div {
     border-radius: 0;
   }
@@ -641,5 +713,126 @@ header.sticky {
 
   .andros-apk-shell .line-clamp-2 {
     -webkit-line-clamp: 3;
+  }
+}
+
+@media (max-width: 767px) and (max-height: 820px) {
+  .andros-live-header-stack {
+    gap: 4px !important;
+  }
+
+  .andros-live-header-stack header[data-live-header] {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .andros-live-header-stack section[aria-label="Preço e mercado"] {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .andros-live-header-stack section[aria-label="Preço e mercado"] [role="group"] {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+
+  .andros-live-main {
+    gap: 4px !important;
+    padding-top: 4px !important;
+  }
+
+  .andros-live-chart-column {
+    gap: 4px !important;
+  }
+
+  .andros-live-provenance details > summary {
+    min-height: 56px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .andros-live-ai details > summary {
+    min-height: 46px;
+  }
+}
+
+@media (max-width: 767px) and (max-height: 780px) {
+  .andros-live-header-stack {
+    gap: 2px !important;
+  }
+
+  .andros-live-main {
+    gap: 2px !important;
+    padding-top: 2px !important;
+  }
+
+  .andros-live-chart-column {
+    gap: 2px !important;
+  }
+
+  .andros-live-provenance details > summary {
+    min-height: 54px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .andros-live-ai details > summary {
+    min-height: 44px;
+  }
+}
+
+.andros-live-chart-frame {
+  height: 70vh;
+  height: 70dvh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    /* Keep one vertical scroll owner on mobile WebView. Using overflow-x:hidden
+       on every layer promotes body/root to nested scroll containers and can
+       swallow downward touch gestures. */
+    overflow-x: clip;
+  }
+
+  #root {
+    padding: 0;
+    overflow-y: visible;
+  }
+
+  .andros-apk-shell {
+    overflow: visible !important;
+    touch-action: pan-y;
+  }
+
+  .andros-apk-shell main {
+    touch-action: pan-y;
+  }
+
+  .andros-apk-shell header[data-live-header] input {
+    min-height: 0;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+    border-color: transparent !important;
+    font-size: 16px !important;
+  }
+
+  .andros-apk-shell header[data-live-header] select {
+    min-height: 40px;
+    border-radius: 12px !important;
+    font-size: 12px !important;
   }
 }

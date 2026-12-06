@@ -1,4 +1,0 @@
-interface:
-  display_name: "Nexus Backtest Audit"
-  short_description: "Audita replay e backtest do Nexus"
-  default_prompt: "Use $nexus-backtest-audit para executar e auditar um replay honesto do Nexus."

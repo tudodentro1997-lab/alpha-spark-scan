@@ -1,3 +1,5 @@
+import { usableCvdEvidence } from './cvdEvidence.js';
+
 const clamp = (value, min = 0, max = 100) => {
   const n = Number(value);
   if (!Number.isFinite(n)) return min;
@@ -6,11 +8,32 @@ const clamp = (value, min = 0, max = 100) => {
 
 const round1 = (value) => Number(clamp(value).toFixed(1));
 
+export const SCORE_CALIBRATION_WEIGHTS = Object.freeze({
+  technicalConfluence: 0.1455,
+  directionalEdge: 0.1455,
+  regimeSpecificEdge: 0.1455,
+  executionTiming: 0.1455,
+  riskRewardQuality: 0.109,
+  riskPlanQuality: 0.10,
+  flowConfirmation: 0.091,
+  dataIntegrity: 0.036,
+  smcLifecycleQuality: 0.082
+});
+
+export function validateWeightSum(weights) {
+  const total = Object.values(weights || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+  if (Math.abs(total - 1) > 0.0001) {
+    throw new Error(`INVALID_SCORE_WEIGHT_SUM: ${total}`);
+  }
+  return Number(total.toFixed(10));
+}
+
 function moduleFilterPassed(module, name) {
   return Array.isArray(module?.filters) && module.filters.some(filter => filter.name === name && filter.passed === true);
 }
 
-function scoreFlowConfirmation({ signal, stages = {}, realCvd = null, derivatives = {} } = {}) {
+function scoreFlowConfirmation({ signal, stages = {}, realCvd = null, derivatives = {}, asOfTime = Date.now() } = {}) {
+  realCvd = usableCvdEvidence(realCvd, { now: asOfTime });
   if (signal !== 'LONG' && signal !== 'SHORT') return 0;
 
   const directionalFlowScore = signal === 'LONG'
@@ -230,6 +253,9 @@ const SCORE_V2_WEIGHTS = Object.freeze({
   dataIntegrity: 0.08
 });
 
+validateWeightSum(SCORE_V2_WEIGHTS);
+if (process.env.NODE_ENV !== 'production') validateWeightSum(SCORE_CALIBRATION_WEIGHTS);
+
 export function buildScoreCalibrationCandidate({
   technicalConfluence = 0,
   directionalEdge = 0,
@@ -306,9 +332,10 @@ export function calibrateFinalScore({
   hardBlockers = [],
   hasStructuralTarget = false,
   realCvd = null,
-  derivatives = {}
+  derivatives = {},
+  asOfTime = Date.now()
 } = {}) {
-  const flowConfirmation = scoreFlowConfirmation({ signal, stages, realCvd, derivatives });
+  const flowConfirmation = scoreFlowConfirmation({ signal, stages, realCvd, derivatives, asOfTime });
   const dataIntegrity = scoreDataIntegrity(antiRepaintLedger);
   const smcLifecycleQuality = scoreSmcLifecycleQuality({
     stages,
@@ -319,17 +346,21 @@ export function calibrateFinalScore({
   const riskPlanQuality = scoreRiskPlanQuality(aiResult, executionQuality);
 
   const directional = signal === 'LONG' || signal === 'SHORT';
+  const componentsByWeight = {
+    technicalConfluence: clamp(technicalConfluence),
+    directionalEdge: clamp(directionalEdge),
+    regimeSpecificEdge,
+    executionTiming: clamp(executionQuality.timingScore),
+    riskRewardQuality: clamp(executionQuality.riskRewardScore),
+    riskPlanQuality,
+    flowConfirmation,
+    dataIntegrity,
+    smcLifecycleQuality
+  };
   const preCapScore = directional
-    ? (
-      (clamp(technicalConfluence) * 0.16) +
-      (clamp(directionalEdge) * 0.16) +
-      (regimeSpecificEdge * 0.16) +
-      (clamp(executionQuality.timingScore) * 0.16) +
-      (clamp(executionQuality.riskRewardScore) * 0.12) +
-      (riskPlanQuality * 0.11) +
-      (flowConfirmation * 0.10) +
-      (dataIntegrity * 0.04) +
-      (smcLifecycleQuality * 0.09)
+    ? Object.entries(SCORE_CALIBRATION_WEIGHTS).reduce(
+      (sum, [key, weight]) => sum + (componentsByWeight[key] * weight),
+      0
     )
     : clamp(baseScore);
 
@@ -370,16 +401,23 @@ export function calibrateFinalScore({
     dataIntegrity,
     capContext
   });
-  const useV2 = process.env.SCORE_CALIBRATION_V2_ENABLED === 'true';
+  const v2RequestedByEnvironment = process.env.SCORE_CALIBRATION_V2_ENABLED === 'true';
+  const shadowComparison = {
+    scoreDelta: shadowCandidate.finalConfidence - capped.score,
+    absoluteScoreDelta: Math.abs(shadowCandidate.finalConfidence - capped.score),
+    v2RequestedByEnvironment,
+    v2PromotionAllowed: false
+  };
 
   return {
-    version: useV2 ? 'score-calibration-v2' : 'score-calibration-v1',
-    operationalVersion: useV2 ? 'v2' : 'v1',
+    version: 'score-calibration-v1-normalized',
+    operationalVersion: 'v1',
     baseScore: Math.round(clamp(baseScore)),
     preCapScore: Math.round(clamp(preCapScore)),
-    finalConfidence: useV2 ? shadowCandidate.finalConfidence : capped.score,
-    caps: useV2 ? shadowCandidate.caps : capped.caps,
+    finalConfidence: capped.score,
+    caps: capped.caps,
     shadowCandidate,
+    shadowComparison,
     components: {
       flowConfirmation,
       dataIntegrity,
@@ -387,16 +425,7 @@ export function calibrateFinalScore({
       regimeSpecificEdge,
       riskPlanQuality
     },
-    weights: directional ? {
-      technicalConfluence: 0.16,
-      directionalEdge: 0.16,
-      regimeSpecificEdge: 0.16,
-      executionTiming: 0.16,
-      riskRewardQuality: 0.12,
-      riskPlanQuality: 0.11,
-      flowConfirmation: 0.10,
-      dataIntegrity: 0.04,
-      smcLifecycleQuality: 0.09
-    } : null
+    weights: directional ? SCORE_CALIBRATION_WEIGHTS : null,
+    weightsSum: directional ? validateWeightSum(SCORE_CALIBRATION_WEIGHTS) : null
   };
 }

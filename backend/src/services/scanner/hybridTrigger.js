@@ -543,6 +543,13 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const earlyContinuationTiming = entryTimingPhase === 'EARLY_CONTINUATION_SCOUT';
   const waitPullbackTiming = entryTiming?.blocked === true || String(entryTiming?.action || '').toUpperCase() === 'WAIT_PULLBACK';
   const flowScore = Number(result.scoreComponents?.flowConfirmation || 0);
+  const flowAvailability = result.flowDataAvailability || {};
+  const flowDataAvailable = flowAvailability.state === 'AVAILABLE' ||
+    flowAvailability.derivativesAvailable === true ||
+    flowAvailability.orderFlowAvailable === true ||
+    flowAvailability.cvdAvailable === true ||
+    result.derivativesSnapshot?.available === true ||
+    result.institutionalFlow?.orderFlow?.available === true;
   const mtfOpposingPct = Number(mtf.opposingPct || 0);
   const mtfAgreement = mtf.agreement || 'unknown';
   const directionChanged = radarEntry.signal && normalizeSignal(radarEntry.signal) !== signal;
@@ -581,7 +588,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (timingScore < 74 && !microConfirmed) {
       dynamicBlockers.push('HIGH_NOISE_TIMING_NOT_PRECISE');
     }
-    if (flowScore < 65) {
+    if (flowDataAvailable && flowScore < 65) {
       dynamicBlockers.push('HIGH_NOISE_FLOW_REQUIRED_65');
     }
     if (dominantRegime === REGIME.RANGE) {
@@ -589,7 +596,9 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     }
   } else if (cleanSym === 'BTC') {
     dynamicAlphaEntryScore = Math.max(dynamicAlphaEntryScore, 78);
-    if (flowScore < 55) {
+    if (!flowDataAvailable) {
+      dynamicBlockers.push('BTC_FLOW_DATA_UNAVAILABLE');
+    } else if (flowScore < 55) {
       dynamicBlockers.push('BTC_FLOW_CONFIRMATION_REQUIRED_55');
     }
   } else if (isHighNoise) {
@@ -597,7 +606,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (timingScore < 72 && !microConfirmed) {
       dynamicBlockers.push('MEME_TIMING_NOT_PRECISE_ENOUGH');
     }
-    if (flowScore < 60) {
+    if (flowDataAvailable && flowScore < 60) {
       dynamicBlockers.push('MEME_FLOW_CONFIRMATION_REQUIRED');
     }
   }
@@ -749,8 +758,11 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
     if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if ((executionPlan?.scout?.blockers || []).length > 0) return executionPlan.scout.blockers[0];
-    if (dynamicBlockers.some(blocker => /HARD_CHOP|RISK_GUARD|NEWS|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE|SYSTEMATIC|HIGH_NOISE|MEME|BTC_FLOW/i.test(String(blocker)))) {
-      return dynamicBlockers[0];
+    const scoutDynamicHardBlocker = dynamicBlockers.find(blocker =>
+      /HARD_CHOP|RISK_GUARD|NEWS|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE|SYSTEMATIC|HIGH_NOISE|MEME|BTC_FLOW|FLOW_DATA_UNAVAILABLE/i.test(String(blocker))
+    );
+    if (scoutDynamicHardBlocker) {
+      return scoutDynamicHardBlocker;
     }
     if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
     if (entryTrigger.noisyMicro) return 'MICRO_TRIGGER_NOISY_WAIT_5M_CLOSE';
@@ -796,6 +808,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       microStructureConfirmed,
       timingScore,
       flowScore,
+      flowDataAvailable,
       mtfAgreement,
       mtfOpposingPct,
       strictTimingMinScore,

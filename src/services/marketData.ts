@@ -1,3 +1,4 @@
+import type { BinanceCandleRow, StringCandleRow, ProviderCandle } from '@/lib/exchange-payload-types';
 import { fetchCandles } from "@/lib/exchange-hub-api";
 
 export interface Kline {
@@ -51,12 +52,12 @@ async function fetchFromBinance(timeframe: string, limit: number): Promise<Kline
   if (!response.ok) {
     throw new Error(`Erro Binance API: ${response.statusText}`);
   }
-  const rawData = await response.json();
+  const rawData: BinanceCandleRow[] = await response.json();
   if (!Array.isArray(rawData)) {
     throw new Error("Formato de retorno inválido da Binance");
   }
 
-  return rawData.map((item: any) => ({
+  return rawData.map((item) => ({
     time: Number(item[0]),
     open: parseFloat(item[1]),
     high: parseFloat(item[2]),
@@ -77,14 +78,14 @@ async function fetchFromBybit(timeframe: string, limit: number): Promise<Kline[]
   if (!response.ok) {
     throw new Error(`Erro Bybit API: ${response.statusText}`);
   }
-  const rawData = await response.json();
+  const rawData: { retCode: number; retMsg: string; result: { list: StringCandleRow[] } } = await response.json();
   if (rawData.retCode !== 0 || !rawData.result?.list) {
     throw new Error(`Bybit retornou erro: ${rawData.retMsg}`);
   }
 
   // A Bybit retorna do mais novo para o mais antigo, precisamos inverter
   const list = rawData.result.list;
-  return list.map((item: any) => ({
+  return list.map((item) => ({
     time: Number(item[0]),
     open: parseFloat(item[1]),
     high: parseFloat(item[2]),
@@ -105,14 +106,14 @@ async function fetchFromOkx(timeframe: string, limit: number): Promise<Kline[]> 
   if (!response.ok) {
     throw new Error(`Erro OKX API: ${response.statusText}`);
   }
-  const rawData = await response.json();
+  const rawData: { code: string; msg: string; data: StringCandleRow[] } = await response.json();
   if (rawData.code !== "0" || !rawData.data) {
     throw new Error(`OKX retornou erro: ${rawData.msg}`);
   }
 
   // A OKX retorna do mais novo para o mais antigo, precisamos inverter
   const list = rawData.data;
-  return list.map((item: any) => ({
+  return list.map((item) => ({
     time: Number(item[0]),
     open: parseFloat(item[1]),
     high: parseFloat(item[2]),
@@ -131,7 +132,7 @@ async function fetchFromBackend(timeframe: string, limit: number): Promise<Kline
     throw new Error("Backend Hub não retornou candles válidos");
   }
 
-  return data.map((c: any, index: number) => ({
+  return data.map((c: ProviderCandle & { time?: number }, index: number) => ({
     time: Number(c.time ?? c.openTime ?? c.closeTime ?? index),
     open: Number(c.open),
     high: Number(c.high),

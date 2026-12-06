@@ -10,6 +10,7 @@ import Login from "./pages/Login.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import { useSafeArea } from "@/hooks/useCapacitor";
 import { ThemeProvider } from "next-themes";
+import { AndrosAnimatedLogo } from "@/components/AndrosAnimatedLogo";
 
 const queryClient = new QueryClient();
 
@@ -20,7 +21,7 @@ const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
   if (isLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+        <AndrosAnimatedLogo mode="particles" className="h-48 w-48" />
       </div>
     );
   }

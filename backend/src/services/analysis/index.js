@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
+import { buildConfirmedPivotReference } from './marketStructureEngine.js';
 import * as indicators from './indicators.js';
+import { prepareAnalysisIndicators } from '../quant/analysisIntegration.js';
+import { reviewSignalSnapshot } from '../quant/advisoryClient.js';
 import * as smartMoney from './smartMoney.js';
 import { detectPatterns as detectChartPatterns } from './patternEngine.js';
 import { detectCandlestickPatterns } from './candlestickEngine.js';
@@ -9,7 +13,7 @@ import { macroService } from './macroService.js';
 import { generateDetailedReasoning, generateCockpitData } from './detailedReasoning.js';
 import { institutionalConfluence } from './institutionalConfluence.js';
 import { institutionalShortConfluence } from './institutionalShortConfluence.js';
-import { geminiService } from './geminiService.js';
+import { aiProvider } from '../ai/aiProvider.js';
 import { sessionFilter } from './sessionFilter.js';
 import { analyzeOrderBook, getOrderBookScoreBonus } from './orderBookAnalyzer.js';
 import { exchange as exchangeService } from '../exchange.js';
@@ -19,23 +23,40 @@ import { riskGuard } from '../riskGuard.js';
 import { buildDirectionalDecision } from './decisionEngine.js';
 import { buildZoneMap } from './zoneEngine.js';
 import { buildAntiRepaintLedger } from './antiRepaintLedger.js';
+import { CANDLE_TIMEFRAME_MS, getCandleCloseTime, inspectCandleSeries, resolveAnalysisAsOfTime, selectClosedCandles } from './candleIntegrity.js';
+import { getTechnicalScoreSemantics } from './scoreSemantics.js';
 import { calibrateFinalScore } from './scoreCalibration.js';
 import { analyzeMarketRegime } from './marketRegimeEngine.js';
 import { classifyTradeContext } from './tradeContextClassifier.js';
 import { detectEarlyMove } from './earlyMoveEngine.js';
 import { formatRawPrice } from '../../utils/formatter.js';
-import { analyzeMovementLifecycle } from './movementLifecycleEngine.js';
+import { analyzeMovementLifecycle, buildMovementStageObservation } from './movementLifecycleEngine.js';
 import { analyzePreMoveIntelligence } from './preMoveIntelligenceEngine.js';
 import { buildMovingAverageContext, buildMultiTimeframeMAContext } from './movingAverageContext.js';
 import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entryTimingEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
+import { usableCvdEvidence } from './cvdEvidence.js';
+import { assessSetupReadiness } from './setupReadiness.js';
+import { buildInputDataQuality, recheckInputFreshness } from './marketDataContract.js';
+import { captureOfficialAtr } from './radarAtrOriginal.js';
+import { buildUnavailableDerivatives, markDerivativesAvailable } from '../scanner/marketDataAvailability.js';
+import { signalInputDiagnostics } from '../observability/signalInputDiagnostics.js';
 import { detectLateEntryBlocker } from './lateEntryBlocker.js';
 import { getAssetDnaProfile, resolveAssetDnaThreshold } from './assetDnaProfile.js';
 import { generateVisualReplaySvg } from './visualReplayGenerator.js';
+import { registerRadarObservationCandles } from './radarObservationChart.js';
 import { decisionAutoLearner } from './decisionAutoLearner.js';
-import { generateValidationMap } from './validationMap.js';
+import { buildValidationMapVolumeData, generateValidationMap } from './validationMap.js';
 import { runNexusAgents } from '../nexusAgents/index.js';
+import { aggregateContextualTimeframeStates, classifyContextualTimeframeState } from './mtfAdapter.js';
+import {
+  buildDecisionTrace,
+  buildFinalExecutionDecision,
+  buildTradePlanContract,
+  normalizeExecutionBlockers,
+  resolveCanonicalMarketState
+} from './executionDecision.js';
 import {
   buildManualEntryVerdict,
   hasTimingBlocker,
@@ -96,8 +117,8 @@ async function getBTCBias(options = {}) {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
-function safeSlice(arr) {
-  return Array.isArray(arr) && arr.length > 1 ? arr.slice(0, -1) : [];
+export function safeSlice(arr) {
+  return selectClosedCandles(arr);
 }
 
 const DATA_QUALITY_MIN_CANDLES = {
@@ -109,9 +130,13 @@ const DATA_QUALITY_MIN_CANDLES = {
   '1w': 12,
 };
 
-function buildDataQualityGate({
+export function buildDataQualityGate({
   selectedTimeframe = '1h',
   executionTimeframe = '1h',
+  asOfTime = null,
+  decisionTime = null,
+  inputQuality = null,
+  allowDegradedHtfForScout = false,
   closed5m = [],
   closed15m = [],
   closed1h = [],
@@ -130,10 +155,13 @@ function buildDataQualityGate({
   const timeframes = Object.entries(candlesByTf).reduce((acc, [tf, candles]) => {
     const count = Array.isArray(candles) ? candles.length : 0;
     const minimum = DATA_QUALITY_MIN_CANDLES[tf] || 30;
+    const integrity = inspectCandleSeries(candles, tf, decisionTime ?? asOfTime);
     acc[tf] = {
       available: count >= minimum,
+      integritySafe: integrity.executionSafe,
       count,
       minimum,
+      integrity,
       role: tf === executionTimeframe
         ? 'execution'
         : ['4h', '1d'].includes(tf)
@@ -145,7 +173,11 @@ function buildDataQualityGate({
     return acc;
   }, {});
 
-  const required = new Set([executionTimeframe, '4h', '1d']);
+  const required = new Set([
+    '1h',
+    executionTimeframe,
+    ...(allowDegradedHtfForScout ? [] : ['4h', '1d'])
+  ]);
   if (selectedTimeframe === 'multi') {
     required.add('15m');
     required.add('5m');
@@ -153,16 +185,40 @@ function buildDataQualityGate({
 
   const insufficientRequired = [...required]
     .filter(tf => timeframes[tf] && !timeframes[tf].available);
+  const unsafeRequired = [...required]
+    .filter(tf => timeframes[tf]?.available && !timeframes[tf].integritySafe);
   const warnings = [];
   const hardBlockers = [];
+  const softBlockers = [];
+  if (!timeframes['1h'].available || !timeframes['1h'].integritySafe) {
+    hardBlockers.push('LIFECYCLE_1H_DATA_UNAVAILABLE');
+  }
+  if (inputQuality) {
+    hardBlockers.push(...inputQuality.hardBlockers);
+    warnings.push(...inputQuality.warnings);
+  }
 
   if (timeframes[executionTimeframe] && !timeframes[executionTimeframe].available) {
     hardBlockers.push('EXECUTION_TF_DATA_INSUFFICIENT');
   }
+  if (timeframes[executionTimeframe]?.available && !timeframes[executionTimeframe].integritySafe) {
+    hardBlockers.push('EXECUTION_TF_DATA_INTEGRITY_FAILED');
+  }
   const htfMissing = ['4h', '1d'].filter(tf => timeframes[tf] && !timeframes[tf].available);
   if (htfMissing.length > 0) {
-    hardBlockers.push('HTF_DATA_INSUFFICIENT');
+    if (allowDegradedHtfForScout) softBlockers.push('HTF_DATA_DEGRADED_SCOUT_ONLY');
+    else hardBlockers.push('HTF_DATA_INSUFFICIENT');
     warnings.push(`Contexto macro incompleto: ${htfMissing.join(', ')}`);
+  }
+  const htfUnsafe = ['4h', '1d'].filter(tf => timeframes[tf]?.available && !timeframes[tf].integritySafe);
+  if (htfUnsafe.length > 0) {
+    hardBlockers.push('HTF_DATA_INTEGRITY_FAILED');
+    warnings.push(`Integridade do contexto macro reprovada: ${htfUnsafe.join(', ')}`);
+  }
+  for (const [tf, row] of Object.entries(timeframes)) {
+    const integrity = row.integrity;
+    if (integrity.gapCount > 0) warnings.push(`CANDLES_WITH_GAPS_${tf}`);
+    if (!integrity.executionSafe && row.available) warnings.push(`CANDLE_INTEGRITY_FAILED_${tf}`);
   }
   if (!timeframes['1w']?.available) {
     warnings.push('Sem candle semanal suficiente; semanal marcado como indisponivel.');
@@ -170,19 +226,23 @@ function buildDataQualityGate({
 
   const qualityScore = Math.max(
     0,
-    Math.round(100 - insufficientRequired.length * 18 - (warnings.length ? Math.min(12, warnings.length * 4) : 0))
+    Math.round(100 - insufficientRequired.length * 18 - unsafeRequired.length * 18 - (warnings.length ? Math.min(12, warnings.length * 4) : 0))
   );
 
   return {
-    version: 'data-quality-v1',
+    version: 'data-quality-v2',
     selectedTimeframe,
     executionTimeframe,
     timeframes,
     required: [...required],
     insufficientRequired,
+    unsafeRequired,
+    allowDegradedHtfForScout,
+    degradedHtf: [...new Set([...htfMissing, ...htfUnsafe])],
     qualityScore,
     executionAllowed: hardBlockers.length === 0,
     hardBlockers: [...new Set(hardBlockers)],
+    softBlockers: [...new Set(softBlockers)],
     warnings: [...new Set(warnings)]
   };
 }
@@ -397,7 +457,7 @@ function buildZoneContexts(contexts = []) {
   });
 }
 
-function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h') {
+export function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h') {
   if (!Array.isArray(candles) || candles.length < 20) {
     return {
       timeframe,
@@ -411,6 +471,13 @@ function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h'
       biasScore: 0,
       longScore: 0,
       shortScore: 0,
+      state: 'NO_DATA',
+      trendStrength: 0,
+      exhaustionRisk: 0,
+      reversalPressure: 0,
+      compressionPressure: 0,
+      timingQuality: 0,
+      evidence: [],
     };
   }
 
@@ -419,7 +486,11 @@ function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h'
   const structure = smartMoney.detectStructure(candles, timeframe) || {};
   const rsi = indicators.calcRSI(closes);
   const macd = indicators.calcMACD(closes);
+  const previousMacd = closes.length > 21 ? indicators.calcMACD(closes.slice(0, -1)) : null;
   const adx = indicators.calcADX(candles);
+  const previousAdx = candles.length > 20 ? indicators.calcADX(candles.slice(0, -1)) : null;
+  const atrValues = indicators.calcATR(candles, 14);
+  const atr = Array.isArray(atrValues) ? lastFinite(atrValues) : Number(atrValues);
   const ema21 = lastFinite(indicators.calcEMA(closes, 21) || []);
   const ema50 = lastFinite(indicators.calcEMA(closes, 50) || []);
   const currentClose = Number(last?.close || closes[closes.length - 1] || 0);
@@ -491,6 +562,7 @@ function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h'
   }
 
   const adxValue = adx?.value ?? adx?.adx;
+  const previousAdxValue = previousAdx?.value ?? previousAdx?.adx;
   if (isFiniteNumber(adxValue)) {
     if (adxValue >= 25 && structure.trend === 'bullish') longScore += 8;
     if (adxValue >= 25 && structure.trend === 'bearish') shortScore += 8;
@@ -511,6 +583,33 @@ function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h'
   const confidence = direction === 'NEUTRAL'
     ? clampNumber(Math.round(45 - Math.min(15, Math.abs(biasScore))), 0, 100)
     : clampNumber(Math.round(42 + Math.abs(biasScore) * 0.7 + (adxValue >= 25 ? 6 : 0)), 0, 100);
+  const macdLosing = isFiniteNumber(macd?.histogram) && isFiniteNumber(previousMacd?.histogram)
+    && Math.abs(macd.histogram) < Math.abs(previousMacd.histogram);
+  const adxLosing = isFiniteNumber(adxValue) && isFiniteNumber(previousAdxValue) && adxValue < previousAdxValue;
+  const rsiExtreme = isFiniteNumber(rsi) && (rsi >= 72 || rsi <= 28);
+  const body = Math.abs(Number(last?.close || 0) - Number(last?.open || 0));
+  const range = Math.max(0, Number(last?.high || 0) - Number(last?.low || 0));
+  const bodyEfficiency = range > 0 ? body / range : 0;
+  const upperWick = range > 0 ? (Number(last.high) - Math.max(Number(last.open), Number(last.close))) / range : 0;
+  const lowerWick = range > 0 ? (Math.min(Number(last.open), Number(last.close)) - Number(last.low)) / range : 0;
+  const wickAgainst = direction === 'LONG' ? upperWick >= 0.42 : direction === 'SHORT' ? lowerWick >= 0.42 : false;
+  const distanceFromEma21Atr = isFiniteNumber(atr) && atr > 0 && isFiniteNumber(ema21)
+    ? Math.abs(currentClose - ema21) / atr
+    : null;
+  const extended = isFiniteNumber(distanceFromEma21Atr) && distanceFromEma21Atr >= 1.8;
+  const contextualState = classifyContextualTimeframeState({
+    direction,
+    structure,
+    rsiExtreme,
+    macdLosing,
+    adxLosing,
+    adxValue,
+    wickAgainst,
+    extended,
+    lowVolume: avgVolume > 0 && lastVolume < avgVolume * 0.8,
+    bodyEfficiency
+  });
+  const { state, trendStrength, exhaustionRisk, reversalPressure, compressionPressure, timingQuality, evidence } = contextualState;
 
   return {
     timeframe,
@@ -524,6 +623,13 @@ function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h'
     biasScore,
     longScore,
     shortScore,
+    state,
+    trendStrength,
+    exhaustionRisk,
+    reversalPressure,
+    compressionPressure,
+    timingQuality,
+    evidence,
     close: currentClose,
     structure: {
       trend: structure.trend || 'ranging',
@@ -544,7 +650,7 @@ function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h'
   };
 }
 
-function buildMultiTimeframeComposite({
+export function buildMultiTimeframeComposite({
   selectedTimeframe,
   executionTimeframe,
   closed5m,
@@ -595,6 +701,7 @@ function buildMultiTimeframeComposite({
     weekly: 'Aguardar',
     composite: toUiSignal(direction),
   };
+  const contextualComposite = aggregateContextualTimeframeStates(available, opposingPct, direction);
 
   return {
     version: 'manual-mtf-composite-v1',
@@ -609,6 +716,9 @@ function buildMultiTimeframeComposite({
     alignmentPct: Number((alignmentPct * 100).toFixed(1)),
     opposingPct: Number((opposingPct * 100).toFixed(1)),
     agreement: alignmentPct >= 0.72 ? 'aligned' : opposingPct >= 0.35 ? 'conflicted' : 'mixed',
+    stateCounts: contextualComposite.stateCounts,
+    elevatedConflict: contextualComposite.elevatedConflict,
+    entryAction: contextualComposite.entryAction,
     dominantTimeframe: dominant?.timeframe || null,
     timeframes: readings,
     consensus,
@@ -625,6 +735,61 @@ function buildMultiTimeframeComposite({
  * @param {object} options         — { skipAI: true }
  */
 export async function analyzeAsset(symbol, data, exchange = 'binance', marketType = 'spot', targetTimeframe = '1h', options = {}) {
+  // The integration shares the exact existing close policy; it cannot authorize orders.
+  if (!['spot', 'futures'].includes(marketType)) return analyzeAssetCore(symbol, data, exchange, marketType, targetTimeframe, options);
+  const closedByTimeframe = Object.fromEntries(['5m', '15m', '1h', '4h', '1d', '1w'].map(tf => [tf, safeSlice(data?.[`klines${tf}`])]));
+  const normalizedTF = SUPPORTED_EXECUTION_TIMEFRAMES.includes(targetTimeframe) ? targetTimeframe : '1h';
+  const requiredTimeframes = [...new Set(['1h', normalizedTF === 'multi' ? '1h' : normalizedTF,
+    ...['4h', '1d'].filter(tf => options.allowDegradedHtfForScout !== true || closedByTimeframe[tf].length > 0),
+    ...(normalizedTF === 'multi' ? ['5m', '15m'] : []),
+    ...(SUPPORTED_EXECUTION_TIMEFRAMES.includes(options.triggerTimeframe) && options.triggerTimeframe !== 'multi' ? [options.triggerTimeframe] : [])])];
+  const asOf = options.backtestMode ? data.replayDecisionTime ?? Math.max(...Object.entries(closedByTimeframe).map(([tf, rows]) => resolveAnalysisAsOfTime(rows, tf) || 0)) : Date.now();
+  let prepared;
+  try {
+    prepared = await prepareAnalysisIndicators({ symbol, exchange, market: marketType, closedByTimeframe, asOf, requiredTimeframes });
+  } catch {
+    return { symbol, signal: 'Aguardar', rawSignal: 'NO_TRADE', isExecutable: false, scoutReady: false,
+      noTradeReason: 'INDICATOR_PROVIDER_UNAVAILABLE', executionBlockers: ['INDICATOR_PROVIDER_UNAVAILABLE'],
+      finalExecutionDecision: buildFinalExecutionDecision({ dataQuality: { executionAllowed: false, hardBlockers: ['INDICATOR_PROVIDER_UNAVAILABLE'] },
+        directionalDecision: { signal: 'NO_TRADE' }, executionBlockers: ['INDICATOR_PROVIDER_UNAVAILABLE'] }),
+      indicatorProvenance: { available: false, reason: 'REQUIRED_PROVIDER_UNAVAILABLE' } };
+  }
+  const effectiveData = { ...data };
+  if (prepared.provider === 'talib') for (const error of prepared.errors) if (!requiredTimeframes.includes(error.timeframe)) effectiveData[`klines${error.timeframe}`] = [];
+  const result = await prepared.run(() => analyzeAssetCore(symbol, effectiveData, exchange, marketType, targetTimeframe, options));
+  const selectedTF = normalizedTF === 'multi' ? '1h' : normalizedTF;
+  const chart = prepared.entries.find(e => e.chart.timeframe === selectedTF)?.chart;
+  const chartQuality = result.inputDataQuality?.timeframes?.[selectedTF];
+  result.chartIndicatorSnapshot = chart ? { ...chart, confirmed: chart.confirmed === true &&
+    chartQuality?.identityStatus === 'VERIFIED' && chartQuality.integritySafe === true &&
+    chartQuality.absoluteFresh === true && chartQuality.reasons?.length === 0 } : null;
+  result.auxiliaryOpinion = options.skipAI || options.backtestMode
+    ? { status: 'UNAVAILABLE', operational: false, reason: 'SKIPPED_BY_CALLER' }
+    : await reviewSignalSnapshot(result, result.chartIndicatorSnapshot);
+  // An optional text review must not let a previously valid entry age past
+  // the same freshness authority already enforced by the core pipeline.
+  if (!options.backtestMode && (result.isExecutable || result.scoutReady)) {
+    const lateBlockers = recheckInputFreshness(result, Date.now());
+    if (lateBlockers.length) {
+      result.executionBlockers = [...new Set([...(result.executionBlockers || []), ...lateBlockers])];
+      result.dataQualityGate = { ...result.dataQualityGate, executionAllowed: false, hardBlockers: [...new Set([...(result.dataQualityGate?.hardBlockers || []), ...lateBlockers])] };
+      result.finalExecutionDecision = buildFinalExecutionDecision({ dataQuality: { ...result.dataQualityGate, executionAllowed: false, hardBlockers: lateBlockers },
+        directionalDecision: { signal: result.rawSignal }, tradePlan: result.tradePlan, executionBlockers: result.executionBlockers });
+      result.isExecutable = false; result.scoutReady = false;
+      if (result.scoutPlan) result.scoutPlan = { ...result.scoutPlan, ready: false };
+      result.publicStatus = 'BLOCKED'; result.publicLabel = 'Entrada bloqueada';
+      result.publicExplanation = 'Os dados expiraram durante o enriquecimento opcional.';
+    }
+  }
+  result.indicatorProvenance = { provider: prepared.provider, errors: prepared.errors,
+    snapshots: prepared.entries.map(e => ({ snapshotId: e.envelope.snapshotId, timeframe: e.chart.timeframe,
+      engineVersion: e.chart.engineVersion, comparison: e.comparison })),
+    coverage: 'Shared indicators.js exports; structural ATR helpers and VWAP remain explicitly Andros',
+    stabilityValidated: false };
+  return result;
+}
+
+async function analyzeAssetCore(symbol, data, exchange = 'binance', marketType = 'spot', targetTimeframe = '1h', options = {}) {
   try {
     if (!symbol || typeof symbol !== 'string') throw new Error('Symbol inválido ou ausente');
     
@@ -633,7 +798,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
     const adaptiveWeights = decisionAutoLearner.getAdaptiveWeights();
 
-    const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
+    const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w } = data;
+    let derivatives = markDerivativesAvailable(data.derivatives || {});
 
     const normalizedTargetTimeframe = SUPPORTED_EXECUTION_TIMEFRAMES.includes(targetTimeframe) ? targetTimeframe : '1h';
     const isMulti = normalizedTargetTimeframe === 'multi';
@@ -642,12 +808,43 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
     // ── Closed klines (anti-repainting) ──────────────────────
-    const closed5m = safeSlice(klines5m);
-    const closed15m = safeSlice(klines15m);
-    const closed1h = safeSlice(klines1h);
-    const closed4h = safeSlice(klines4h);
-    const closed1d = safeSlice(klines1d);
-    const closed1w = safeSlice(klines1w);
+    const rawByTimeframe = { '5m': klines5m, '15m': klines15m, '1h': klines1h, '4h': klines4h, '1d': klines1d, '1w': klines1w };
+    const inputClosed = Object.fromEntries(Object.entries(rawByTimeframe).map(([tf, candles]) => [tf, safeSlice(candles)]));
+    const decisionTime = backtestMode
+      ? data.replayDecisionTime ?? Math.max(...Object.entries(inputClosed).map(([tf, candles]) => resolveAnalysisAsOfTime(candles, tf) || 0))
+      : Date.now();
+    const requiredInputTfs = [...new Set(['1h', isMulti ? '1h' : normalizedTargetTimeframe,
+      ...['4h', '1d'].filter(tf => options.allowDegradedHtfForScout !== true || inputClosed[tf].length > 0),
+      ...(isMulti ? ['5m', '15m'] : []),
+      ...(SUPPORTED_EXECUTION_TIMEFRAMES.includes(options.triggerTimeframe) && options.triggerTimeframe !== 'multi' ? [options.triggerTimeframe] : [])])];
+    const inputDataQuality = buildInputDataQuality({ closedByTimeframe: inputClosed, rawByTimeframe, requiredTimeframes: requiredInputTfs,
+      decisionTime, exchange, marketType, symbol, ticker, collection: data.scannerDataQuality?.timings });
+    const derivativesReceivedAt = data.scannerDataQuality?.timings?.derivatives?.receivedAt ?? data.derivatives?.receivedAt;
+    const derivativesAgeMs = Number.isFinite(derivativesReceivedAt) ? decisionTime - derivativesReceivedAt : null;
+    if (!backtestMode && (derivativesAgeMs === null || derivativesAgeMs < 0 || derivativesAgeMs > 300000)) {
+      derivatives = buildUnavailableDerivatives(derivativesAgeMs === null ? 'DERIVATIVES_FRESHNESS_UNVERIFIED' : 'DERIVATIVES_STALE');
+    }
+    inputDataQuality.optionalData = { derivatives: { available: derivatives.available === true,
+      receivedAt: derivativesReceivedAt ?? null, ageMs: derivativesAgeMs, reason: derivatives.reason ?? null } };
+    if (!backtestMode) signalInputDiagnostics.record(inputDataQuality, { stage: 'INPUT' });
+    for (const [tf, row] of Object.entries(inputDataQuality.timeframes)) {
+      row.cacheAgeMs = data.scannerDataQuality?.optionalCache?.[tf]?.ageMs ?? null;
+      if (row.reasons.includes(`DATA_RECEIVED_AFTER_DECISION_${tf}`)) {
+        inputClosed[tf] = [];
+        continue;
+      }
+      if (Number.isFinite(decisionTime)) {
+        inputClosed[tf] = inputClosed[tf].filter(candle => {
+          const close = getCandleCloseTime(candle, tf);
+          return close === null || close <= decisionTime;
+        });
+      }
+      // Invalid lifecycle context and optional inputs must not contribute confluence.
+      if ((tf === '1h' || !requiredInputTfs.includes(tf)) &&
+        (!row.integritySafe || !row.absoluteFresh || row.identityStatus === 'MISMATCH' ||
+          (!requiredInputTfs.includes(tf) && row.identityStatus !== 'VERIFIED'))) inputClosed[tf] = [];
+    }
+    const { '5m': closed5m, '15m': closed15m, '1h': closed1h, '4h': closed4h, '1d': closed1d, '1w': closed1w } = inputClosed;
 
     // CVD live nunca deve contaminar replay historico/backtest.
     if (!backtestMode) {
@@ -674,12 +871,30 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const triggerKlines = closedByTimeframe[triggerTF] || execKlines;
 
     if (!execKlines || execKlines.length < 20) {
+      if (inputDataQuality.timeframes?.[execTF]?.reasons?.includes(`DATA_RECEIVED_AFTER_DECISION_${execTF}`)) {
+        const gate = buildDataQualityGate({ selectedTimeframe: normalizedTargetTimeframe, executionTimeframe: execTF,
+          decisionTime, inputQuality: inputDataQuality, allowDegradedHtfForScout: options.allowDegradedHtfForScout === true,
+          closed5m, closed15m, closed1h, closed4h, closed1d, closed1w });
+        const directionalDecision = { signal: 'NO_TRADE' };
+        return { symbol: baseSymbol, marketType, analysisIdentity: { symbol: symbol.toUpperCase(), exchange: String(exchange).toLowerCase(), marketType },
+          signal: 'Aguardar', rawSignal: 'NO_TRADE', noTradeReason: `DATA_RECEIVED_AFTER_DECISION_${execTF}`,
+          confidenceScore: 0, isExecutable: false, scoutReady: false, signalStage: 'BLOCKED', publicStatus: 'BLOCKED',
+          publicLabel: 'Entrada bloqueada', publicExplanation: 'Dados recebidos depois do instante da decisao.',
+          inputDataQuality, dataQualityGate: gate,
+          executionBlockers: gate.hardBlockers, directionalDecision, tradePlan: null,
+          finalExecutionDecision: buildFinalExecutionDecision({ dataQuality: gate, directionalDecision, executionBlockers: gate.hardBlockers }) };
+      }
       throw new Error(`Dados insuficientes para análise em ${execTF}. Mínimo de 20 velas fechadas necessárias.`);
     }
 
+    const asOfTime = resolveAnalysisAsOfTime(execKlines, execTF);
     const dataQualityGate = buildDataQualityGate({
       selectedTimeframe: normalizedTargetTimeframe,
       executionTimeframe: execTF,
+      asOfTime,
+      decisionTime,
+      inputQuality: inputDataQuality,
+      allowDegradedHtfForScout: options.allowDegradedHtfForScout === true,
       closed5m,
       closed15m,
       closed1h,
@@ -691,13 +906,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const closedExecutionPrice = execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0;
     const currentPrice = closedExecutionPrice;
     const displayPrice = tickerPrice || closedExecutionPrice;
-    const asOfTime = execKlines?.[execKlines.length - 1]?.time
-      ?? execKlines?.[execKlines.length - 1]?.openTime
-      ?? execKlines?.[execKlines.length - 1]?.timestamp
-      ?? null;
     const antiRepaintLedger = buildAntiRepaintLedger({
       executionTF: execTF,
-      asOfTime,
+      asOfTime: decisionTime,
       backtestMode,
       analysisPrice: currentPrice,
       displayPrice,
@@ -747,7 +958,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const atrArray = indicators.calcATR(execKlines, 14, true);
     const obvData = indicators.calcOBV(execKlines);
     const bbArrays = indicators.calcBollingerBands(closesExec, 20, true);
-    const vwapData = indicators.calcVWAP(execKlines);
+    const vwapData = indicators.calcVWAP(execKlines, { timeframe: execTF });
     const vwapAnalysis = indicators.analyzeVWAPPosition(currentPrice, vwapData);
 
     // ── Stage 1: Structure ────────────────────────────────────
@@ -858,7 +1069,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     });
 
     // Busca o dado ao vivo do CVD WebSocket somente em producao/live.
-    const realCvd = backtestMode ? null : cvdStreamService.getCvdData(symbol);
+    const cvdNow = backtestMode ? asOfTime : Date.now();
+    const cvdSnapshot = backtestMode
+      ? (options.historicalCvdSnapshot || null)
+      : cvdStreamService.getCvdData(symbol, { exchange, marketType, allowFuturesContext: options.allowFuturesCvdContext === true, now: cvdNow });
+    const realCvd = usableCvdEvidence(cvdSnapshot, { now: cvdNow, exchange, marketType, symbol,
+      allowFuturesContext: options.allowFuturesCvdContext === true, historical: backtestMode });
     if (realCvd && derivatives) {
       derivatives.orderFlow = { ...derivatives.orderFlow, realCvd };
     }
@@ -893,7 +1109,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       : analyzeMovementLifecycle({
           klines5m: closed5m,
           klines15m: closed15m,
-          klines1h: execKlines,
+          klines1h: closed1h,
           currentPrice,
           stage1: stage1_exec,
           stage2: stage2_exec,
@@ -925,9 +1141,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       movementLifecycle,
       derivatives,
       realCvd,
-      options: {
-        androsAiEngineIntegrationEnabled: process.env.ANDROS_AI_ENGINE_INTEGRATION_ENABLED === 'true'
-      }
+      options: { androsAiEngineIntegrationEnabled: false, asOfTime: cvdNow }
     });
 
     // ── Score + Signal ────────────────────────────────────────
@@ -994,7 +1208,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     let obAnalysis = null;
     let obScoreBonus = 0;
 
-    if (!backtestMode) {
+    const historicalOrderBookProvided = backtestMode &&
+      Object.prototype.hasOwnProperty.call(options, 'orderBookDepth');
+    if (!backtestMode || historicalOrderBookProvided) {
       try {
         const hasProvidedDepth = Object.prototype.hasOwnProperty.call(options, 'orderBookDepth');
         const hasSharedLoader = typeof options.orderBookLoader === 'function';
@@ -1020,10 +1236,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const rawScore = smcScoreObj.rawScore || 0;
 
     // ── SESSION FILTER: ajustar score por qualidade da sessão ───
-    const currentSession = backtestMode
+    const historicalSession = backtestMode ? options.historicalSessionSnapshot : null;
+    const currentSession = historicalSession || (backtestMode
       ? { name: 'Backtest', emoji: 'BT', quality: 'Neutra' }
-      : sessionFilter.getCurrentSession();
-    let sessionAdj = backtestMode ? 0 : sessionFilter.getSessionScoreAdjustment();
+      : sessionFilter.getCurrentSession());
+    let sessionAdj = historicalSession
+      ? Number(historicalSession.scoreAdjustment || 0)
+      : backtestMode ? 0 : sessionFilter.getSessionScoreAdjustment();
     let vwapBonus = vwapAnalysis.scoreBonus || 0;
 
     // ── CVD ABSORPTION BONUS (Real-Time) ──
@@ -1095,7 +1314,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
 
     // ── NEWS GUARD: Bloquear operações em janelas de alto risco macro ──
-    let newsBlock = { blocked: false, reason: '' };
+    let newsBlock = backtestMode && options.historicalNewsGuardResult
+      ? options.historicalNewsGuardResult
+      : { blocked: false, reason: '' };
     if (!backtestMode) {
       try {
         newsBlock = await newsGuard.isMarketSafeToTrade();
@@ -1274,6 +1495,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       : Math.max(0, Math.min(100, baseScore100));
     let hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
     const marketRegime = analyzeMarketRegime({
+      asOfTime: cvdNow,
       symbol: baseSymbol,
       executionTimeframe: execTF,
       currentPrice,
@@ -1295,6 +1517,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       antiRepaintLedger
     });
     stages.marketRegime = marketRegime;
+    const canonicalMarketState = resolveCanonicalMarketState({
+      marketRegime,
+      movementLifecycle,
+      preMoveIntelligence,
+      reversalContext: stage6,
+      earlyMove,
+      structure: stage1_exec
+    });
+    stages.canonicalMarketState = canonicalMarketState;
     const formingReversalDirection = marketRegime?.action === 'WATCH_REVERSAL_FORMING'
       ? marketRegime.direction
       : null;
@@ -1458,11 +1689,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
       ...(aiResult.tradeQuality?.grade === 'poor' ? ['TRADE_QUALITY_POOR'] : []),
     ];
+    const setupReadiness = assessSetupReadiness({ setupType: directionalDecision.setupType, klines: execKlines,
+      values: { atr: atrArray?.at(-1), adx: adxData?.value, rsi: rsiMain, macd: macdData?.histogram,
+        ema21: maContext?.values?.ema21, ema50: maContext?.values?.ema50, ema200: maContext?.values?.ema200,
+        bollinger: bbArrays?.middle?.at?.(-1) ?? indicators.calcBollingerBands(closesExec)?.middle } });
+    inputDataQuality.setupReadiness = setupReadiness;
+    inputDataQuality.timeframes[execTF].unavailableIndicators = [...new Set([
+      ...inputDataQuality.timeframes[execTF].unavailableIndicators,
+      ...Object.entries(setupReadiness.indicatorAvailability).filter(([, row]) => !row.available).map(([name]) => name)
+    ])];
+    if (hasDirectionalIntent && !setupReadiness.canEvaluateSetup) executionBlockers.push('SETUP_INDICATORS_NOT_READY');
+    const tradePlan = buildTradePlanContract({ signal: aiResult.signal, plan: aiResult });
+    executionBlockers.push(...tradePlan.blockers);
     const hasStructuralTarget = aiResult.hasStructuralTP === true;
-    const hasOperationalTarget = hasStructuralTarget ||
-      aiResult.qualifiedSetupAwareTP === true ||
-      aiResult.qualifiedMathematicalTP === true ||
-      aiResult.hasOperationalTarget === true;
+    const hasOperationalTarget = tradePlan.targetExecutionApproved === true;
     const scoreCalibration = calibrateFinalScore({
       baseScore: preCalibrationScore100,
       technicalConfluence: scoreComponents.technicalConfluence,
@@ -1476,7 +1716,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       hardBlockers: smcScoreObj?.hardBlockers || [],
       hasStructuralTarget: hasOperationalTarget,
       realCvd,
-      derivatives
+      derivatives,
+      asOfTime: cvdNow
     });
     const score100 = scoreCalibration.finalConfidence;
     scoreComponents.flowConfirmation = scoreCalibration.components.flowConfirmation;
@@ -1514,12 +1755,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       executionBlockers.push('DNA_BARRIER_HIGH_RISK_ASSET_FILTER');
     }
 
-    const isExecutable = hasDirectionalIntent
+    const executableCandidate = hasDirectionalIntent
       && score100 >= requiredMinScore
       && !blockedByGuard
       && !reducedToScoutOnly
       && executionBlockers.length === 0
-      && hasOperationalTarget;
+      && tradePlan.planExecutionApproved;
     const manualTimingBlocked = hasTimingBlocker({
       executionBlockers,
       entryTiming,
@@ -1528,7 +1769,21 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       preMovePhase
     });
     const manualTimingMode = isManualTimingSource(options);
-    const effectiveIsExecutable = isExecutable && !(manualTimingMode && manualTimingBlocked);
+    const finalExecutionDecision = buildFinalExecutionDecision({
+      dataQuality: dataQualityGate,
+      canonicalMarketState,
+      directionalDecision: { ...directionalDecision, signal: aiResult.signal },
+      entryTiming,
+      tradePlan,
+      riskGuard: { blocked: blockedByGuard, reason: guardReason },
+      executionBlockers,
+      score: score100,
+      requiredMinScore,
+      reducedToScoutOnly: reducedToScoutOnly || (manualTimingMode && manualTimingBlocked)
+    });
+    const effectiveIsExecutable = executableCandidate
+      && finalExecutionDecision.isExecutable
+      && !(manualTimingMode && manualTimingBlocked);
     if (manualTimingMode && manualTimingBlocked) {
       isActiveSignal = false;
     }
@@ -1693,16 +1948,62 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       });
     }
 
+    const executionBlockerDetails = normalizeExecutionBlockers(executionBlockers);
+    const decisionTrace = buildDecisionTrace({
+      auditTrace: options.auditTrace === true,
+      dataState: dataQualityGate,
+      canonicalMarketState,
+      directionalDecision,
+      setupDecision: { setupType: tradeContext.tradeType || directionalDecision.setupType, quality: setupQuality },
+      timingDecision: entryTiming,
+      tradePlanDecision: tradePlan,
+      guardDecision: { blocked: blockedByGuard, reason: guardReason || null },
+      finalDecision: finalExecutionDecision,
+      scoreBeforeCaps: scoreCalibration.preCapScore,
+      scoreAfterCaps: score100,
+      appliedCaps: scoreCalibration.caps,
+      warnings: [...new Set([...(aiResult.executionWarnings || []), ...(dataQualityGate?.warnings || [])])]
+    });
+    const publicStatus = finalExecutionDecision.status;
+    const publicStatusCopy = {
+      NO_OPPORTUNITY: ['Sem oportunidade', 'Nao existe vantagem tecnica suficiente agora.'],
+      WATCHING: ['Observacao', 'O movimento esta sendo acompanhado, sem entrada liberada.'],
+      SETUP_FORMING: ['Setup em formacao', 'Existe direcao provavel, mas o setup ainda nao esta completo.'],
+      WAIT_TRIGGER: ['Aguardar gatilho', 'A tese precisa de confirmacao antes de qualquer entrada.'],
+      SCOUT_ONLY: ['Apenas scout', 'O contexto permite somente exposicao reduzida e condicionada.'],
+      WAIT_PULLBACK: ['Aguardar pullback', 'O preco esta atrasado ou esticado para entrada agora.'],
+      ENTRY_RELEASED: ['Entrada liberada', 'Todos os contratos tecnicos e de risco foram aprovados.'],
+      BLOCKED: ['Entrada bloqueada', 'Existe um bloqueio tecnico, de dados, plano ou risco.']
+    }[publicStatus] || ['Observacao', 'Aguardar nova validacao do motor.'];
+
+    const derivativeNumber = value => value != null && !(typeof value === 'string' && !value.trim()) && typeof value !== 'boolean' && typeof value !== 'object' && Number.isFinite(Number(value)) ? Number(value) : null;
+    const openInterestValue = derivativeNumber(derivatives?.openInterest);
+    const openInterestUsdValue = derivativeNumber(derivatives?.openInterestUsd);
+    const oiChangePctValue = derivativeNumber(derivatives?.oiChangePct);
+    const fundingRateValue = derivativeNumber(derivatives?.fundingRate);
+    const orderFlowAvailable = derivatives?.orderFlow?.available === true;
+    const cvdAvailable = realCvd != null;
+    const derivativesAvailable = marketType === 'futures' && derivatives?.available !== false && (
+      (Number.isFinite(openInterestValue) && openInterestValue > 0) ||
+      derivatives?.fundingRate != null && Number.isFinite(fundingRateValue) ||
+      orderFlowAvailable
+    );
+
     const result = {
       symbol: baseSymbol,
       name: baseSymbol,
-      timestamp: Array.isArray(execKlines) && execKlines.length > 0 ? execKlines[execKlines.length - 1][0] : Date.now(),
+      scoreSemantics: getTechnicalScoreSemantics(),
+      timestamp: asOfTime || Date.now(),
+      analysisIdentity: { symbol: symbol.toUpperCase(), exchange: String(exchange).toLowerCase(), marketType },
+      indicatorAvailability: setupReadiness.indicatorAvailability,
+      setupReadiness,
+      validUntil: asOfTime + 2 * CANDLE_TIMEFRAME_MS[execTF],
       price: displayPrice,
       visualReplaySvg,
       visualReplayDataUri: svgToDataUri(visualReplaySvg),
       analysisPrice: currentPrice,
       change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : (ticker.change24h || 0),
-      volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
+      volume24h: ticker.quoteVolume != null ? parseFloat(ticker.quoteVolume) : null,
       marketType,
       exchangeSource: exchange,
       institutionalFlow: {
@@ -1710,7 +2011,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         short: stageInstShort,
         adx: adxData,
         cvd: realCvd ? realCvd.delta : null,
-        cvdStatus: backtestMode ? 'disabled_in_backtest' : realCvd ? 'live_aggtrades_connected' : 'unavailable_without_aggtrades',
+        cvdProvenance: cvdSnapshot?.provenance || null,
+        cvdUnavailableReason: realCvd ? null : cvdSnapshot?.state || 'UNAVAILABLE',
+        cvdStatus: backtestMode
+          ? realCvd ? 'historical_aggtrades_available' : 'disabled_in_backtest'
+          : realCvd ? 'live_aggtrades_connected' : 'unavailable_without_aggtrades',
         realCvd: realCvd,
         flowLabel: 'Volume Momentum Proxy',
         volumeMomentum,
@@ -1718,11 +2023,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         orderBook: obAnalysis
       },
       derivativesSnapshot: {
-        available: marketType === 'futures',
-        openInterest: Number(derivatives?.openInterest || 0),
-        openInterestUsd: Number(derivatives?.openInterestUsd || 0),
-        oiChangePct: Number(derivatives?.oiChangePct || 0),
-        fundingRate: Number(derivatives?.fundingRate || 0)
+        available: derivativesAvailable,
+        openInterest: derivativesAvailable && Number.isFinite(openInterestValue) ? openInterestValue : null,
+        openInterestUsd: derivativesAvailable && Number.isFinite(openInterestUsdValue) ? openInterestUsdValue : null,
+        oiChangePct: derivativesAvailable && Number.isFinite(oiChangePctValue) ? oiChangePctValue : null,
+        fundingRate: derivativesAvailable && Number.isFinite(fundingRateValue) ? fundingRateValue : null,
+        source: derivativesAvailable ? (derivatives?.source || 'market_provider') : 'unavailable'
+      },
+      flowDataAvailability: {
+        state: derivativesAvailable || orderFlowAvailable || cvdAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
+        derivativesAvailable,
+        orderFlowAvailable,
+        cvdAvailable
       },
 
       // Meta
@@ -1738,6 +2050,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       maContext,
       multiTimeframeMAContext,
       marketRegime,
+      marketState: canonicalMarketState,
       earlyMove,
       movementLifecycle,
       preMoveIntelligence,
@@ -1746,6 +2059,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       dataQualityGate,
       signalStage,
       opportunityState,
+      inputDataQuality,
+      publicStatus,
+      publicLabel: publicStatusCopy[0],
+      publicExplanation: publicStatusCopy[1],
+      nextRequiredTrigger: finalExecutionDecision.nextRequiredTrigger,
+      invalidationCondition: validationPlan?.longScenario?.invalidationText || validationPlan?.shortScenario?.invalidationText || null,
       validationPlan,
       manualEntryVerdict: buildManualEntryVerdict({
         direction: aiResult.signal,
@@ -1766,6 +2085,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreBucket: getScoreBucket(score100),
       isExecutable: effectiveIsExecutable,
       executionBlockers,
+      executionBlockerDetails,
+      primaryBlocker: finalExecutionDecision.primaryBlocker,
+      secondaryBlockers: finalExecutionDecision.secondaryBlockers,
       executionWarnings: [...new Set([
         ...(aiResult.executionWarnings || []),
         ...(riskAdjustment.reasons || []),
@@ -1794,7 +2116,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreFamilies: smcScoreObj?.familyScores || {},
       scoreComponents,
       scoreCalibration,
+      finalExecutionDecision,
+      decisionTrace,
       executionQuality,
+      tradePlan,
       hasOperationalTarget,
       targetPlanType: aiResult.targetPlanType || (hasStructuralTarget ? 'structural' : hasOperationalTarget ? 'qualified_non_structural' : 'unqualified'),
       directionBias: aiResult.directionBias,
@@ -1819,7 +2144,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`,
           ...(cvdReason ? [cvdReason] : [])
         ] : [
-          guardReason || aiResult.reason || 'Aguardando confirmação institucional',
+          guardReason || aiResult.reason || 'Aguardando confirmacao tecnica',
           setupQuality
         ]
       },
@@ -1925,10 +2250,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       marketScenario: {
         trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',
         situation: stage1_exec.choch ? 'Reversao estrutural (CHoCH)' : stage1_exec.bos ? 'Rompimento estrutural (BOS)' : stage1_exec.phase === 'pullback' ? 'Pullback estrutural protegido' : 'Consolidacao / sem rompimento',
-        description: `Estrutura SMC (${execTF.toUpperCase()}): ${stage1_exec.trend}. 4H: ${stage1_4h.trend}. 1D: ${stage1_1d.trend}. Alvo TP2 institucional: ${priceStr(aiResult.takeProfit2 || 0)}.`,
+        description: `Estrutura SMC (${execTF.toUpperCase()}): ${stage1_exec.trend}. 4H: ${stage1_4h.trend}. 1D: ${stage1_1d.trend}. TP2 do plano: ${priceStr(aiResult.takeProfit2 || 0)}; origem individual no contrato.`,
       },
 
       tradeStrategy: {
+        targetMetadata: aiResult.targetMetadata || [],
         entry: aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
         takeProfit: aiResult.takeProfit1 > 0 ? aiResult.takeProfit1 : 0,
         takeProfit2: aiResult.takeProfit2 > 0 ? aiResult.takeProfit2 : 0,
@@ -1957,11 +2283,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       },
 
       indicators: [
-        { name: `RSI (${execTF})`, value: Number.isFinite(rsiMain) ? rsiMain.toFixed(2) : 'N/D', signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: Number.isFinite(rsiMain) ? (rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal') : 'Dados insuficientes' },
+        { name: `RSI (${execTF})`, value: Number.isFinite(rsiMain) ? rsiMain.toFixed(2) : 'N/D', signal: !Number.isFinite(rsiMain) ? 'Neutral' : rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: Number.isFinite(rsiMain) ? (rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal') : 'Dados insuficientes' },
         { name: 'ADX Trend', value: Number.isFinite(adxData?.value) ? adxData.value.toFixed(2) : 'N/D', signal: 'Neutral', interpretation: adxData?.interpretation || 'Dados insuficientes' },
         { name: 'MACD Histograma', value: Number.isFinite(macdData?.histogram) ? macdData.histogram.toFixed(4) : 'N/D', signal: macdData?.histogram > 0 ? 'Long' : macdData?.histogram < 0 ? 'Short' : 'Neutral', interpretation: Number.isFinite(macdData?.histogram) ? (macdData.histogram > 0 ? 'Momentum positivo' : 'Momentum negativo') : 'Dados insuficientes' },
         { name: 'Vol. Strength', value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
-        { name: 'OI Conf.', value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('EXPANDING') ? 'Long' : 'Neutral' },
+        { name: 'OI Conf.', value: derivatives?.available !== false
+          && [derivatives?.openInterest, derivatives?.openInterestUsd].some(value =>
+            (typeof value === 'number' || typeof value === 'string' && value.trim() !== '')
+            && Number.isFinite(Number(value)) && Number(value) >= 0)
+          ? stage4.oiConfirmation : 'UNKNOWN', signal: 'Neutral',
+          interpretation: 'OI isolado nao identifica direcao compradora ou vendedora.' },
         { name: 'Momentum Loss', value: `${Math.round(Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0) * 100)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
       ],
 
@@ -2104,7 +2435,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         instFlow: aiResult.signal === 'SHORT' ? stageInstShort : stageInst
       }),
       volumeProfile: indicators.calculateVolumeProfile(execKlines),
-      vwap: vwapData ? { value: vwapData.vwap, upper1: vwapData.upperBand1, lower1: vwapData.lowerBand1, upper2: vwapData.upperBand2, lower2: vwapData.lowerBand2 } : null,
+      vwap: vwapData ? { value: vwapData.vwap, upper1: vwapData.upperBand1, lower1: vwapData.lowerBand1, upper2: vwapData.upperBand2, lower2: vwapData.lowerBand2, anchorType: vwapData.anchorType, anchorStart: vwapData.anchorStart, windowStart: vwapData.windowStart, sessionComplete: vwapData.sessionComplete, completenessScope: vwapData.completenessScope, sampleCount: vwapData.sampleCount } : null,
       vwapAnalysis: {
         bias: vwapAnalysis.bias,
         scoreBonus: vwapAnalysis.scoreBonus,
@@ -2135,7 +2466,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         dnaAdjustedReason
       } : null,
       aiAnalysis: null,
-      reason: newsBlock?.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock?.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult?.reason || 'Confluência institucional detectada.'),
+      reason: newsBlock?.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock?.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult?.reason || 'Confluencia tecnica heuristica detectada.'),
       cockpit: generateCockpitData({
         symbol: baseSymbol,
         price: currentPrice,
@@ -2158,7 +2489,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Chamada assíncrona da IA protegida por try/catch
     if (!options.skipAI) {
       try {
-        result.aiAnalysis = await geminiService.generateAnalysis(baseSymbol, {
+        result.aiAnalysis = await aiProvider.generateAnalysis(baseSymbol, {
           ticker: data.ticker,
           trend: stage1_4h.trend,
           rsi: rsiMain,
@@ -2172,17 +2503,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       }
     }
     // ─── VALIDATION MAP INTEGRATION ────────────────────────────
-    if (result.signal === 'LONG' || result.signal === 'SHORT') {
-      const isLong = result.signal === 'LONG';
-      const entryPriceVal = Number(result.tradeStrategy?.entry || currentPrice);
-      const stopLossVal = Number(result.tradeStrategy?.stopLoss || (isLong ? entryPriceVal * 0.99 : entryPriceVal * 1.01));
-      const tp1Val = Number(result.tradeStrategy?.takeProfit1 || result.tradeStrategy?.takeProfit || (isLong ? entryPriceVal * 1.015 : entryPriceVal * 0.985));
-      const tp2Val = Number(result.tradeStrategy?.takeProfit2 || (isLong ? entryPriceVal * 1.03 : entryPriceVal * 0.97));
-      const tp3Val = Number(result.tradeStrategy?.takeProfit3 || (isLong ? entryPriceVal * 1.05 : entryPriceVal * 0.95));
+    if (result.isExecutable === true && result.tradePlan?.planExecutionApproved === true && (result.rawSignal === 'LONG' || result.rawSignal === 'SHORT')) {
+      const isLong = result.rawSignal === 'LONG';
+      const entryPriceVal = Number(result.tradePlan.entry.price);
+      const stopLossVal = Number(result.tradePlan.stop.price);
+      const tp1Val = Number(result.tradePlan.targets[0]?.price || 0);
+      const tp2Val = Number(result.tradePlan.targets[1]?.price || 0);
+      const tp3Val = Number(result.tradePlan.targets[2]?.price || 0);
       
       const targetDiff = Math.abs(tp1Val - entryPriceVal);
       const stopDiff = Math.abs(entryPriceVal - stopLossVal);
-      const rrVal = stopDiff > 0 ? targetDiff / stopDiff : 1.5;
+      const rrVal = stopDiff > 0 ? targetDiff / stopDiff : 0;
+      const rr2Val = stopDiff > 0 && tp2Val > 0 ? Math.abs(tp2Val - entryPriceVal) / stopDiff : 0;
+      const rr3Val = stopDiff > 0 && tp3Val > 0 ? Math.abs(tp3Val - entryPriceVal) / stopDiff : 0;
+      const approvedEntryZone = result.tradePlan.entry.zone || { min: entryPriceVal, max: entryPriceVal };
 
       result.validationMap = {
         status: 'EXECUTABLE',
@@ -2190,10 +2524,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         timeframe: execTF,
         currentPrice: currentPrice,
         currentDecision: {
-          action: result.signal,
+          action: result.rawSignal,
           title: `Entrada de ${result.signal} Executável`,
           message: `Sinal ativo com entrada recomendada em ${entryPriceVal}`,
-          mainReason: result.reason || 'Confluência institucional confirmada.',
+          mainReason: result.reason || 'Confluencia tecnica; nao identifica participantes.',
           missingConfirmations: []
         },
         marketContext: {
@@ -2210,22 +2544,22 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           enabled: true,
           scenarioQuality: 'STRONG',
           title: 'LONG Ativo',
-          retestZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
-          suggestedEntryZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
+          retestZone: approvedEntryZone,
+          suggestedEntryZone: approvedEntryZone,
           stopLoss: stopLossVal,
           targets: { tp1: tp1Val, tp2: tp2Val, tp3: tp3Val },
-          riskReward: { tp1: rrVal, tp2: rrVal * 1.5, tp3: rrVal * 2.0 }
+          riskReward: { tp1: rrVal, tp2: rr2Val, tp3: rr3Val }
         } : null,
         shortScenario: !isLong ? {
           direction: 'SHORT',
           enabled: true,
           scenarioQuality: 'STRONG',
           title: 'SHORT Ativo',
-          retestZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
-          suggestedEntryZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
+          retestZone: approvedEntryZone,
+          suggestedEntryZone: approvedEntryZone,
           stopLoss: stopLossVal,
           targets: { tp1: tp1Val, tp2: tp2Val, tp3: tp3Val },
-          riskReward: { tp1: rrVal, tp2: rrVal * 1.5, tp3: rrVal * 2.0 }
+          riskReward: { tp1: rrVal, tp2: rr2Val, tp3: rr3Val }
         } : null
       };
     } else {
@@ -2241,31 +2575,34 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
             rsi: rsiMain,
             macd: macdData,
             emas: {
-              ema50: maContext?.values?.ema50 || null,
-              ema200: maContext?.values?.ema200 || null,
+              ema50: maContext?.values?.ema50 ?? null,
+              ema200: maContext?.values?.ema200 ?? null,
             },
-            volumeState: 'NORMAL',
-            volumeData: { current: execKlines[execKlines.length - 1]?.volume || 1, average: 1 },
+            volumeData: buildValidationMapVolumeData(execKlines),
             trend: {
               d1: stage1_1d?.trend || 'neutral',
               h4: stage1_4h?.trend || 'neutral',
               h1: stage1_exec?.trend || 'neutral'
             },
-            multiTimeframeComposite: null,
+            multiTimeframeComposite,
             swingStructure: stage1_exec || {},
-            structure: result.marketRegime || {},
-            zoneMap: { zones: [] },
-            support: supportLevels && supportLevels[0] ? { level: supportLevels[0] } : null,
-            resistance: resistanceLevels && resistanceLevels[0] ? { level: resistanceLevels[0] } : null,
+            structure: stage1_exec || {},
+            zoneMap,
+            support: zoneMap.primarySupport || null,
+            resistance: zoneMap.primaryResistance || null,
             volumeProfile: result.volumeProfile || null,
-            antiRepaintVerdict: result.antiRepaintLedger?.verdict || 'CLEAN',
+            antiRepaintLedger: result.antiRepaintLedger,
           }
         };
         const valMapResult = generateValidationMap(valMapParams);
         result.validationMap = valMapResult.validationMap;
+        result.validationMapStatus = valMapResult.analysisStatus;
+        result.validationMapMessage = valMapResult.message || valMapResult.validationMap?.currentDecision?.message;
       } catch (err) {
         logger.warn(`[ANALYSIS] Falha ao gerar validationMap para ${baseSymbol}: ${err.message}`);
         result.validationMap = null;
+        result.validationMapStatus = 'NO_TRADE';
+        result.validationMapMessage = 'Mapa de validacao indisponivel; entrada nao validada.';
       }
     }
 
@@ -2335,6 +2672,52 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       }
     }
 
+    const completedAt = backtestMode ? decisionTime : Date.now();
+    inputDataQuality.analysisStartedAt = decisionTime;
+    inputDataQuality.decisionAt = completedAt;
+    for (const [tf, row] of Object.entries(inputDataQuality.timeframes)) {
+      row.absoluteAgeMs = row.lastClosedAt == null ? null : completedAt - row.lastClosedAt;
+      row.sourceAgeMs = row.receivedAt == null ? null : completedAt - row.receivedAt;
+      row.absoluteFresh = row.absoluteAgeMs !== null && row.absoluteAgeMs >= 0 && row.absoluteAgeMs <= CANDLE_TIMEFRAME_MS[tf] + 60000;
+    }
+    const lateDataBlockers = recheckInputFreshness(result, completedAt);
+    if (lateDataBlockers.length) {
+      inputDataQuality.hardBlockers = [...new Set([...inputDataQuality.hardBlockers, ...lateDataBlockers])];
+      inputDataQuality.executionAllowed = false;
+      inputDataQuality.status = 'BLOCKED';
+      result.executionBlockers = [...new Set([...(result.executionBlockers || []), ...lateDataBlockers])];
+      result.dataQualityGate.executionAllowed = false;
+      result.dataQualityGate.hardBlockers = [...new Set([...(result.dataQualityGate.hardBlockers || []), ...lateDataBlockers])];
+      result.finalExecutionDecision = buildFinalExecutionDecision({ dataQuality: result.dataQualityGate,
+        directionalDecision: { signal: result.rawSignal }, tradePlan: result.tradePlan, executionBlockers: result.executionBlockers });
+      result.isExecutable = false;
+      result.scoutReady = false;
+      if (result.scoutPlan) result.scoutPlan = { ...result.scoutPlan, ready: false };
+      result.publicStatus = 'BLOCKED';
+      result.publicLabel = 'Entrada bloqueada';
+      result.publicExplanation = 'Os dados de mercado precisam ser atualizados antes de uma nova entrada.';
+    }
+    if (options.movementStageObserver === true || process.env.ANDROS_MOVEMENT_STAGE_OBSERVER_ENABLED === 'true') {
+      result.movementStageObservation = buildMovementStageObservation({ enabled: true,
+        lifecycle: result.movementLifecycle, timing: result.entryTiming, dataQuality: inputDataQuality, dataQualityGate: result.dataQualityGate,
+        collection: data.scannerDataQuality?.timings });
+      if (result.movementStageObservation?.stage !== 'INSUFFICIENT_DATA') {
+        const frames = Object.fromEntries(inputDataQuality.requiredTimeframes.map(tf => [tf, inputClosed[tf]]));
+        result.movementStageObservation.identity = { ...result.analysisIdentity };
+        result.movementStageObservation.pivotReference = buildConfirmedPivotReference({ candles: execKlines, timeframe: execTF,
+          direction: result.movementStageObservation.trendDirection, asOf: inputDataQuality.decisionAt, atr: indicators.calcATR(execKlines) });
+        result.movementStageObservation.snapshotHash = createHash('sha256').update(JSON.stringify({
+          identity: result.analysisIdentity, frames
+        })).digest('hex');
+      }
+    }
+    if (!backtestMode) signalInputDiagnostics.record(inputDataQuality, { blockers: result.executionBlockers || [],
+      sink: row => logger.info(`[SIGNAL_INPUT] ${JSON.stringify(row)}`) });
+    if (process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED === 'true') {
+      result.radarAtrOriginal = captureOfficialAtr({ quality: inputDataQuality, atr: atrArray?.at(-1), timeframe: execTF,
+        candles: execKlines, calculation: indicators.calcATR });
+    }
+    registerRadarObservationCandles(result, execKlines);
     return result;
   } catch (error) {
     logger.error(`❌ [ANALYSIS ERROR] Falha crítica ao analisar ${symbol}: ${error.message}`);
@@ -2382,7 +2765,7 @@ export function stageOneQuickScan(asset, klines, options = {}) {
     return { pass: false, reason: 'Mercado lateral com volatilidade perigosa (Chop severo)' };
   }
 
-  if (avgRange < lastCandle.close * 0.0025) return { pass: false, reason: 'Baixa volatilidade institucional' };
+  if (avgRange < lastCandle.close * 0.0025) return { pass: false, reason: 'Baixa amplitude relativa dos candles' };
 
   const low20 = Math.min(...closedKlines.slice(-20).map(k => k.low));
   const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));

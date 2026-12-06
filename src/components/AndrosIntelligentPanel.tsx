@@ -1,4 +1,3 @@
-// @ts-nocheck
 import React, { useCallback, useEffect, useState } from "react";
 import { Activity, Brain, Database, Layers, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,8 +5,14 @@ import { Input } from "@/components/ui/input";
 import { authFetch } from "@/lib/exchange-hub-api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
+import type {
+  AssetHistory, DailyReport, IndicatorConfiguration, IndicatorRole, LearnedPattern,
+  LearningSummary, Observation, ObserverAnswer, ObserverAudit, ObserverDashboard,
+  ObserverSimilarity, StatRange, Timeline,
+} from '@/lib/andros-intelligent-types';
 
-async function androsRequest(path: string, init: RequestInit = {}) {
+async function androsRequest<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await authFetch(`/api/admin/andros-intelligent${path}`, {
     ...init,
     headers: {
@@ -23,40 +28,40 @@ async function androsRequest(path: string, init: RequestInit = {}) {
 }
 
 export function AndrosIntelligentPanel() {
-  const [dashboard, setDashboard] = useState<any | null>(null);
-  const [observations, setObservations] = useState<any[]>([]);
-  const [patterns, setPatterns] = useState<any[]>([]);
-  const [timelines, setTimelines] = useState<any[]>([]);
-  const [learningStats, setLearningStats] = useState<any[]>([]);
-  const [indicatorLearning, setIndicatorLearning] = useState<any[]>([]);
-  const [marketStatePatterns, setMarketStatePatterns] = useState<any[]>([]);
-  const [patternAggregates, setPatternAggregates] = useState<any[]>([]);
-  const [audit, setAudit] = useState<any | null>(null);
-  const [learningSummary, setLearningSummary] = useState<any | null>(null);
-  const [assetHistories, setAssetHistories] = useState<any[]>([]);
-  const [similarity, setSimilarity] = useState<any | null>(null);
-  const [latestReport, setLatestReport] = useState<any | null>(null);
+  const [dashboard, setDashboard] = useState<ObserverDashboard | null>(null);
+  const [observations, setObservations] = useState<Observation[]>([]);
+  const [patterns, setPatterns] = useState<LearnedPattern[]>([]);
+  const [timelines, setTimelines] = useState<Timeline[]>([]);
+  const [learningStats, setLearningStats] = useState<LearnedPattern[]>([]);
+  const [indicatorLearning, setIndicatorLearning] = useState<LearnedPattern[]>([]);
+  const [marketStatePatterns, setMarketStatePatterns] = useState<LearnedPattern[]>([]);
+  const [patternAggregates, setPatternAggregates] = useState<LearnedPattern[]>([]);
+  const [audit, setAudit] = useState<ObserverAudit | null>(null);
+  const [learningSummary, setLearningSummary] = useState<LearningSummary | null>(null);
+  const [assetHistories, setAssetHistories] = useState<AssetHistory[]>([]);
+  const [similarity, setSimilarity] = useState<ObserverSimilarity | null>(null);
+  const [latestReport, setLatestReport] = useState<DailyReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState<any | null>(null);
+  const [answer, setAnswer] = useState<ObserverAnswer | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [dashboardData, observationData, patternData, timelineData, learningStatData, indicatorLearningData, marketStatePatternData, patternAggregateData, auditData, learningSummaryData, assetHistoryData, similarityData] = await Promise.all([
-        androsRequest("/dashboard"),
-        androsRequest("/observations?limit=8"),
-        androsRequest("/patterns?limit=8"),
-        androsRequest("/timelines?limit=6"),
-        androsRequest("/learning-stats?limit=12"),
-        androsRequest("/indicator-learning?limit=18"),
-        androsRequest("/market-state-patterns?limit=10"),
-        androsRequest("/pattern-aggregates?limit=24"),
-        androsRequest("/audit"),
-        androsRequest("/learning-summary?sinceMinutes=60&limit=12"),
-        androsRequest("/assets/history?limit=60"),
-        androsRequest("/similarity?scope=event&limit=8&candidateLimit=800")
+        androsRequest<ObserverDashboard>("/dashboard"),
+        androsRequest<Observation[]>("/observations?limit=8"),
+        androsRequest<LearnedPattern[]>("/patterns?limit=8"),
+        androsRequest<Timeline[]>("/timelines?limit=6"),
+        androsRequest<LearnedPattern[]>("/learning-stats?limit=12"),
+        androsRequest<LearnedPattern[]>("/indicator-learning?limit=18"),
+        androsRequest<LearnedPattern[]>("/market-state-patterns?limit=10"),
+        androsRequest<LearnedPattern[]>("/pattern-aggregates?limit=24"),
+        androsRequest<ObserverAudit>("/audit"),
+        androsRequest<LearningSummary>("/learning-summary?sinceMinutes=60&limit=12"),
+        androsRequest<AssetHistory[]>("/assets/history?limit=60"),
+        androsRequest<ObserverSimilarity>("/similarity?scope=event&limit=8&candidateLimit=800")
       ]);
       setDashboard(dashboardData);
       setObservations(Array.isArray(observationData) ? observationData : []);
@@ -72,8 +77,7 @@ export function AndrosIntelligentPanel() {
       setSimilarity(similarityData || null);
       setLatestReport(dashboardData?.latestReport || dashboardData?.recentReports?.[0] || null);
     } catch (error) {
-      console.error("Erro ao carregar Andros IA Inteligente:", error);
-      toast.error(error instanceof Error ? error.message : "Nao foi possivel carregar o Andros IA Inteligente.");
+      toast.error(getUserFacingErrorMessage(error, "Não foi possível carregar o Andros IA agora. Tente novamente."));
     } finally {
       setLoading(false);
     }
@@ -85,7 +89,7 @@ export function AndrosIntelligentPanel() {
     return () => window.clearInterval(interval);
   }, [load]);
 
-  const runAction = async (action: string, fn: () => Promise<any>, success: string) => {
+  const runAction = async <T,>(action: string, fn: () => Promise<T>, success: string) => {
     setRunningAction(action);
     try {
       const result = await fn();
@@ -93,7 +97,7 @@ export function AndrosIntelligentPanel() {
       await load();
       return result;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Acao do Andros falhou.");
+      toast.error(getUserFacingErrorMessage(error, "Não foi possível concluir esta ação agora. Tente novamente."));
     } finally {
       setRunningAction(null);
     }
@@ -102,7 +106,7 @@ export function AndrosIntelligentPanel() {
   const ask = async () => {
     if (!question.trim()) return;
     await runAction("chat", async () => {
-      const result = await androsRequest("/chat", {
+      const result = await androsRequest<ObserverAnswer>("/chat", {
         method: "POST",
         body: JSON.stringify({ question })
       });
@@ -154,7 +158,7 @@ export function AndrosIntelligentPanel() {
               Consolidar historico
             </Button>
             <Button onClick={() => runAction("report", async () => {
-              const report = await androsRequest("/reports/daily", { method: "POST", body: "{}" });
+              const report = await androsRequest<DailyReport>("/reports/daily", { method: "POST", body: "{}" });
               setLatestReport(report);
               return report;
             }, "Relatorio diario gerado.")} disabled={Boolean(runningAction)} variant="outline" className="rounded-xl border-white/10 bg-white/5 text-white hover:bg-white/10">
@@ -298,7 +302,7 @@ export function AndrosIntelligentPanel() {
             </div>
 
             <div className="grid gap-3 lg:grid-cols-2">
-              {(similarity.topMatches || []).map((match: any) => (
+              {(similarity.topMatches || []).map((match) => (
                 <div key={match.id || match.timeline?.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -341,7 +345,7 @@ export function AndrosIntelligentPanel() {
               <MiniMetric label="Com padrao" value={`${learningSummary.totals?.withLearnedUpState ?? 0}/${learningSummary.totals?.withLearnedDownState ?? 0}`} />
             </div>
             <div className="grid gap-3 xl:grid-cols-2">
-              {learningSummary.assets.map((asset: any) => (
+              {learningSummary.assets.map((asset) => (
                 <div key={`${asset.market}:${asset.symbol}`} className="rounded-2xl border border-cyan-400/10 bg-cyan-400/[0.035] p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -362,7 +366,7 @@ export function AndrosIntelligentPanel() {
 
                   {(asset.recentEvents || []).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1">
-                      {asset.recentEvents.map((event: any) => (
+                      {asset.recentEvents.map((event) => (
                         <span key={event.eventType} className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
                           {event.eventType} x{event.count}
                         </span>
@@ -381,7 +385,7 @@ export function AndrosIntelligentPanel() {
           <EmptyState text="Ainda nao ha estatistica suficiente por indicador. Quando timelines forem resolvidas, este bloco mostra se RSI, MACD, ADX, volume, candle e estrutura anteciparam, confirmaram, atrasaram ou falharam." />
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {indicatorLearning.map((row: any) => (
+            {indicatorLearning.map((row) => (
               <div key={`${row.market}:${row.symbol}:${row.timeframe}:${row.eventType}:${row.indicator}:${row.role}`} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -414,10 +418,10 @@ export function AndrosIntelligentPanel() {
           <EmptyState text="Ainda nao ha agregados resolvidos. O proximo ciclo converte timelines antigas e novas em memoria por ativo, classe, mercado e evento global." />
         ) : (
           <div className="grid gap-4 xl:grid-cols-4">
-            <AggregatePatternGroup title="Ativo" patterns={aggregateRows.filter((item: any) => item.scopeType === "symbol").slice(0, 4)} />
-            <AggregatePatternGroup title="Classe" patterns={aggregateRows.filter((item: any) => item.scopeType === "asset_class").slice(0, 4)} />
-            <AggregatePatternGroup title="Mercado" patterns={aggregateRows.filter((item: any) => item.scopeType === "market").slice(0, 4)} />
-            <AggregatePatternGroup title="Global" patterns={aggregateRows.filter((item: any) => item.scopeType === "global_event").slice(0, 4)} />
+            <AggregatePatternGroup title="Ativo" patterns={aggregateRows.filter((item) => item.scopeType === "symbol").slice(0, 4)} />
+            <AggregatePatternGroup title="Classe" patterns={aggregateRows.filter((item) => item.scopeType === "asset_class").slice(0, 4)} />
+            <AggregatePatternGroup title="Mercado" patterns={aggregateRows.filter((item) => item.scopeType === "market").slice(0, 4)} />
+            <AggregatePatternGroup title="Global" patterns={aggregateRows.filter((item) => item.scopeType === "global_event").slice(0, 4)} />
           </div>
         )}
         {audit?.recommendations?.length > 0 && (
@@ -464,7 +468,7 @@ export function AndrosIntelligentPanel() {
                     <p className="mt-2 text-xs leading-5 text-white/45">Sem movimento historico suficiente ainda.</p>
                   ) : (
                     <div className="mt-2 flex flex-wrap gap-1">
-                      {asset.topEvents.map((event: any) => (
+                      {asset.topEvents.map((event) => (
                         <span key={event.eventType} className="rounded-full bg-cyan-400/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-100">
                           {event.eventType}: {event.count}
                         </span>
@@ -508,9 +512,9 @@ export function AndrosIntelligentPanel() {
           {timelines.length === 0 ? <EmptyState text="Ainda nao ha timeline antes/depois. Ela aparece quando uma observacao recebe outcome posterior." /> : (
             <div className="space-y-3">
               {timelines.map((timeline) => {
-                const anticipated = (timeline.leadLag || []).filter((item: any) => item.status === "anticipated").map((item: any) => item.indicator);
-                const confirmed = (timeline.leadLag || []).filter((item: any) => item.status === "confirmed").map((item: any) => item.indicator);
-                const lagged = (timeline.leadLag || []).filter((item: any) => item.status === "lagged").map((item: any) => item.indicator);
+                const anticipated = (timeline.leadLag || []).filter((item) => item.status === "anticipated").map((item) => item.indicator);
+                const confirmed = (timeline.leadLag || []).filter((item) => item.status === "confirmed").map((item) => item.indicator);
+                const lagged = (timeline.leadLag || []).filter((item) => item.status === "lagged").map((item) => item.indicator);
                 return (
                   <div key={timeline._id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                     <div className="flex items-center justify-between gap-3">
@@ -611,7 +615,7 @@ export function AndrosIntelligentPanel() {
                   </div>
                   {pattern.timeframeContext && Object.keys(pattern.timeframeContext).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1">
-                      {Object.entries(pattern.timeframeContext).map(([timeframe, ctx]: any) => (
+                      {Object.entries(pattern.timeframeContext).map(([timeframe, ctx]) => (
                         <span key={timeframe} className="rounded-full bg-cyan-400/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-100">
                           {timeframe}: {ctx.trend}/{ctx.rsiZone}
                         </span>
@@ -703,7 +707,7 @@ export function AndrosIntelligentPanel() {
   );
 }
 
-function DailyReportSection({ report }: { report: any | null }) {
+function DailyReportSection({ report }: { report: DailyReport | null }) {
   if (!report) {
     return (
       <Section title="Relatorio diario de aprendizado" icon={<RefreshCw size={18} />}>
@@ -760,7 +764,7 @@ function DailyReportSection({ report }: { report: any | null }) {
           <p className="mt-3 text-xs text-white/45">Ainda não há configuração vencedora. Precisa de sequências resolvidas com indicadores parecidos.</p>
         ) : (
           <div className="mt-4 grid gap-3 xl:grid-cols-3">
-            {bestConfigs.slice(0, 3).map((config: any, index: number) => (
+            {bestConfigs.slice(0, 3).map((config, index: number) => (
               <IndicatorConfigCard key={`${config.symbol}:${config.eventType}:${config.timeframe}:${index}`} config={config} />
             ))}
           </div>
@@ -774,7 +778,7 @@ function DailyReportSection({ report }: { report: any | null }) {
             <p className="mt-3 text-xs text-white/45">Sem classes consolidadas ainda.</p>
           ) : (
             <div className="mt-3 space-y-3">
-              {classes.map((item: any) => (
+              {classes.map((item) => (
                 <div key={item.assetClass} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <strong className="text-sm uppercase tracking-widest text-white">{labelAssetClass(item.assetClass)}</strong>
@@ -789,7 +793,7 @@ function DailyReportSection({ report }: { report: any | null }) {
                     <MiniMetric label="Conf." value={formatRate(item.avgConfirmationRate)} />
                     <MiniMetric label="Diverg." value={formatRate(item.avgMismatchRate)} />
                   </div>
-                  {(item.bestIndicatorConfigurations || []).slice(0, 1).map((config: any, index: number) => (
+                  {(item.bestIndicatorConfigurations || []).slice(0, 1).map((config, index: number) => (
                     <div key={`${item.assetClass}:config:${index}`} className="mt-3">
                       <IndicatorConfigCard config={config} compact />
                     </div>
@@ -808,8 +812,8 @@ function DailyReportSection({ report }: { report: any | null }) {
             <div className="mt-3 max-h-[520px] space-y-3 overflow-y-auto pr-1">
               {assets
                 .slice()
-                .sort((a: any, b: any) => Number(b.analysesToday || 0) - Number(a.analysesToday || 0) || Number(b.learnedSequences || 0) - Number(a.learnedSequences || 0))
-                .map((asset: any) => (
+                .sort((a, b) => Number(b.analysesToday || 0) - Number(a.analysesToday || 0) || Number(b.learnedSequences || 0) - Number(a.learnedSequences || 0))
+                .map((asset) => (
                   <div key={`${asset.market}:${asset.symbol}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -829,7 +833,7 @@ function DailyReportSection({ report }: { report: any | null }) {
                       <MiniMetric label="Conf." value={formatRate(asset.avgConfirmationRate)} />
                       <MiniMetric label="Diverg." value={formatRate(asset.avgMismatchRate)} />
                     </div>
-                    {(asset.topSimilarSequences || []).slice(0, 2).map((seq: any, index: number) => (
+                    {(asset.topSimilarSequences || []).slice(0, 2).map((seq, index: number) => (
                       <div key={`${seq.eventType}:${seq.timeframe}:${index}`} className="mt-3 rounded-lg border border-cyan-400/10 bg-cyan-400/5 p-2">
                         <p className="text-[9px] font-black uppercase tracking-widest text-cyan-100">
                           {seq.eventType} / {seq.timeframe} / {seq.adaptiveStatus}
@@ -839,7 +843,7 @@ function DailyReportSection({ report }: { report: any | null }) {
                         </p>
                       </div>
                     ))}
-                    {(asset.bestIndicatorConfigurations || []).slice(0, 2).map((config: any, index: number) => (
+                    {(asset.bestIndicatorConfigurations || []).slice(0, 2).map((config, index: number) => (
                       <div key={`${asset.symbol}:best-config:${index}`} className="mt-3">
                         <IndicatorConfigCard config={config} compact />
                       </div>
@@ -854,7 +858,7 @@ function DailyReportSection({ report }: { report: any | null }) {
   );
 }
 
-function AggregatePatternGroup({ title, patterns }: { title: string; patterns: any[] }) {
+function AggregatePatternGroup({ title, patterns }: { title: string; patterns: LearnedPattern[] }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -865,7 +869,7 @@ function AggregatePatternGroup({ title, patterns }: { title: string; patterns: a
         <p className="text-xs leading-5 text-white/42">Sem amostra nesta camada.</p>
       ) : (
         <div className="space-y-3">
-          {patterns.map((pattern: any) => (
+          {patterns.map((pattern) => (
             <AggregatePatternCard key={pattern._id || `${pattern.scopeType}:${pattern.market}:${pattern.symbol}:${pattern.assetClass}:${pattern.timeframe}:${pattern.eventType}`} pattern={pattern} />
           ))}
         </div>
@@ -874,7 +878,7 @@ function AggregatePatternGroup({ title, patterns }: { title: string; patterns: a
   );
 }
 
-function AggregatePatternCard({ pattern }: { pattern: any }) {
+function AggregatePatternCard({ pattern }: { pattern: LearnedPattern }) {
   const before = pattern.indicatorStats?.before || {};
   const anchor = pattern.indicatorStats?.anchor || {};
   const label = pattern.scopeType === "symbol"
@@ -917,7 +921,7 @@ function AggregatePatternCard({ pattern }: { pattern: any }) {
   );
 }
 
-function ProofCard({ title, rows, tone = "cyan" }: { title: string; rows: any[]; tone?: "cyan" | "green" | "amber" }) {
+function ProofCard({ title, rows, tone = "cyan" }: { title: string; rows: Array<[string, React.ReactNode]>; tone?: "cyan" | "green" | "amber" }) {
   const tones = {
     cyan: "border-cyan-400/15 bg-cyan-400/[0.045] text-cyan-100",
     green: "border-emerald-400/15 bg-emerald-400/[0.045] text-emerald-100",
@@ -935,7 +939,7 @@ function ProofCard({ title, rows, tone = "cyan" }: { title: string; rows: any[];
   );
 }
 
-function MetricCard({ label, value, tone = "cyan" }: { label: string; value: any; tone?: "cyan" | "green" | "amber" }) {
+function MetricCard({ label, value, tone = "cyan" }: { label: string; value: React.ReactNode; tone?: "cyan" | "green" | "amber" }) {
   const tones = {
     cyan: "text-cyan-200 border-cyan-400/15 bg-cyan-400/5",
     green: "text-emerald-200 border-emerald-400/15 bg-emerald-400/5",
@@ -944,7 +948,7 @@ function MetricCard({ label, value, tone = "cyan" }: { label: string; value: any
   return <div className={cn("rounded-2xl border p-4", tones[tone])}><p className="text-[10px] font-black uppercase tracking-[0.24em] opacity-70">{label}</p><p className="mt-2 text-xl font-black text-white">{value}</p></div>;
 }
 
-function IndicatorConfigCard({ config, compact = false }: { config: any; compact?: boolean }) {
+function IndicatorConfigCard({ config, compact = false }: { config: IndicatorConfiguration; compact?: boolean }) {
   const before = config.configuration?.beforeMove || {};
   const trigger = config.configuration?.triggerCandle || {};
   const roles = Array.isArray(config.indicatorRoles) ? config.indicatorRoles : [];
@@ -994,7 +998,7 @@ function IndicatorConfigCard({ config, compact = false }: { config: any; compact
 
       {roles.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1">
-          {roles.slice(0, 4).map((role: any) => (
+          {roles.slice(0, 4).map((role) => (
             <span key={role.indicator} className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
               {role.indicator}: ant. {formatRate(role.anticipatedRate)} conf. {formatRate(role.confirmedRate)}
             </span>
@@ -1009,11 +1013,11 @@ function IndicatorConfigCard({ config, compact = false }: { config: any; compact
   );
 }
 
-function MiniMetric({ label, value }: { label: string; value: any }) {
+function MiniMetric({ label, value }: { label: string; value: React.ReactNode }) {
   return <div className="rounded-xl border border-white/10 bg-black/20 p-2"><p className="text-[9px] font-black uppercase tracking-widest text-white/35">{label}</p><p className="text-sm font-black text-white">{value}</p></div>;
 }
 
-function IndicatorRoleList({ title, rows }: { title: string; rows: any[] }) {
+function IndicatorRoleList({ title, rows }: { title: string; rows: IndicatorRole[] }) {
   const safeRows = Array.isArray(rows) ? rows : [];
   return (
     <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
@@ -1022,7 +1026,7 @@ function IndicatorRoleList({ title, rows }: { title: string; rows: any[] }) {
         <p className="mt-2 text-xs leading-5 text-white/35">Sem amostra relevante ainda.</p>
       ) : (
         <div className="mt-3 space-y-2">
-          {safeRows.slice(0, 5).map((row: any) => (
+          {safeRows.slice(0, 5).map((row) => (
             <div key={`${title}:${row.indicator}`} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2">
               <span className="text-xs font-black uppercase tracking-widest text-white/70">{row.indicator}</span>
               <span className="text-[10px] font-black text-cyan-100">{Number(row.weight || 0).toFixed(2)}</span>
@@ -1034,7 +1038,7 @@ function IndicatorRoleList({ title, rows }: { title: string; rows: any[] }) {
   );
 }
 
-function LearnedStateCard({ title, state, tone }: { title: string; state: any; tone: "green" | "red" }) {
+function LearnedStateCard({ title, state, tone }: { title: string; state: LearnedPattern; tone: "green" | "red" }) {
   const toneClass = tone === "green"
     ? "border-emerald-400/15 bg-emerald-400/5 text-emerald-100"
     : "border-red-400/15 bg-red-400/5 text-red-100";
@@ -1098,24 +1102,24 @@ function formatAnswerKey(key: string) {
   return key.replace(/([A-Z])/g, " $1").replace(/^./, (char) => char.toUpperCase());
 }
 
-function formatPct(value: any) {
+function formatPct(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) ? `${n.toFixed(2)}%` : "-";
 }
 
-function formatRate(value: any) {
+function formatRate(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) ? `${Math.round(n * 100)}%` : "-";
 }
 
-function formatDateTime(value: any) {
+function formatDateTime(value: string | number | null | undefined) {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
   return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-function labelAssetClass(value: any) {
+function labelAssetClass(value: unknown) {
   const labels: Record<string, string> = {
     crypto_btc: "BTC",
     crypto_eth: "ETH",
@@ -1131,7 +1135,7 @@ function labelAssetClass(value: any) {
   return labels[key] || key.replace(/_/g, " ");
 }
 
-function formatConfigRange(range: any, suffix = "") {
+function formatConfigRange(range: StatRange, suffix = "") {
   if (!range) return "-";
   const p25 = Number(range.p25);
   const p75 = Number(range.p75);
@@ -1143,18 +1147,18 @@ function formatConfigRange(range: any, suffix = "") {
   return "-";
 }
 
-function formatRatio(value: any) {
+function formatRatio(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) ? `${n.toFixed(2)}x` : "-";
 }
 
-function formatStatRange(stat: any, suffix = "") {
+function formatStatRange(stat: StatRange, suffix = "") {
   if (!stat || !Number.isFinite(Number(stat.p25)) || !Number.isFinite(Number(stat.p75))) return "-";
   const avg = Number.isFinite(Number(stat.avg)) ? `m${Number(stat.avg).toFixed(2)}` : "";
   return `${Number(stat.p25).toFixed(2)}-${Number(stat.p75).toFixed(2)}${suffix}${avg ? ` ${avg}${suffix}` : ""}`;
 }
 
-function roleLabel(role: any) {
+function roleLabel(role: unknown) {
   const value = String(role || "");
   if (value === "anticipated") return "antecipou";
   if (value === "confirmed") return "confirmou";
@@ -1163,7 +1167,7 @@ function roleLabel(role: any) {
   return "neutro";
 }
 
-function roleTone(role: any) {
+function roleTone(role: unknown) {
   const value = String(role || "");
   if (value === "anticipated") return "bg-emerald-400/10 text-emerald-200";
   if (value === "confirmed") return "bg-cyan-400/10 text-cyan-200";
@@ -1172,7 +1176,7 @@ function roleTone(role: any) {
   return "bg-white/5 text-white/45";
 }
 
-function sampleStageShort(stage: any) {
+function sampleStageShort(stage: unknown) {
   const value = String(stage || "");
   if (value === "forming_hypothesis") return "10-29";
   if (value === "probable_pattern") return "30-99";

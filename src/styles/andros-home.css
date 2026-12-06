@@ -1,0 +1,429 @@
+:root {
+  --home-bg: #050a12;
+  --home-surface: #0a121c;
+  --home-surface-raised: #101923;
+  --home-border: #22303d;
+  --home-gold: #e7bb59;
+  --home-gold-light: #ffda83;
+  --home-positive: #22d3a2;
+  --home-negative: #f05269;
+  --home-muted: #91a0b2;
+  --home-text: #f5f7fa;
+  --home-radius: 13px;
+}
+
+.andros-home-shell {
+  background-color: #050a12;
+  background-image: radial-gradient(ellipse 80% 36% at 50% -12%, rgba(34,67,101,.18), transparent 68%), linear-gradient(180deg, #050a12 0%, #03070d 100%);
+}
+
+@media (max-width: 767px) {
+  .andros-home-shell.andros-apk-shell {
+    background: radial-gradient(ellipse 80% 36% at 50% -12%, rgba(34,67,101,.18), transparent 68%), linear-gradient(180deg, #050a12 0%, #03070d 100%) !important;
+  }
+}
+
+.andros-home {
+  --home-gap: 6px;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--home-gap);
+  color: var(--home-text);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.andros-home button { min-width: 0; min-height: 0; }
+.andros-home button:focus-visible { outline: 2px solid var(--home-gold-light); outline-offset: 2px; }
+.andros-home .is-positive { color: var(--home-positive); }
+.andros-home .is-negative { color: var(--home-negative); }
+.andros-home .is-neutral { color: #d8c28d; }
+.andros-home .is-unavailable { color: #7d8998; }
+
+.andros-home-header {
+  position: relative;
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 1px 4px;
+  border-bottom: 1px solid rgba(255,255,255,.085);
+}
+.andros-home-brand { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.andros-home-brand img { width: 22px; height: 22px; flex: none; object-fit: cover; clip-path: inset(0 0 9% 0); filter: sepia(1) saturate(2.6) hue-rotate(354deg) brightness(1.05) drop-shadow(0 0 8px rgba(231,187,89,.17)); }
+.andros-home-brand > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.andros-home-brand strong { font-size: 12px; font-weight: 800; letter-spacing: .38em; line-height: 1; white-space: nowrap; }
+.andros-home-brand span { font-size: 5.5px; letter-spacing: .2em; color: #7e8a9b; white-space: nowrap; }
+.andros-home-header-actions { display: flex; align-items: center; gap: 6px; }
+.andros-live-pill { height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; color: #a8f0d1; font-size: 6px; font-weight: 700; letter-spacing: .11em; white-space: nowrap; }
+.andros-live-pill i, .andros-market-freshness i { width: 6px; height: 6px; display: inline-block; border-radius: 50%; background: var(--home-positive); box-shadow: 0 0 8px rgba(34,211,162,.45); }
+.andros-live-pill.is-stale { border-color: rgba(231,187,89,.28); color: #e6c975; }
+.andros-live-pill.is-stale i { background: var(--home-gold); box-shadow: none; }
+.andros-icon-button { width: 25px; height: 25px; display: inline-grid; place-items: center; position: relative; flex: none; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #dbe1e8; cursor: pointer; }
+.andros-icon-button:hover { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.08); }
+.andros-home-mode-picker { position: relative; }
+.andros-home-mode-menu { position: absolute; z-index: 30; top: calc(100% + 8px); left: 0; width: 188px; padding: 5px; border: 1px solid var(--home-border); border-radius: 10px; background: #0b121b; box-shadow: 0 14px 32px rgba(0,0,0,.55); }
+.andros-home-mode-menu button { width: 100%; padding: 10px 9px; border: 0; border-radius: 7px; background: transparent; color: #d5dce5; text-align: left; font-size: 11px; cursor: pointer; }
+.andros-home-mode-menu button:hover, .andros-home-mode-menu button[aria-checked="true"] { background: rgba(231,187,89,.11); color: var(--home-gold-light); }
+.andros-home-search { position: absolute; z-index: 25; left: 0; right: 0; top: calc(100% + 7px); display: flex; gap: 5px; padding: 7px; border: 1px solid var(--home-border); border-radius: 10px; background: #0a121c; box-shadow: 0 12px 28px rgba(0,0,0,.5); }
+.andros-home-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: white; font-size: 12px; }
+.andros-home-search button { width: 32px; height: 30px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 7px; background: rgba(255,255,255,.04); color: white; }
+.andros-home-search button:disabled { opacity: .4; }
+
+.andros-home-ticker { min-height: 22px; display: block; overflow: hidden; padding: 0 0 5px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.andros-home-ticker:focus-visible { outline: 2px solid var(--home-gold); outline-offset: 2px; }
+.andros-home-ticker-track { display: flex; width: max-content; animation: andros-home-ticker-scroll var(--home-ticker-duration, 48s) linear infinite; will-change: transform; }
+.andros-home-ticker:hover .andros-home-ticker-track,
+.andros-home-ticker:focus .andros-home-ticker-track,
+.andros-home-ticker:active .andros-home-ticker-track { animation-play-state: paused; }
+.andros-home-ticker-group { display: flex; flex: none; align-items: center; gap: 7px; padding-right: 14px; }
+.andros-home-ticker::-webkit-scrollbar { display: none; }
+.andros-ticker-item { display: flex; align-items: center; gap: 5px; flex: none; color: #d6dce4; font-size: 7px; white-space: nowrap; }
+.andros-ticker-item strong { color: #c2cad4; font-size: 7px; font-weight: 700; }
+.andros-ticker-price { color: var(--home-muted); font-variant-numeric: tabular-nums; }
+.andros-ticker-change { font-variant-numeric: tabular-nums; }
+.andros-ticker-item .is-positive, .andros-ticker-item .is-negative { font-weight: 700; }
+.andros-coin-mark { width: 13px; height: 13px; display: inline-grid; place-items: center; flex: none; border-radius: 50%; background: rgba(231,187,89,.14); color: var(--home-gold-light); font-size: 7px; font-weight: 800; }
+.coin-btc { background: #f7931a; color: white; }
+.coin-eth { background: #343b4a; color: #d6dded; }
+.coin-bnb { background: #c9a928; color: #111; }
+.coin-sol { background: #5737a1; color: white; }
+.andros-ticker-divider { width: 1px; height: 16px; margin: 0 2px; background: rgba(255,255,255,.13); }
+.andros-ticker-source { margin-left: auto; color: #738092; font-size: 7px; white-space: nowrap; }
+@keyframes andros-home-ticker-scroll { to { transform: translateX(-50%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .andros-home-ticker { overflow-x: auto; scrollbar-width: none; }
+  .andros-home-ticker-track { animation: none; will-change: auto; }
+  .andros-home-ticker-group[aria-hidden="true"] { display: none; }
+}
+
+.andros-macro-hero { position: relative; min-height: 130px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; padding: 8px 8px 6px; border: 1px solid rgba(231,187,89,.38); border-radius: 15px; background: radial-gradient(ellipse 38% 96% at 83% 39%, rgba(29,105,122,.2), transparent 72%), radial-gradient(ellipse at 82% 34%, rgba(231,187,89,.045), transparent 48%), #070d15; box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 12px 34px rgba(0,0,0,.25); }
+.andros-macro-network { position: absolute; inset: 0; overflow: hidden; background: #050607; pointer-events: none; }
+.andros-macro-network svg { display: block; width: 100%; height: 100%; }
+.andros-macro-network::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(3,5,7,.77), rgba(3,5,7,.24) 75%), linear-gradient(0deg, rgba(3,5,7,.6), transparent 60%); }
+.andros-macro-earth-scene { position: absolute; z-index: 0; top: 0; right: 0; width: 55%; height: calc(100% - 30px); min-height: 82px; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,.35) 18%, #000 43%); mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,.35) 18%, #000 43%); }
+.andros-macro-earth-scene::before { position: absolute; z-index: 0; inset: 4% 2% 0 12%; border-radius: 50%; background: radial-gradient(circle at 42% 45%, rgba(34,122,145,.18), rgba(9,28,39,.1) 48%, transparent 72%); content: ''; }
+.andros-macro-earth-scene canvas { position: relative; z-index: 1; display: block; width: 100%; height: 100%; }
+.andros-macro-earth-static { position: absolute; z-index: 1; top: 50%; right: 0; width: min(100%, 250px); max-height: 100%; aspect-ratio: 1; transform: translateY(-50%); border-radius: 50%; background: url('/brand/scan-earth-natural.jpg') 50% 50% / 200% 100% no-repeat; box-shadow: inset -18px -7px 27px rgba(1,7,13,.62), inset 6px 4px 18px rgba(95,174,195,.16), 0 0 18px rgba(54,133,151,.18); opacity: .86; transition: opacity 220ms ease; }
+.andros-macro-earth-scene.is-fallback .andros-macro-earth-static { opacity: .88; }
+.andros-macro-earth-scene.is-fallback canvas { display: none; }
+.andros-macro-earth-scene:not(.is-fallback) .andros-macro-earth-static { opacity: 0; }
+.andros-macro-earth-scene.is-loading .andros-macro-earth-static { background-image: radial-gradient(circle at 35% 32%, #577e8b 0, #203c4b 38%, #0a1723 72%); }
+.andros-macro-hero-content { position: relative; z-index: 1; padding: 3px 0 0 1px; }
+.andros-macro-eyebrow { display: flex; align-items: center; gap: 6px; color: var(--home-gold-light); font-size: 8px; letter-spacing: .24em; }
+.andros-macro-eyebrow span { font-size: 15px; line-height: 1; }
+.andros-macro-updated { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; color: #abb6c4; font-size: 7px; }
+.andros-macro-updated span { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid rgba(255,255,255,.13); border-radius: 999px; background: rgba(4,12,18,.75); }
+.andros-macro-updated small { color: #9aa7b7; font-size: 6px; }
+.andros-macro-updated i { width: 5px; height: 5px; border-radius: 50%; background: var(--home-positive); }
+.andros-macro-updated.is-stale i { background: var(--home-gold); }
+.andros-macro-hero h1 { margin: 5px 0 3px; color: white; font-size: clamp(22px, 6.2vw, 27px); font-weight: 800; line-height: .98; letter-spacing: 0; }
+.andros-macro-hero h1 em { color: var(--home-gold); font-style: italic; }
+.andros-macro-hero-content > p { max-width: 67%; margin: 0; color: #a9b4c2; font-size: 8px; line-height: 1.35; }
+.andros-macro-direction { display: inline-flex; margin-top: 7px; color: #c9d2dc; font-size: 8px; font-weight: 700; }
+.andros-macro-metrics { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
+.andros-macro-metric { min-width: 0; min-height: 43px; display: flex; align-items: center; justify-content: space-between; gap: 3px; padding: 5px; border: 1px solid rgba(255,255,255,.10); border-radius: 9px; background: rgba(7,15,24,.91); }
+.andros-macro-metric > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.andros-macro-metric span:not(.andros-metric-icon) { overflow: hidden; color: #8290a1; font-size: 6px; font-weight: 700; letter-spacing: .08em; text-overflow: ellipsis; white-space: nowrap; }
+.andros-macro-metric b { overflow: hidden; color: #f4f6f8; font-size: clamp(10px, 3vw, 14px); font-weight: 800; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.andros-macro-metric small { overflow: hidden; color: #9ba6b3; font-size: 7px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.andros-metric-icon { display: none; color: var(--home-gold); }
+.andros-home-entitlement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+
+.andros-home-section-heading, .andros-heatmap-heading { min-height: 22px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.andros-home-section-title { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.andros-home-section-title h2 { margin: 0; color: #b8c2cf; font-size: 9px; font-weight: 800; letter-spacing: .2em; line-height: 1.1; text-transform: uppercase; }
+.andros-home-section-title p { margin: 2px 0 0; color: #7f8c9b; font-size: 7px; }
+.andros-section-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--home-gold); }
+.andros-home-section-heading > button { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0; border: 0; background: none; color: var(--home-gold-light); font-size: 7px; cursor: pointer; }
+.andros-home-empty { padding: 14px 11px; border: 1px solid rgba(255,255,255,.08); border-radius: 9px; background: rgba(255,255,255,.018); color: #8e9aaa; font-size: 10px; line-height: 1.5; }
+.andros-home-empty.is-error { border-color: rgba(240,82,105,.25); color: #f0929e; }
+
+.andros-radar-news { display: flex; flex-direction: column; gap: 5px; }
+.andros-radar-news-caption { margin: 0; color: #8390a0; font-size: 7px; line-height: 1.35; }
+.andros-radar-news-stale { color: #e1bf6b; font-size: 7px; }
+.andros-radar-news-list { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
+.andros-radar-news-card { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 7px; border: 1px solid rgba(255,255,255,.1); border-left: 2px solid rgba(231,187,89,.65); border-radius: 9px; background: linear-gradient(110deg,rgba(18,26,36,.96),rgba(8,14,22,.96)); }
+.andros-radar-news-card.is-critical { border-left-color: #f05269; }
+.andros-radar-news-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.andros-radar-news-tags span { max-width: 100%; padding: 2px 4px; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; color: #94a1af; font-size: 5.5px; line-height: 1.1; }
+.andros-radar-news-tags .andros-radar-news-impact { border-color: rgba(231,187,89,.3); color: #e7c875; }
+.andros-radar-news-tags .andros-radar-news-impact.critical,
+.andros-radar-news-tags .andros-radar-news-impact.high { border-color: rgba(240,82,105,.35); color: #ef8793; }
+.andros-radar-news-tags .andros-radar-news-impact.medium { border-color: rgba(77,179,208,.28); color: #7bc5dc; }
+.andros-radar-news-tags .andros-radar-news-sentiment.positive { border-color: rgba(34,211,162,.27); color: #64d7b3; }
+.andros-radar-news-tags .andros-radar-news-sentiment.negative { border-color: rgba(240,82,105,.27); color: #ef8995; }
+.andros-radar-news-title { min-width: 0; min-height: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; color: #eef1f4; font-size: 8px; font-weight: 750; line-height: 1.25; text-decoration: none; }
+.andros-radar-news-title:hover { color: var(--home-gold-light); }
+.andros-radar-news-title svg { flex: none; color: var(--home-gold); }
+.andros-radar-news-card p { display: -webkit-box; overflow: hidden; margin: 0; color: #a0abb7; font-size: 6.5px; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.andros-radar-news-meta { display: flex; justify-content: space-between; gap: 6px; color: #778493; font-size: 5.5px; }
+.andros-radar-news-risk { display: flex; align-items: center; gap: 4px; color: #e5bd68; font-size: 6px; line-height: 1.2; }
+.andros-radar-news-risk svg { flex: none; }
+
+.andros-home-heatmap { padding: 5px 7px 4px; border: 1px solid rgba(255,255,255,.13); border-radius: 14px; background: rgba(8,15,24,.82); box-shadow: inset 0 1px 0 rgba(255,255,255,.02); }
+.andros-home-heatmap .andros-heatmap-heading { min-height: 18px; height: 19px; margin-bottom: 3px; }
+.andros-heatmap-grid { display: grid; grid-template-columns: repeat(12,minmax(0,1fr)); grid-auto-rows: 48px; gap: 4px; }
+.andros-heatmap-tile { min-width: 0; grid-column: span 2; display: flex; flex-direction: column; justify-content: center; gap: 2px; overflow: hidden; padding: 5px 6px; border: 1px solid rgba(255,255,255,.10); border-radius: 7px; text-align: left; cursor: pointer; }
+.andros-heatmap-tile-primary { grid-column: span 3; }
+.andros-heatmap-tile:hover { border-color: rgba(255,255,255,.35); filter: brightness(1.12); }
+.andros-heatmap-asset { overflow: hidden; color: #f0f2f5; font-size: 10px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.andros-heatmap-change { color: #f3c5cc; font-size: 9px; font-weight: 700; }
+.andros-heatmap-change.is-positive { color: #7fe4c4; }
+.andros-sparkline { width: 100%; height: 12px; display: block; margin-top: 1px; }
+.andros-sparkline-empty { height: 12px; display: block; border-bottom: 1px dashed rgba(255,255,255,.11); }
+.andros-heatmap-filters { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; margin-top: 5px; padding: 1px 0; }
+.andros-heatmap-filters::-webkit-scrollbar { display: none; }
+.andros-heatmap-filters button { min-width: 40px; min-height: 22px; height: 22px; flex: none; padding: 0 9px; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; background: rgba(255,255,255,.025); color: #abb5c0; font-size: 7px; cursor: pointer; }
+.andros-heatmap-filters button.is-selected { border-color: var(--home-gold); color: var(--home-gold-light); background: rgba(231,187,89,.09); }
+
+.andros-home-opportunities { display: flex; flex-direction: column; gap: 7px; }
+.andros-opportunity-list { display: flex; flex-direction: column; gap: 5px; }
+.andros-opportunity-row { position: relative; min-height: 32px; display: flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid rgba(255,255,255,.11); border-radius: 9px; background: rgba(7,14,22,.93); color: var(--home-text); text-align: left; cursor: pointer; }
+.andros-opportunity-row:hover { border-color: rgba(231,187,89,.42); }
+.andros-opportunity-symbol { width: 20px; height: 20px; display: grid; place-items: center; flex: none; border: 1px solid currentColor; border-radius: 50%; color: var(--home-negative); font-size: 10px; font-weight: 800; }
+.andros-opportunity-symbol.is-long { color: var(--home-positive); }
+.andros-opportunity-main { min-width: 68px; display: flex; flex-direction: column; gap: 3px; }
+.andros-opportunity-main strong { font-size: 8px; font-weight: 800; white-space: nowrap; }
+.andros-opportunity-main small { color: #8290a1; font-size: 6px; white-space: nowrap; }
+.andros-opportunity-tags { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.andros-opportunity-tags i { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; border: 1px solid rgba(240,82,105,.3); border-radius: 999px; color: #f18491; font-size: 6px; font-style: normal; font-weight: 800; white-space: nowrap; }
+.andros-opportunity-tags i.low { border-color: rgba(34,211,162,.26); color: #70dabb; }
+.andros-opportunity-tags i.medium { border-color: rgba(231,187,89,.3); color: #e8c770; }
+.andros-opportunity-tags i.long { border-color: rgba(34,211,162,.26); color: #70dabb; }
+.andros-opportunity-status { overflow: hidden; margin-left: auto; color: #d6dce3; font-size: 6px; text-overflow: ellipsis; white-space: nowrap; }
+.andros-row-chevron { flex: none; color: #8a96a4; }
+.andros-home-summary-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.andros-summary-link { min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid rgba(255,255,255,.12); border-radius: 11px; background: rgba(9,16,25,.94); color: #dce2e9; text-align: left; cursor: pointer; }
+.andros-summary-link:hover { border-color: rgba(231,187,89,.4); }
+.andros-summary-icon { width: 22px; height: 22px; display: grid; place-items: center; flex: none; border: 1px solid rgba(231,187,89,.26); border-radius: 50%; color: var(--home-gold); }
+.andros-intelligence-link .andros-summary-icon { border-color: rgba(34,211,162,.3); color: var(--home-positive); }
+.andros-summary-link > span:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.andros-summary-link b { overflow: hidden; color: #aab5c2; font-size: 7px; letter-spacing: .08em; text-overflow: ellipsis; white-space: nowrap; }
+.andros-summary-link small { display: -webkit-box; overflow: hidden; color: #d5dbe2; font-size: 8px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.andros-summary-link b i { padding: 2px 4px; border-radius: 4px; background: #6552cf; color: white; font-size: 6px; font-style: normal; }
+.andros-summary-link > svg:last-child { flex: none; color: #8993a1; }
+
+.andros-market-overview { overflow: hidden; border: 1px solid rgba(255,255,255,.13); border-radius: 15px; background: radial-gradient(ellipse at 71% 0%, rgba(47,86,119,.13), transparent 48%), #08111a; }
+.andros-market-overview-main { position: relative; min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px 2px; }
+.andros-home-label { color: #98a6b5; font-size: 8px; font-weight: 800; letter-spacing: .2em; line-height: 1.1; }
+.andros-market-overview-main h1 { max-width: 200px; margin: 5px 0 3px; color: #f5f7fa; font-size: clamp(15px,4.2vw,17px); font-weight: 800; line-height: 1.05; }
+.andros-market-overview-main p { margin: 0; color: #a8b1bc; font-size: 7px; line-height: 1.1; }
+.andros-market-overview-main p b { color: #f3f5f7; }
+.andros-market-change { display: inline; margin-left: 4px; color: #8894a2; font-size: 6px; }
+.andros-market-line { width: 35%; height: 30px; flex: none; }
+.andros-mini-line-empty { width: 35%; color: #74808f; font-size: 6px; text-align: center; }
+.andros-market-freshness { position: absolute; right: 8px; bottom: 3px; display: flex; align-items: center; gap: 4px; color: #74808f; font-size: 6px; }
+.andros-market-freshness i { width: 5px; height: 5px; background: #74808f; box-shadow: none; }
+.andros-market-freshness i.live { background: var(--home-positive); box-shadow: 0 0 7px rgba(34,211,162,.4); }
+.andros-market-assets { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; padding: 0 6px 3px; }
+.andros-market-asset { min-width: 0; min-height: 34px; display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid rgba(255,255,255,.08); border-radius: 9px; background: rgba(255,255,255,.025); }
+.andros-market-asset > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.andros-market-asset b { color: #aeb8c4; font-size: 7px; }
+.andros-market-asset strong { overflow: hidden; color: white; font-size: 7px; text-overflow: ellipsis; }
+.andros-market-asset small { overflow: hidden; font-size: 6px; text-overflow: ellipsis; white-space: nowrap; }
+.andros-feed-filters { display: grid; grid-template-columns: .8fr .8fr 1.25fr 1.15fr; gap: 5px; }
+.andros-feed-filters button { min-width: 0; min-height: 23px; height: 23px; padding: 0 7px; overflow: hidden; border: 1px solid rgba(255,255,255,.11); border-radius: 999px; background: rgba(9,17,27,.8); color: #98a5b4; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.andros-feed-filters button.is-selected { border-color: var(--home-gold); background: linear-gradient(180deg,rgba(255,218,131,.24),rgba(231,187,89,.08)); color: #ffe4a1; box-shadow: inset 0 0 12px rgba(231,187,89,.08); }
+.andros-home-signal-section, .andros-home-news-section { display: flex; flex-direction: column; gap: 5px; }
+.andros-home-signals, .andros-home-news-list { display: flex; flex-direction: column; gap: 4px; }
+.andros-signal-card { overflow: hidden; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: #09121b; }
+.andros-signal-card.is-long { border-left: 2px solid rgba(34,211,162,.7); }
+.andros-signal-card.is-short { border-left: 2px solid rgba(240,82,105,.7); }
+.andros-signal-open { width: 100%; display: block; padding: 4px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.andros-signal-topline { height: 18px; min-height: 18px; display: flex; align-items: center; gap: 3px; line-height: 1; }
+.andros-signal-coin { width: 17px; height: 17px; display: grid; place-items: center; flex: none; border-radius: 50%; background: rgba(255,255,255,.08); color: #e7c66e; font-size: 9px; font-weight: 800; }
+.andros-signal-identity { min-width: 62px; display: flex; flex-direction: column; gap: 2px; }
+.andros-signal-identity b { font-size: 7px; line-height: 1.05; }
+.andros-signal-identity small { color: #8090a1; font-size: 5px; line-height: 1; text-transform: uppercase; }
+.andros-signal-direction { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px; border: 1px solid rgba(240,82,105,.27); border-radius: 999px; color: #f47f8d; font-size: 6px; font-weight: 800; line-height: 1; }
+.andros-signal-direction.long { border-color: rgba(34,211,162,.27); color: #55d4ac; }
+.andros-signal-price { min-width: 0; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; color: white; font-size: 8px; font-weight: 800; line-height: 1.05; }
+.andros-signal-price small { color: #8390a0; font-size: 5px; font-weight: 500; line-height: 1; }
+.andros-signal-body { display: grid; grid-template-columns: minmax(0,1fr) minmax(52px,31%); gap: 3px; align-items: center; padding: 1px 0; line-height: 1.05; }
+.andros-signal-state { display: inline-flex; padding: 1px 3px; border: 1px solid rgba(231,187,89,.25); border-radius: 999px; color: #ebca79; font-size: 5px; font-weight: 800; line-height: 1; }
+.andros-signal-state.released { border-color: rgba(34,211,162,.27); color: #59d3ac; }
+.andros-signal-body h3 { margin: 1px 0; color: #f2f4f7; font-size: 7px; line-height: 1.05; }
+.andros-signal-body p { display: -webkit-box; overflow: hidden; margin: 0; color: #9da8b5; font-size: 5px; line-height: 1.05; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+.andros-candle-chart { width: 100%; height: 14px; }
+.andros-candle-chart-empty { min-height: 14px; display: grid; place-items: center; color: #758192; font-size: 6px; }
+.andros-signal-plan { display: grid; grid-template-columns: 1.2fr .9fr .85fr; gap: 4px; }
+.andros-signal-plan > span { min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 2px 3px; border: 1px solid rgba(255,255,255,.08); border-radius: 7px; background: rgba(255,255,255,.025); }
+.andros-signal-plan small { overflow: hidden; color: #9ba6b2; font-size: 5.5px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.andros-signal-plan b { overflow: hidden; color: #e7ebef; font-size: 6px; line-height: 1.05; text-overflow: ellipsis; white-space: nowrap; }
+.andros-signal-block-note { display: flex; align-items: center; gap: 3px; margin: 1px 0 0; color: #e2bd69; font-size: 5.5px; line-height: 1.2; }
+.andros-signal-block-note svg { width: 9px; height: 9px; }
+.andros-signal-block-note svg { width: 11px; height: 11px; flex: none; }
+.andros-news-card { min-width: 0; min-height: 70px; display: grid; grid-template-columns: 75px minmax(0,1fr); align-items: center; gap: 6px; padding: 5px; border: 1px solid rgba(255,255,255,.11); border-radius: 12px; background: rgba(7,14,23,.94); }
+.andros-news-fallback { min-height: 56px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 3px; overflow: hidden; border: 1px solid rgba(231,187,89,.17); border-radius: 8px; background: linear-gradient(145deg,rgba(231,187,89,.12),rgba(31,42,55,.72)); color: #d8b75e; text-align: center; }
+.andros-news-fallback small { max-width: 100%; overflow: hidden; color: #a3adba; font-size: 5px; text-overflow: ellipsis; white-space: nowrap; }
+.andros-news-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.andros-news-tags { display: flex; align-items: center; gap: 3px; overflow: hidden; }
+.andros-news-tags span { max-width: 50%; overflow: hidden; padding: 1px 3px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; color: #94a1b0; font-size: 5px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.andros-news-tags .positive { border-color: rgba(34,211,162,.28); color: #6cdbb8; }
+.andros-news-tags .negative { border-color: rgba(240,82,105,.28); color: #ef8995; }
+.andros-news-title { display: -webkit-box; min-width: 0; min-height: 0; overflow: hidden; padding: 0; border: 0; background: transparent; color: #eef1f4; font-size: 8px; font-weight: 750; line-height: 1.15; text-align: left; -webkit-box-orient: vertical; -webkit-line-clamp: 2; cursor: pointer; }
+.andros-news-copy p { display: -webkit-box; overflow: hidden; margin: 0; color: #9da8b4; font-size: 6px; line-height: 1.1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.andros-news-meta { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: #778493; font-size: 5px; line-height: 1; }
+.andros-news-meta svg { flex: none; color: var(--home-gold); }
+.andros-feed-generated { margin: 0; color: #748292; font-size: 7px; }
+.andros-compass-overlay { position: fixed; z-index: 200; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(0,0,0,.82); }
+.andros-compass-dialog { width: min(1100px,100%); max-height: 90vh; overflow: auto; border: 1px solid var(--home-border); border-radius: 14px; background: #050a12; }
+.andros-compass-dialog-header { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,.1); background: #070d15; }
+.andros-compass-dialog-header strong { color: var(--home-gold-light); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+.andros-compass-dialog-header button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: rgba(255,255,255,.06); color: white; }
+.andros-home-bottom-nav { padding-left: 9px; padding-right: 9px; padding-top: 2px; padding-bottom: calc(var(--safe-area-bottom, 0px) + 4px); }
+.andros-home-bottom-nav-inner { min-height: 44px; max-width: 400px; border-color: rgba(255,255,255,.16); background: rgba(4,9,15,.97); padding: 3px; }
+.andros-home-bottom-nav-inner button { min-height: 37px; border-radius: 12px; }
+.andros-home-bottom-nav-inner button[aria-current="page"] { font-weight: 800; }
+.andros-home-bottom-nav-inner button[aria-current="page"] span { color: #0a1018; }
+.andros-home-feed .andros-home-news-list { display: flex; flex-direction: column; }
+
+.andros-apk-shell .andros-home .andros-signal-card,
+.andros-apk-shell .andros-home .andros-news-card,
+.andros-apk-shell .andros-home .andros-radar-news-card { border-radius: 12px !important; }
+.andros-apk-shell .andros-home .andros-signal-plan { gap: 4px !important; }
+.andros-apk-shell .andros-home .andros-signal-body h3 { letter-spacing: 0 !important; }
+
+@media (min-width: 600px) {
+  .andros-home { --home-gap: 14px; padding-bottom: 30px; }
+  .andros-home-header { min-height: 66px; padding: 8px 8px 12px; }
+  .andros-home-brand img { width: 42px; height: 42px; }
+  .andros-home-brand strong { font-size: 17px; }
+  .andros-home-brand span { font-size: 8px; }
+  .andros-live-pill { height: 31px; padding: 0 12px; font-size: 8px; }
+  .andros-icon-button { width: 36px; height: 36px; }
+  .andros-home-ticker { min-height: 38px; padding-bottom: 9px; }
+  .andros-home-ticker-group { gap: 13px; padding-right: 22px; }
+  .andros-ticker-item { font-size: 11px; }
+  .andros-ticker-item strong { font-size: 9px; }
+  .andros-coin-mark { width: 21px; height: 21px; font-size: 10px; }
+  .andros-macro-hero { min-height: 275px; padding: 19px 18px 13px; }
+  .andros-macro-earth-scene { top: 0; right: 1%; width: 49%; height: calc(100% - 66px); min-height: 180px; }
+  .andros-macro-earth-static { width: min(100%, 265px); }
+  .andros-macro-eyebrow { font-size: 9px; }
+  .andros-macro-hero h1 { margin-top: 14px; font-size: 40px; }
+  .andros-macro-hero-content > p { max-width: 60%; font-size: 12px; }
+  .andros-macro-updated { font-size: 9px; }
+  .andros-macro-metrics { gap: 8px; }
+  .andros-macro-metric { min-height: 62px; padding: 9px; }
+  .andros-macro-metric span:not(.andros-metric-icon) { font-size: 8px; }
+  .andros-macro-metric b { font-size: 17px; }
+  .andros-macro-metric small { font-size: 9px; }
+  .andros-metric-icon { display: block; }
+  .andros-home-heatmap { padding: 14px; }
+  .andros-heatmap-grid { grid-auto-rows: 70px; gap: 7px; }
+  .andros-heatmap-tile { padding: 8px 9px; border-radius: 9px; }
+  .andros-heatmap-asset { font-size: 13px; }
+  .andros-heatmap-change { font-size: 11px; }
+  .andros-sparkline { height: 17px; }
+  .andros-heatmap-filters { gap: 8px; margin-top: 12px; }
+  .andros-heatmap-filters button { min-height: 30px; padding: 0 13px; font-size: 9px; }
+  .andros-home-section-title h2 { font-size: 10px; }
+  .andros-home-section-title p { font-size: 8px; }
+  .andros-radar-news-caption, .andros-radar-news-stale { font-size: 8px; }
+  .andros-radar-news-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .andros-radar-news-card { min-height: 76px; padding: 9px; }
+  .andros-radar-news-tags span { font-size: 7px; }
+  .andros-radar-news-title { font-size: 10px; }
+  .andros-radar-news-card p { font-size: 8px; }
+  .andros-radar-news-meta, .andros-radar-news-risk { font-size: 7px; }
+  .andros-opportunity-row { min-height: 58px; gap: 10px; padding: 8px 12px; }
+  .andros-opportunity-symbol { width: 34px; height: 34px; font-size: 15px; }
+  .andros-opportunity-main strong { font-size: 12px; }
+  .andros-opportunity-main small, .andros-opportunity-status { font-size: 9px; }
+  .andros-opportunity-tags i { padding: 4px 7px; font-size: 7px; }
+  .andros-summary-link { min-height: 76px; gap: 10px; padding: 11px; }
+  .andros-summary-icon { width: 36px; height: 36px; }
+  .andros-summary-link b { font-size: 8px; }
+  .andros-summary-link small { font-size: 10px; }
+  .andros-market-overview-main { min-height: 136px; padding: 18px; }
+  .andros-market-overview-main h1 { max-width: 400px; font-size: 29px; }
+  .andros-market-overview-main p { font-size: 11px; }
+  .andros-market-line { height: 95px; }
+  .andros-market-assets { gap: 8px; padding: 0 12px 12px; }
+  .andros-market-asset { min-height: 68px; gap: 9px; padding: 9px; }
+  .andros-market-asset b { font-size: 10px; }
+  .andros-market-asset strong { font-size: 12px; }
+  .andros-market-asset small { font-size: 8px; }
+  .andros-feed-filters button { height: 38px; font-size: 10px; }
+  .andros-signal-open { padding: 12px; }
+  .andros-signal-coin { width: 34px; height: 34px; font-size: 15px; }
+  .andros-signal-identity b { font-size: 11px; }
+  .andros-signal-identity small { font-size: 8px; }
+  .andros-signal-direction { font-size: 8px; }
+  .andros-signal-price { font-size: 13px; }
+  .andros-signal-body { grid-template-columns: minmax(0,1fr) minmax(150px,38%); }
+  .andros-signal-body h3 { font-size: 14px; }
+  .andros-signal-body p { font-size: 10px; }
+  .andros-candle-chart { height: 74px; }
+  .andros-signal-plan small { font-size: 8px; }
+  .andros-signal-plan b { font-size: 10px; }
+  .andros-news-card { grid-template-columns: 110px minmax(0,1fr); padding: 9px; gap: 11px; }
+  .andros-news-fallback { min-height: 94px; }
+  .andros-news-title { font-size: 12px; }
+  .andros-news-copy p { font-size: 9px; }
+  .andros-news-meta, .andros-news-tags span { font-size: 7px; }
+}
+
+@media (min-width: 900px) {
+  .andros-home { --home-gap: 18px; }
+  .andros-home-macro { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; column-gap: 18px; }
+  .andros-home-macro > .andros-home-header,
+  .andros-home-macro > .andros-home-ticker,
+  .andros-home-macro > .andros-macro-hero { grid-column: 1 / -1; }
+  .andros-home-macro > .andros-radar-news { grid-column: 1 / -1; }
+  .andros-home-macro > .andros-home-heatmap { grid-column: 1 / -1; }
+  .andros-home-macro > .andros-home-opportunities { grid-column: 1 / -1; }
+  .andros-home-macro > .andros-home-summary-grid { grid-column: 1 / -1; }
+  .andros-home-feed { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; column-gap: 18px; }
+  .andros-home-feed > .andros-home-header,
+  .andros-home-feed > .andros-market-overview,
+  .andros-home-feed > .andros-radar-news,
+  .andros-home-feed > .andros-feed-filters,
+  .andros-home-feed > .andros-home-signal-section,
+  .andros-home-feed > .andros-home-opportunities,
+  .andros-home-feed > .andros-home-news-section,
+  .andros-home-feed > .andros-feed-generated { grid-column: 1 / -1; }
+  .andros-home-feed > .andros-home-signal-section { max-width: 100%; }
+  .andros-home-feed .andros-home-signals { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .andros-home-feed .andros-home-news-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.andros-home-feed .andros-news-card { min-height: 70px; }
+}
+
+@media (max-width: 370px) {
+  .andros-home-header-actions { gap: 2px; }
+  .andros-home-brand { gap: 5px; }
+  .andros-home-brand img { width: 19px; height: 19px; }
+  .andros-home-brand strong { font-size: 11px; letter-spacing: .28em; }
+  .andros-home-brand span { font-size: 5px; letter-spacing: .12em; }
+  .andros-live-pill { height: 18px; gap: 3px; padding: 0 4px; font-size: 5px; letter-spacing: .04em; }
+  .andros-icon-button { width: 21px; height: 21px; }
+  .andros-home-ticker-group { gap: 5px; padding-right: 10px; }
+  .andros-ticker-source { display: none; }
+  .andros-macro-hero { min-height: 136px; }
+  .andros-macro-earth-scene { top: 0; right: 0; width: 51%; height: calc(100% - 27px); min-height: 90px; }
+  .andros-macro-earth-static { width: min(100%, 118px); }
+  .andros-macro-metric { min-height: 41px; padding: 5px 4px; }
+  .andros-macro-metric span:not(.andros-metric-icon) { font-size: 5px; }
+  .andros-macro-metric b { font-size: 9px; }
+  .andros-macro-metric small { font-size: 6px; }
+  .andros-opportunity-tags i { padding: 2px 3px; font-size: 5px; }
+  .andros-opportunity-tags i svg { width: 9px; height: 9px; }
+  .andros-opportunity-main { min-width: 58px; }
+  .andros-opportunity-status { max-width: 62px; }
+}
+
+@media (min-width: 371px) and (max-width: 599px) {
+  .andros-macro-earth-scene { top: 1px; right: 1%; width: 52%; height: calc(100% - 28px); min-height: 94px; }
+  .andros-macro-earth-static { width: min(100%, 132px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .andros-home *, .andros-home *::before, .andros-home *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

@@ -3,8 +3,8 @@ import logger from '../utils/logger.js';
 import { telegramService } from './telegramService.js';
 import { riskGuard } from './riskGuard.js';
 import { Trade } from '../models/Trade.js';
-import { AUTO_SIGNAL_INTERVAL_MINUTES } from './autoSignalFeedService.js';
 import { GLOBAL_AUTOSCAN_PROFILE } from './scanner/automaticScanProfile.js';
+import { getAutoscan5mIntervalMinutes } from './scanner/autoSignalTimeframePolicy.js';
 import {
   getAndrosIntelligentCycleMinutes,
   getAndrosIntelligentAssetConcurrency,
@@ -13,6 +13,31 @@ import {
   isAndrosIntelligentEnabled
 } from './androsIntelligent/androsIntelligentConfig.js';
 import { runPatternHunterCycle, getPatternHunterIntervalMinutes, isPatternHunterEnabled } from './patternHunterAgent.js';
+import {
+  futuresTriggerWorkloadCoordinator,
+  getSchedulerWorkloadCoordinator,
+  schedulerWorkloadCoordinator
+} from './schedulerWorkloadCoordinator.js';
+
+const WORKLOAD_PRIORITY = Object.freeze({
+  // A closed 5m trigger is time-sensitive and must be checked before starting
+  // another discovery cycle. The coordinator remains serial to protect the API.
+  FUTURES_TRIGGER: 110,
+  FUTURES_FAST: 100,
+  FUTURES_MACRO: 95,
+  FUTURES_WATCHER: 90,
+  PUBLIC_SPOT: 30,
+  PUBLIC_SPOT_TRIGGER: 25,
+  PUBLIC_SPOT_WATCHER: 20,
+  TRADITIONAL: 10
+});
+
+const FUTURES_WATCHER_MAX_ASSETS = Math.max(1, Number(process.env.FUTURES_WATCHER_MAX_ASSETS) || 3);
+const FUTURES_TRIGGER_MAX_ASSETS = Math.max(1, Number(process.env.FUTURES_TRIGGER_MAX_ASSETS) || 3);
+const PUBLIC_SPOT_WATCHER_MAX_ASSETS = Math.max(1, Number(process.env.PUBLIC_SPOT_WATCHER_MAX_ASSETS) || 3);
+const PUBLIC_SPOT_SCAN_MAX_ASSETS = Math.max(1, Number(process.env.PUBLIC_SPOT_SCAN_MAX_ASSETS) || 6);
+const TRADITIONAL_SCAN_MAX_ASSETS = Math.max(1, Number(process.env.TRADITIONAL_SCAN_MAX_ASSETS) || 4);
+const RADAR_TELEGRAM_UPDATE_INTERVAL_MS = 60 * 1000;
 
 function isSimulatedNexusAuditEnabled() {
   return String(process.env.NEXUS_SIMULATED_AUDIT_ENABLED || 'true').toLowerCase() !== 'false';
@@ -21,17 +46,22 @@ function isSimulatedNexusAuditEnabled() {
 class SchedulerService {
   constructor() {
     this.timer = null;
+    this.futuresBootTimer = null;
+    this.publicSpotBootTimer = null;
+    this.traditionalBootTimer = null;
     this.syncTimer = null;
     this.heartbeatTimer = null;
     this.dailyHeartbeatTimer = null;
     this.tradeLoggerTimer = null;
     this.radarTimer = null;
     this.radarTriggerTimer = null;
+    this.radarTelegramUpdateTimer = null;
     this.futuresFastDiscoveryTimer = null;
     this.publicSpotScanTimer = null;
     this.publicSpotRadarTimer = null;
     this.publicSpotRadarTriggerTimer = null;
     this.tradeMonitorTimer = null;
+    this.personalSpotMonitorTimer = null;
     this.positionReconcilerTimer = null;
     this.overviewTimer = null;
     this.adaptiveBrainTimer = null;
@@ -49,13 +79,31 @@ class SchedulerService {
     this.publicSpotScanIntervalMinutes = 15;
     this.minMacroIntervalMinutes = 15;
     this.setupWatcherIntervalMs = 3 * 60 * 1000;
-    this.triggerEngineIntervalMs = 60 * 1000;
-    this.futuresFastDiscoveryIntervalMs = AUTO_SIGNAL_INTERVAL_MINUTES * 60 * 1000;
+    this.triggerEngineIntervalMs = 5 * 60 * 1000;
+    this.futuresFastDiscoveryIntervalMs = getAutoscan5mIntervalMinutes() * 60 * 1000;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
     this.initialized = false;
     this.startedAt = null;
     this.lastInitError = null;
     this.publicSpotScanRunning = false;
+    this.lightWorkloads = new Set();
+  }
+
+  runHeavyWorkload(key, priority, task) {
+    return getSchedulerWorkloadCoordinator(key).enqueue({ key, priority, task });
+  }
+
+  async runLightWorkload(key, task) {
+    if (this.lightWorkloads.has(key)) {
+      logger.info(`[SCHEDULER] ${key} ignorado: ciclo anterior ainda em execucao.`);
+      return { skipped: true, reason: 'LIGHT_WORKLOAD_ALREADY_RUNNING', key };
+    }
+    this.lightWorkloads.add(key);
+    try {
+      return await task();
+    } finally {
+      this.lightWorkloads.delete(key);
+    }
   }
 
   async init() {
@@ -81,17 +129,22 @@ class SchedulerService {
   // ✅ FIX: limpa TODOS os timers antes de reiniciar
   clearAll() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.futuresBootTimer) { clearTimeout(this.futuresBootTimer); this.futuresBootTimer = null; }
+    if (this.publicSpotBootTimer) { clearTimeout(this.publicSpotBootTimer); this.publicSpotBootTimer = null; }
+    if (this.traditionalBootTimer) { clearTimeout(this.traditionalBootTimer); this.traditionalBootTimer = null; }
     if (this.syncTimer) { clearInterval(this.syncTimer); this.syncTimer = null; }
     if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
     if (this.dailyHeartbeatTimer) { clearInterval(this.dailyHeartbeatTimer); this.dailyHeartbeatTimer = null; }
     if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
     if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
     if (this.radarTriggerTimer) { clearInterval(this.radarTriggerTimer); this.radarTriggerTimer = null; }
+    if (this.radarTelegramUpdateTimer) { clearInterval(this.radarTelegramUpdateTimer); this.radarTelegramUpdateTimer = null; }
     if (this.futuresFastDiscoveryTimer) { clearInterval(this.futuresFastDiscoveryTimer); this.futuresFastDiscoveryTimer = null; }
     if (this.publicSpotScanTimer) { clearInterval(this.publicSpotScanTimer); this.publicSpotScanTimer = null; }
     if (this.publicSpotRadarTimer) { clearInterval(this.publicSpotRadarTimer); this.publicSpotRadarTimer = null; }
     if (this.publicSpotRadarTriggerTimer) { clearInterval(this.publicSpotRadarTriggerTimer); this.publicSpotRadarTriggerTimer = null; }
     if (this.tradeMonitorTimer) { clearInterval(this.tradeMonitorTimer); this.tradeMonitorTimer = null; }
+    if (this.personalSpotMonitorTimer) { clearInterval(this.personalSpotMonitorTimer); this.personalSpotMonitorTimer = null; }
     if (this.positionReconcilerTimer) { clearInterval(this.positionReconcilerTimer); this.positionReconcilerTimer = null; }
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
     if (this.adaptiveBrainTimer) { clearInterval(this.adaptiveBrainTimer); this.adaptiveBrainTimer = null; }
@@ -112,18 +165,26 @@ class SchedulerService {
     this.scheduleNext();
 
     // Primeira varredura após 10s do boot
-    setTimeout(async () => {
+    this.futuresBootTimer = setTimeout(async () => {
       logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
-        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        const scanResult = await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
-        await publishSchedulerSignalFeed('futures', scanResult, 'scheduler_boot');
+        await this.runHeavyWorkload('scan:futures', WORKLOAD_PRIORITY.FUTURES_FAST, async () => {
+          const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+          const scanResult = await runRotatingScanner({
+            ...GLOBAL_AUTOSCAN_PROFILE,
+            mode: 'safe',
+            market: 'futures',
+            executeNexus: true,
+            source: 'scheduler_boot'
+          });
+          return publishSchedulerSignalFeed('futures', scanResult, 'scheduler_boot');
+        });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
       }
     }, 10000);
 
-    setTimeout(async () => {
+    this.publicSpotBootTimer = setTimeout(async () => {
       logger.info('[PUBLIC-SPOT] Servidor online. Iniciando primeira varredura Spot publica.');
       try {
         await this.runPublicSpotSignalScan('public_spot_boot');
@@ -132,7 +193,7 @@ class SchedulerService {
       }
     }, 70000);
 
-    setTimeout(async () => {
+    this.traditionalBootTimer = setTimeout(async () => {
       logger.info('[TRADITIONAL-MARKETS] Servidor online. Iniciando primeira varredura tradicional (Forex, Ações, Commodities).');
       try {
         const day = new Date().getDay();
@@ -141,19 +202,10 @@ class SchedulerService {
           logger.info('[TRADITIONAL-MARKETS] Fim de semana: mercados tradicionais fechados. Pulando boot scan.');
           return;
         }
-        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
         for (const traditionalMarket of ['forex', 'stock', 'commodity']) {
           try {
             logger.info(`[TRADITIONAL-MARKETS] Varrendo: ${traditionalMarket}`);
-            const scanResult = await runRotatingScanner({
-              mode: 'safe',
-              market: traditionalMarket,
-              executeNexus: false,
-              source: 'scheduler_traditional_boot',
-              isolated: true,
-              refreshUniverse: true
-            });
-            await publishSchedulerSignalFeed(traditionalMarket, scanResult, 'scheduler_traditional_boot');
+            await this.runTraditionalMarketScan(traditionalMarket, 'scheduler_traditional_boot');
           } catch (err) {
             logger.error(`[TRADITIONAL-MARKETS] Erro no boot scan ${traditionalMarket}: ${err.message}`);
           }
@@ -174,9 +226,17 @@ class SchedulerService {
       logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada (V2)...');
       this.status = 'SCANNING';
       try {
-        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        const scanResult = await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
-        await publishSchedulerSignalFeed('futures', scanResult, 'scheduler_scan');
+        await this.runHeavyWorkload('scan:futures', WORKLOAD_PRIORITY.FUTURES_MACRO, async () => {
+          const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+          const scanResult = await runRotatingScanner({
+            ...GLOBAL_AUTOSCAN_PROFILE,
+            mode: 'safe',
+            market: 'futures',
+            executeNexus: true,
+            source: 'scheduler_scan'
+          });
+          return publishSchedulerSignalFeed('futures', scanResult, 'scheduler_scan');
+        });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       } finally {
@@ -189,8 +249,10 @@ class SchedulerService {
     if (!this.syncTimer) {
       this.syncTimer = setInterval(async () => {
         try {
-          const { binanceExecutor } = await import('./binanceExecutor.js');
-          await binanceExecutor.syncPositions();
+          await this.runLightWorkload('positions:sync', async () => {
+            const { binanceExecutor } = await import('./binanceExecutor.js');
+            return binanceExecutor.syncPositions();
+          });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no syncPositions: ${e.message}`);
         }
@@ -213,8 +275,14 @@ class SchedulerService {
     if (!this.radarTimer) {
       this.radarTimer = setInterval(async () => {
         try {
-          const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'watcher', market: 'futures' });
+          await this.runHeavyWorkload('radar:futures:watcher', WORKLOAD_PRIORITY.FUTURES_WATCHER, async () => {
+            const { radarService } = await import('./scanner/radarService.js');
+            return radarService.scanRadar({
+              phase: 'watcher',
+              market: 'futures',
+              maxAssets: FUTURES_WATCHER_MAX_ASSETS
+            });
+          });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no Setup Watcher: ${e.message}`);
         }
@@ -225,36 +293,60 @@ class SchedulerService {
     if (!this.radarTriggerTimer) {
       this.radarTriggerTimer = setInterval(async () => {
         try {
-          const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'trigger', market: 'futures' });
+          await this.runHeavyWorkload('radar:futures:trigger', WORKLOAD_PRIORITY.FUTURES_TRIGGER, async () => {
+            const { radarService } = await import('./scanner/radarService.js');
+            return radarService.scanRadar({
+              phase: 'trigger',
+              market: 'futures',
+              maxAssets: FUTURES_TRIGGER_MAX_ASSETS
+            });
+          });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no Trigger Engine: ${e.message}`);
         }
       }, this.triggerEngineIntervalMs);
-      logger.info('[SCHEDULER] Trigger Engine Futures iniciado (60s).');
+      logger.info('[SCHEDULER] Trigger Engine Futures iniciado (5m, somente candles fechados).');
+    }
+
+    if (!this.radarTelegramUpdateTimer) {
+      const publishRadarObservationUpdates = async () => {
+        try {
+          await this.runLightWorkload('telegram:radar-watch-updates', async () => {
+            const { notifyDueRadarObservationUpdates } = await import('./signalTelegramAlertService.js');
+            const result = await notifyDueRadarObservationUpdates();
+            if (result.sent > 0) {
+              logger.info(`[SCHEDULER] ${result.sent} atualização(ões) de observação enviada(s) ao Telegram.`);
+            }
+            return result;
+          });
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro nas atualizações Telegram do Radar: ${e.message}`);
+        }
+      };
+      this.radarTelegramUpdateTimer = setInterval(publishRadarObservationUpdates, RADAR_TELEGRAM_UPDATE_INTERVAL_MS);
+      void publishRadarObservationUpdates();
+      logger.info('[SCHEDULER] Atualização Telegram de observações do Radar iniciada (verificação a cada 1m; envio após 30m).');
     }
 
     if (!this.futuresFastDiscoveryTimer) {
       this.futuresFastDiscoveryTimer = setInterval(async () => {
         try {
-          const { isRotatingScannerRunning, runRotatingScanner } = await import('./scanner/scannerV2.js');
-          if (isRotatingScannerRunning()) {
-            logger.info('[FAST-DISCOVERY] Varredura principal em andamento. Pulando ciclo rapido para evitar sobrecarga.');
-            return;
-          }
-          const scanResult = await runRotatingScanner({
-            ...GLOBAL_AUTOSCAN_PROFILE,
-            mode: 'safe',
-            market: 'futures',
-            executeNexus: true,
-            source: 'futures_fast_discovery',
+          await this.runHeavyWorkload('scan:futures', WORKLOAD_PRIORITY.FUTURES_FAST, async () => {
+            const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+            const scanResult = await runRotatingScanner({
+              ...GLOBAL_AUTOSCAN_PROFILE,
+              mode: 'safe',
+              market: 'futures',
+              executeNexus: true,
+              source: 'futures_fast_discovery',
+            });
+            return publishSchedulerSignalFeed('futures', scanResult, 'futures_fast_discovery');
           });
-          await publishSchedulerSignalFeed('futures', scanResult, 'futures_fast_discovery');
         } catch (e) {
           logger.error(`[FAST-DISCOVERY] Erro na descoberta rapida Futures: ${e.message}`);
         }
       }, this.futuresFastDiscoveryIntervalMs);
-      logger.info(`[SCHEDULER] Autoscan global Futures iniciado (${AUTO_SIGNAL_INTERVAL_MINUTES}m, sem execucao direta).`);
+      logger.info(`[SCHEDULER] Autoscan Futures 5m/15m iniciado (${this.futuresFastDiscoveryIntervalMs / 60000}m, com gates de plano, timing e risco).`);
     }
 
     if (!this.publicSpotScanTimer) {
@@ -271,8 +363,14 @@ class SchedulerService {
     if (!this.publicSpotRadarTimer) {
       this.publicSpotRadarTimer = setInterval(async () => {
         try {
-          const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'watcher', market: 'spot' });
+          await this.runHeavyWorkload('radar:spot:watcher', WORKLOAD_PRIORITY.PUBLIC_SPOT_WATCHER, async () => {
+            const { radarService } = await import('./scanner/radarService.js');
+            return radarService.scanRadar({
+              phase: 'watcher',
+              market: 'spot',
+              maxAssets: PUBLIC_SPOT_WATCHER_MAX_ASSETS
+            });
+          });
         } catch (e) {
           logger.error(`[PUBLIC-SPOT] Erro no Setup Watcher Spot: ${e.message}`);
         }
@@ -283,37 +381,58 @@ class SchedulerService {
     if (!this.publicSpotRadarTriggerTimer) {
       this.publicSpotRadarTriggerTimer = setInterval(async () => {
         try {
-          const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'trigger', market: 'spot', maxAssets: 3 });
+          await this.runHeavyWorkload('radar:spot:trigger', WORKLOAD_PRIORITY.PUBLIC_SPOT_TRIGGER, async () => {
+            const { radarService } = await import('./scanner/radarService.js');
+            return radarService.scanRadar({ phase: 'trigger', market: 'spot', maxAssets: 3 });
+          });
         } catch (e) {
           logger.error(`[PUBLIC-SPOT] Erro no Trigger Engine Spot: ${e.message}`);
         }
-      }, Math.max(this.triggerEngineIntervalMs * 5, 5 * 60 * 1000));
+      }, 5 * 60 * 1000);
       logger.info('[SCHEDULER] Trigger Engine Spot publico iniciado (5m, maximo 3 ativos, sem execucao real).');
     }
 
     if (!this.tradeMonitorTimer) {
       this.tradeMonitorTimer = setInterval(async () => {
         try {
-          const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
-          const { Trade } = await import('../models/Trade.js');
-          const openTrades = await Trade.find({ status: 'OPEN' });
-          
-          if (openTrades.length > 0) {
-            logger.info(`[SCHEDULER] Monitorando ${openTrades.length} trades abertas (Modo Direto)...`);
-            for (const trade of openTrades) {
-              try {
-                await tradeMonitorEngine.processSingleTrade(trade);
-              } catch (err) {
-                logger.error(`[SCHEDULER] Erro ao processar trade ${trade._id}: ${err.message}`);
+          await this.runLightWorkload('trades:monitor', async () => {
+            const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
+            const { Trade } = await import('../models/Trade.js');
+            const openTrades = await Trade.find({
+              status: 'OPEN',
+              executionScope: { $ne: 'PERSONAL_REAL' }
+            });
+
+            if (openTrades.length > 0) {
+              logger.info(`[SCHEDULER] Monitorando ${openTrades.length} trades abertas (Modo Direto)...`);
+              for (const trade of openTrades) {
+                try {
+                  await tradeMonitorEngine.processSingleTrade(trade);
+                } catch (err) {
+                  logger.error(`[SCHEDULER] Erro ao processar trade ${trade._id}: ${err.message}`);
+                }
               }
             }
-          }
+          });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no TradeMonitorEngine local: ${e.message}`);
         }
       }, 60000);
       logger.info('[SCHEDULER] TradeMonitorEngine LOCAL iniciado (1m). Sem Redis/BullMQ.');
+    }
+
+    if (!this.personalSpotMonitorTimer) {
+      this.personalSpotMonitorTimer = setInterval(async () => {
+        try {
+          await this.runLightWorkload('trades:personal-spot-monitor', async () => {
+            const { monitorPersonalSpotOpenTrades } = await import('./personalSpotExecutionService.js');
+            return monitorPersonalSpotOpenTrades();
+          });
+        } catch (e) {
+          logger.error(`[PERSONAL-SPOT] Erro no monitor pessoal Spot: ${e.message}`);
+        }
+      }, 30 * 1000);
+      logger.info('[SCHEDULER] Monitor pessoal Spot iniciado (30s, OCO e saldo isolados por usuario).');
     }
 
     if (isSimulatedNexusAuditEnabled() && !this.simulatedAuditMonitorTimer) {
@@ -345,8 +464,10 @@ class SchedulerService {
     if (!this.positionReconcilerTimer) {
       this.positionReconcilerTimer = setInterval(async () => {
         try {
-          const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
-          await tradeMonitorEngine.reconcilePositions();
+          await this.runLightWorkload('positions:reconcile', async () => {
+            const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
+            return tradeMonitorEngine.reconcilePositions();
+          });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no PositionReconciler: ${e.message}`);
         }
@@ -363,11 +484,13 @@ class SchedulerService {
     if (!this.overviewTimer) {
       this.overviewTimer = setInterval(async () => {
         try {
-          const { getOverviewData } = await import('../controllers/marketController.js');
-          const data = await getOverviewData();
-          const { webSocketService } = await import('./websocket/index.js');
-          webSocketService.sendMarketOverview(data);
-          logger.info('📊 [SCHEDULER] Market Overview broadcasted via WS.');
+          await this.runLightWorkload('market:overview', async () => {
+            const { getOverviewData } = await import('../controllers/marketController.js');
+            const data = await getOverviewData();
+            const { webSocketService } = await import('./websocket/index.js');
+            webSocketService.sendMarketOverview(data);
+            logger.info('📊 [SCHEDULER] Market Overview broadcasted via WS.');
+          });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no overviewTimer: ${e.message}`);
         }
@@ -381,10 +504,7 @@ class SchedulerService {
         const now = new Date();
         if (now.getUTCHours() === 9 && now.getUTCMinutes() < 15) {
           try {
-            // 💸 DISTRIBUIÇÃO DIÁRIA DE CRÉDITOS (RENOVAÇÃO)
-            const { UserCredit } = await import('../models/UserCredit.js');
-            const result = await UserCredit.updateMany({}, { $inc: { monthlyCredits: 7 } });
-            logger.info(`[SAAS] Bônus Diário: ${result.modifiedCount} usuários receberam +7 Nexus Credits.`);
+            // O reset diário e distribuição de créditos agora ocorrem de forma atômica sob demanda via getOrCreateWallet e refreshDailyCredits.
 
             const status = riskGuard.getRiskStatus();
             const openTrades = await Trade.countDocuments({ status: 'OPEN' });
@@ -452,20 +572,10 @@ class SchedulerService {
           }
 
           logger.info('[SCHEDULER] Iniciando varredura em background dos mercados tradicionais...');
-          const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-
           for (const traditionalMarket of ['forex', 'stock', 'commodity']) {
             try {
               logger.info(`[SCHEDULER] Varrendo segmento tradicional: ${traditionalMarket}`);
-              const scanResult = await runRotatingScanner({
-                mode: 'safe',
-                market: traditionalMarket,
-                executeNexus: false,
-                source: 'scheduler_traditional_scan',
-                isolated: true,
-                refreshUniverse: true
-              });
-              await publishSchedulerSignalFeed(traditionalMarket, scanResult, 'scheduler_traditional_scan');
+              await this.runTraditionalMarketScan(traditionalMarket, 'scheduler_traditional_scan');
             } catch (err) {
               logger.error(`[SCHEDULER] Erro ao varrer mercado ${traditionalMarket}: ${err.message}`);
             }
@@ -574,10 +684,27 @@ class SchedulerService {
           logger.error(`[SCHEDULER] Erro ao rodar arquivamento programado: ${e.message}`);
         }
       }
+
+      // Monitoramento reativo da quota de banco (MongoDB Atlas M0)
+      try {
+        const { getDbQuotaStatus, runArchivalCycle } = await import('./dbArchiveService.js');
+        const quota = await getDbQuotaStatus();
+        if (quota.usagePercent >= 85) {
+          logger.warn(`⚠️ [SCHEDULER] Quota do MongoDB Atlas atingiu nível crítico: ${quota.usagePercent}% (${quota.alertLevel}). Disparando arquivamento reativo imediato!`);
+          let urgentOptions = {};
+          if (quota.usagePercent >= 95) {
+            logger.error(`🚨 [SCHEDULER] Nível de cota severo (>=95%). Reduzindo limites para limpeza agressiva.`);
+            urgentOptions = { urgent: true };
+          }
+          await runArchivalCycle(urgentOptions);
+        }
+      } catch (e) {
+        logger.error(`[SCHEDULER] Erro ao verificar quota ou rodar arquivamento reativo: ${e.message}`);
+      }
     };
     // Check every 10 minutes
     this.dailyArchivalTimer = setInterval(checkAndRun, 10 * 60 * 1000);
-    logger.info('📦 [SCHEDULER] Agendador diário do arquivador de dados iniciado (checa às 01:00 AM).');
+    logger.info('📦 [SCHEDULER] Agendador diário do arquivador de dados iniciado (checa às 01:00 AM e monitora quota).');
   }
 
   async setAndrosIntelligentEnabled(enabled) {
@@ -595,21 +722,52 @@ class SchedulerService {
 
     this.publicSpotScanRunning = true;
     try {
-      const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-      const scanResult = await runRotatingScanner({
-        ...GLOBAL_AUTOSCAN_PROFILE,
-        mode: 'safe',
-        market: 'spot',
-        executeNexus: false,
-        source,
-        isolated: true,
-        refreshUniverse: true
+      return await this.runHeavyWorkload('scan:spot', WORKLOAD_PRIORITY.PUBLIC_SPOT, async () => {
+        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+        const scanResult = await runRotatingScanner({
+          ...GLOBAL_AUTOSCAN_PROFILE,
+          fastDiscoveryLimit: PUBLIC_SPOT_SCAN_MAX_ASSETS,
+          mode: 'safe',
+          market: 'spot',
+          executeNexus: false,
+          source,
+          isolated: true,
+          refreshUniverse: true
+        });
+        await publishSchedulerSignalFeed('spot', scanResult, source);
+        // Isolated personal executor: it only consumes already-locked Spot
+        // contracts and never changes the public Radar/Auto Signals decision.
+        try {
+          const { runPersonalSpotAutoExecution } = await import('./personalSpotExecutionService.js');
+          const personalExecution = await runPersonalSpotAutoExecution(scanResult, source);
+          scanResult.personalSpotExecution = personalExecution;
+        } catch (error) {
+          logger.error(`[PERSONAL-SPOT] Ciclo pessoal falhou sem afetar o scan publico: ${error.message}`);
+          scanResult.personalSpotExecution = { success: false, reason: 'PERSONAL_SPOT_SCHEDULER_ERROR' };
+        }
+        return scanResult;
       });
-      await publishSchedulerSignalFeed('spot', scanResult, source);
-      return scanResult;
     } finally {
       this.publicSpotScanRunning = false;
     }
+  }
+
+  async runTraditionalMarketScan(market, source) {
+    return this.runHeavyWorkload(`scan:traditional:${market}`, WORKLOAD_PRIORITY.TRADITIONAL, async () => {
+      const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+      const scanResult = await runRotatingScanner({
+        mode: 'safe',
+        market,
+        executeNexus: false,
+        source,
+        isolated: true,
+        refreshUniverse: true,
+        fastDiscovery: true,
+        fastDiscoveryLimit: TRADITIONAL_SCAN_MAX_ASSETS
+      });
+      await publishSchedulerSignalFeed(market, scanResult, source);
+      return scanResult;
+    });
   }
 
   async updateInterval(minutes) {
@@ -644,6 +802,7 @@ class SchedulerService {
         publicSpotRadar: Boolean(this.publicSpotRadarTimer),
         publicSpotRadarTrigger: Boolean(this.publicSpotRadarTriggerTimer),
         tradeMonitor: Boolean(this.tradeMonitorTimer),
+        personalSpotMonitor: Boolean(this.personalSpotMonitorTimer),
         positionReconciler: Boolean(this.positionReconcilerTimer),
         overview: Boolean(this.overviewTimer),
         adaptiveBrain: Boolean(this.adaptiveBrainTimer),
@@ -666,6 +825,13 @@ class SchedulerService {
         androsIntelligentMaxAssetsPerCycle: getAndrosIntelligentMaxAssetsPerCycle(),
         androsIntelligentAssetConcurrency: getAndrosIntelligentAssetConcurrency(),
         simulatedNexusAuditEnabled: isSimulatedNexusAuditEnabled()
+      },
+      workload: {
+        ...schedulerWorkloadCoordinator.getStatus(),
+        lanes: {
+          discovery: schedulerWorkloadCoordinator.getStatus(),
+          futuresTrigger: futuresTriggerWorkloadCoordinator.getStatus()
+        }
       }
     };
   }

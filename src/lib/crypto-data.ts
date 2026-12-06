@@ -1,4 +1,35 @@
 import { formatAssetPrice } from "./price-format";
+import type { SmartMoneyChartData } from './chart-types';
+import type { ValidationMapLike } from './validation-map-annotations';
+import type { RadarMemoryContext } from './radar-context-types';
+
+interface MultiTimeframeComposite {
+  signal?: string;
+  executionTimeframe?: string;
+  timeframes?: Array<{
+    timeframe: string;
+    signal?: string | { direction?: string; entryStatus?: string; status?: string };
+    confidence?: number;
+    isExecutionTimeframe?: boolean;
+  }>;
+}
+
+interface ValidationPlan {
+  nextCheckTimeframe?: string;
+  decisionNow?: string;
+  waitReason?: string;
+  longScenario?: { label?: string; triggerText?: string; invalidationText?: string };
+  shortScenario?: { label?: string; triggerText?: string; invalidationText?: string };
+  rangePlan?: { text?: string };
+}
+
+export interface PatternLifecycle {
+  state?: string;
+  breakLevel?: number;
+  requiresBreak?: boolean;
+  requiresRetestOrAcceptance?: boolean;
+  visualOnlyReason?: string;
+}
 
 export type Signal = "Long" | "Short" | "Aguardar";
 export type RiskLevel = "Baixo" | "Médio" | "Alto";
@@ -20,7 +51,7 @@ export interface PatternDetected {
   confirmed?: boolean;
   tradable?: boolean;
   visualOnly?: boolean;
-  lifecycle?: any;
+  lifecycle?: PatternLifecycle;
 }
 
 export interface MarketScenario {
@@ -37,7 +68,7 @@ export interface MarketStructure {
 
 export interface SetupIdentified {
   name: string;
-  status: "Confirmado" | "Aguardando" | "Fraco";
+  status: "Confirmado" | "Aguardando" | "Fraco" | "Ativo";
   description: string;
 }
 
@@ -102,7 +133,7 @@ export type MarketType = "futures" | "spot" | "forex" | "stock" | "commodity";
 
 export interface SignalJustification {
   headline: string;
-  probability: number;
+  technicalScore: number;
   confidenceLevel: "Alta" | "Média" | "Baixa" | "Ignorado";
   indicators: string[];
   riskNote: string;
@@ -125,7 +156,9 @@ export interface DetailedAnalysis {
   indicatorExplanations?: string[];
   tradeContextLabel?: string;
   tradeContextWarning?: string;
-  [key: string]: any;
+  summary?: string;
+  validationMap?: ValidationMapLike;
+  [key: string]: unknown;
 }
 
 export interface CockpitData {
@@ -181,8 +214,8 @@ export interface BacktestStats {
   topPerformer?: string;
   sampleWarning?: string | null;
   message?: string;
-  scoreBuckets?: Record<string, any>;
-  walkForward?: any;
+  scoreBuckets?: Record<string, unknown>;
+  walkForward?: unknown;
   recentSuccess?: Array<{ date: string | null; symbol: string; type: string; outcome: string; profit: number | null }>;
 }
 
@@ -226,14 +259,14 @@ export interface OrderBookAnalysis {
 }
 
 export interface InstitutionalFlow {
-  long: any;
-  short: any;
-  adx: any;
+  long: { percentage?: number; strength?: string };
+  short: { percentage?: number; strength?: string };
+  adx: { value?: number; interpretation?: string };
   cvd?: number;
   cvdStatus?: string;
   flowLabel?: string;
   volumeMomentum?: number;
-  orderFlow?: any;
+  orderFlow?: unknown;
   orderBook?: OrderBookAnalysis;
 }
 
@@ -250,7 +283,7 @@ export interface MarketRegimeModule {
   reasons: string[];
   invalidations?: string[];
   appliedInvalidations?: Array<{ reason: string; cap?: number; status?: string; hard?: boolean }>;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface MarketRegimeAnalysis {
@@ -296,10 +329,17 @@ export interface MarketRegimeAnalysis {
 }
 
 export interface CryptoAsset {
+  timeframe?: string;
+  chartIndicatorSnapshot?: import('./official-indicator-snapshot').OfficialIndicatorSnapshot | null;
+  auxiliaryOpinion?: import('./chart-types').OfficialChartAnalysis['auxiliaryOpinion'];
   institutionalFlow?: InstitutionalFlow;
   marketRegime?: MarketRegimeAnalysis;
-  hybridTrigger?: any;
-  scannerEquivalence?: any;
+  hybridTrigger?: { allowed?: boolean; reason?: string };
+  scannerEquivalence?: {
+    manual?: { requestedTimeframe?: string; rawSignal?: string; dominantRegime?: string };
+    scannerLike?: { rawSignal?: string; dominantRegime?: string };
+    scannerPolicy?: { scannerWouldAnalyze?: boolean; structurePrefilter?: { reason?: string } };
+  };
   sessionInfo?: SessionInfo;
   marketType: MarketType;
   symbol: string;
@@ -312,9 +352,22 @@ export interface CryptoAsset {
   setupQuality?: string;
   scoreBucket?: string;
   isExecutable?: boolean;
+  dataQualityGate?: { executionAllowed?: boolean };
+  inputDataQuality?: {
+    requiredTimeframes?: string[];
+    timeframes?: Record<string, { lastClosedAt?: number | null }>;
+  };
+  finalExecutionDecision?: {
+    authority?: string;
+    status?: string;
+    direction?: string;
+    isExecutable?: boolean;
+    fullAuthorized?: boolean;
+    scoutAuthorized?: boolean;
+  };
   blockedByGuard?: boolean;
   guardReason?: string;
-  guards?: any;
+  guards?: Record<string, unknown>;
   executionBlockers?: string[];
   executionWarnings?: string[];
   manualEntryVerdict?: {
@@ -327,6 +380,12 @@ export interface CryptoAsset {
     invalidationPrice: number | null;
     triggerPrice: number | null;
     riskWarning: string | null;
+  };
+  tradePlan?: {
+    entry?: { price?: number | null; status?: string };
+    stop?: { price?: number | null; valid?: boolean };
+    targets?: Array<{ level?: number; price?: number | null; executable?: boolean }>;
+    planExecutionApproved?: boolean;
   };
   scoreBreakdown?: Array<{ points: number; reason: string }>;
   confidenceScore: number;
@@ -345,7 +404,7 @@ export interface CryptoAsset {
   adx: number;
   bollingerPosition: string;
   obv: string;
-  timeframeConsensus: { weekly: Signal; daily: Signal; h4: Signal; h1: Signal };
+  timeframeConsensus: { weekly: Signal; daily: Signal; h4: Signal; h1: Signal; m5?: Signal; m15?: Signal; composite?: Signal };
   chartAnalysis?: string;
   entryPrice?: number;
   takeProfit1?: number;
@@ -387,9 +446,9 @@ export interface CryptoAsset {
     confirmed: boolean;
     tradable?: boolean;
     visualOnly?: boolean;
-    lifecycle?: any;
+    lifecycle?: PatternLifecycle;
     description?: string;
-    details: any;
+    details: unknown;
     imageUrl: string | null;
     chartSvg: string | null;
     timeframe: string;
@@ -406,7 +465,7 @@ export interface CryptoAsset {
     trigger?: number | null;
     invalidation?: number | null;
     reasons?: string[];
-    details?: any;
+    details?: unknown;
     chartSvg?: string | null;
     imageUrl?: string | null;
     timeframe: string;
@@ -414,10 +473,28 @@ export interface CryptoAsset {
   exchangeSource?: string;
   fallbackActive?: boolean;
   gatekeeperRejected?: boolean;
-  smartMoneyData?: any;
-  fundamentals?: any;
+  smartMoneyData?: SmartMoneyChartData;
+  fundamentals?: unknown;
   reason?: string;
-  [key: string]: any;
+  rawSignal?: string;
+  executionTF?: string;
+  validationMap?: ValidationMapLike;
+  result?: { validationMap?: ValidationMapLike };
+  validationMapStatus?: string;
+  analysisStatus?: string;
+  validationMapMessage?: string;
+  message?: string;
+  visualReplayDataUri?: string;
+  isMultiTimeframe?: boolean;
+  analyses?: Record<string, CryptoAsset>;
+  summary?: string;
+  radarContext?: RadarMemoryContext;
+  multiTimeframeComposite?: MultiTimeframeComposite;
+  manualMultiTimeframe?: MultiTimeframeComposite;
+  multiTFConfluence?: { composite?: MultiTimeframeComposite };
+  candlestickPatterns?: CryptoAsset['detectedCandlesticks'];
+  validationPlan?: ValidationPlan;
+  volumeProfile?: unknown;
 }
 
 /**
@@ -435,7 +512,7 @@ export const DEFAULT_ASSET: CryptoAsset = {
   signalReason: "Aguardando dados...",
   signalJustification: {
     headline: "Análise em processamento",
-    probability: 0,
+    technicalScore: 0,
     confidenceLevel: "Ignorado",
     indicators: [],
     riskNote: "",
@@ -481,7 +558,7 @@ export const DEFAULT_ASSET: CryptoAsset = {
 
 export const mockCryptoAssets: CryptoAsset[] = [];
 
-const ensureArray = (value: any) => Array.isArray(value) ? value : [];
+const ensureArray = <T>(value: T[] | null | undefined): T[] => Array.isArray(value) ? value : [];
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {
   return new Array(points).fill(base);
@@ -541,8 +618,22 @@ export function getSignalBgClass(signal: Signal): string {
   }
 }
 
-export function normalizeCryptoAsset(data: any): CryptoAsset {
-  if (!data) return DEFAULT_ASSET;
+type NormalizationInput = Omit<Partial<CryptoAsset>, 'price' | 'entryPrice' | 'change24h' | 'potentialMove' | 'confidenceScore' | 'signal'> & {
+  price?: number | string;
+  entryPrice?: number | string;
+  change24h?: number | string;
+  potentialMove?: number | string;
+  confidenceScore?: number | string;
+  signal?: string | { direction?: string; reason?: string };
+  signal_v1?: Signal;
+  reason_v1?: string;
+  indicators_v1?: { rsi?: number };
+  identification?: unknown;
+};
+
+export function normalizeCryptoAsset(value: unknown): CryptoAsset {
+  if (!value) return DEFAULT_ASSET;
+  const data = value as NormalizationInput;
   const base = { ...DEFAULT_ASSET, ...data };
   base.signalJustification = {
     ...DEFAULT_ASSET.signalJustification,
@@ -594,14 +685,14 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
     };
   }
   if (data.marketType) base.marketType = data.marketType;
-  base.price = typeof data.price === 'number' ? data.price : parseFloat(data.price || 0);
-  base.entryPrice = typeof data.entryPrice === 'number' ? data.entryPrice : parseFloat(data.entryPrice || 0);
-  base.change24h = typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0);
-  base.potentialMove = typeof data.potentialMove === 'number' ? data.potentialMove : parseFloat(data.potentialMove || 0);
-  base.confidenceScore = typeof data.confidenceScore === 'number' ? data.confidenceScore : parseInt(data.confidenceScore || 0);
+  base.price = typeof data.price === 'number' ? data.price : parseFloat(String(data.price || 0));
+  base.entryPrice = typeof data.entryPrice === 'number' ? data.entryPrice : parseFloat(String(data.entryPrice || 0));
+  base.change24h = typeof data.change24h === 'number' ? data.change24h : parseFloat(String(data.change24h || 0));
+  base.potentialMove = typeof data.potentialMove === 'number' ? data.potentialMove : parseFloat(String(data.potentialMove || 0));
+  base.confidenceScore = typeof data.confidenceScore === 'number' ? data.confidenceScore : parseInt(String(data.confidenceScore || 0));
 
   if (data.identification || data.signal_v1) {
-    const sig = data.signal || {};
+    const sig = (data.signal || {}) as { direction?: string; reason?: string };
     const trade = data.tradeStrategy || {};
     base.signal = data.signal_v1 || (sig.direction === 'LONG' ? 'Long' : sig.direction === 'SHORT' ? 'Short' : 'Aguardar');
     base.signalReason = data.reason_v1 || sig.reason || "";

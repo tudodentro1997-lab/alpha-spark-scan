@@ -13,6 +13,7 @@ const round1 = value => Number((Number(value || 0)).toFixed(1));
 const round2 = value => Number((Number(value || 0)).toFixed(2));
 
 function num(value, fallback = 0) {
+  if (value == null || typeof value === 'boolean' || typeof value === 'object' || (typeof value === 'string' && !value.trim())) return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -122,8 +123,8 @@ function buildFrameMetrics(klines = []) {
   const adx = calcADX(candles);
   const bb = calcBollingerBands(closes);
   const vwap = calcVWAP(candles);
-  const vwapDistancePct = vwap?.vwap ? ((last.close - vwap.vwap) / vwap.vwap) * 100 : 0;
-  const ema21DistanceAtr = atr > 0 && ema21 > 0 ? Math.abs(last.close - ema21) / atr : 0;
+  const vwapDistancePct = vwap?.vwap ? ((last.close - vwap.vwap) / vwap.vwap) * 100 : null;
+  const ema21DistanceAtr = atr > 0 && ema21 > 0 ? Math.abs(last.close - ema21) / atr : null;
   const volumeRatio = avgVol20 > 0 ? last.volume / avgVol20 : 0;
   const volumeDry = avgVol40 > 0 && avgVol10 <= avgVol40 * 0.86;
   const rangeContracting = avgRange60 > 0 && avgRange20 <= avgRange60 * 0.72;
@@ -148,8 +149,8 @@ function buildFrameMetrics(klines = []) {
     rsi,
     macdHistogram: histNow,
     macdSlope,
-    adx: adx?.value || 0,
-    adxRising: Number(adx?.value || 0) > Number(adx?.prevValue || 0),
+    adx: adx?.value ?? null,
+    adxRising: Number.isFinite(adx?.value) && Number.isFinite(adx?.prevValue) && adx.value > adx.prevValue,
     atr,
     ema9,
     ema21,
@@ -201,18 +202,18 @@ function scoreFrame(frame, direction) {
   const bullish = direction === 'LONG';
   const brokeEdge = bullish ? frame.brokeUp : frame.brokeDown;
   const valueHold = bullish
-    ? frame.close >= frame.ema21 || frame.vwapDistancePct >= -0.25
-    : frame.close <= frame.ema21 || frame.vwapDistancePct <= 0.25;
-  const emaStack = bullish
+    ? (Number.isFinite(frame.ema21) && frame.close >= frame.ema21) || (Number.isFinite(frame.vwapDistancePct) && frame.vwapDistancePct >= -0.25)
+    : (Number.isFinite(frame.ema21) && frame.close <= frame.ema21) || (Number.isFinite(frame.vwapDistancePct) && frame.vwapDistancePct <= 0.25);
+  const emaStack = [frame.ema9, frame.ema21, frame.ema50].every(Number.isFinite) && (bullish
     ? frame.ema9 >= frame.ema21 && frame.ema21 >= frame.ema50
-    : frame.ema9 <= frame.ema21 && frame.ema21 <= frame.ema50;
+    : frame.ema9 <= frame.ema21 && frame.ema21 <= frame.ema50);
   const momentumOk = bullish
     ? frame.macdHistogram > 0 || frame.macdSlope > 0
     : frame.macdHistogram < 0 || frame.macdSlope < 0;
   const rsiHealthy = bullish
     ? frame.rsi >= 45 && frame.rsi <= 72
     : frame.rsi <= 55 && frame.rsi >= 28;
-  const rsiExtreme = bullish ? frame.rsi >= 76 : frame.rsi <= 24;
+  const rsiExtreme = Number.isFinite(frame.rsi) && (bullish ? frame.rsi >= 76 : frame.rsi <= 24);
   const displacement = frame.bodyRatio >= 0.52 &&
     frame.volumeRatio >= 1.05 &&
     (brokeEdge || Math.abs(frame.change6) >= 0.65);
@@ -233,7 +234,7 @@ function scoreFrame(frame, direction) {
   if (frame.volumeDry) compression += 22;
   if (edgePressure) compression += 18;
   if (Math.abs(frame.change12) <= 1.2) compression += 10;
-  if (frame.adx < 22) compression += 10;
+  if (Number.isFinite(frame.adx) && frame.adx < 22) compression += 10;
   compression = clamp(compression, 0, 100);
 
   let ignition = 0;
@@ -496,9 +497,9 @@ export function analyzeMovementLifecycle({
           direction: row.metrics.direction,
           close: round2(row.metrics.close),
           rsi: round1(row.metrics.rsi),
-          adx: round1(row.metrics.adx),
-          ema21DistanceAtr: round2(row.metrics.ema21DistanceAtr),
-          vwapDistancePct: round2(row.metrics.vwapDistancePct),
+          adx: row.metrics.adx == null ? null : round1(row.metrics.adx),
+          ema21DistanceAtr: row.metrics.ema21DistanceAtr == null ? null : round2(row.metrics.ema21DistanceAtr),
+          vwapDistancePct: row.metrics.vwapDistancePct == null ? null : round2(row.metrics.vwapDistancePct),
           volumeRatio: round2(row.metrics.volumeRatio),
           change12: round2(row.metrics.change12),
           scores: row.scores
@@ -506,6 +507,37 @@ export function analyzeMovementLifecycle({
       ]))
     }
   };
+}
+
+// Observational mapping only: this never grants or changes execution authority.
+export function buildMovementStageObservation({ enabled = false, lifecycle, timing, dataQuality, dataQualityGate, collection } = {}) {
+  if (enabled !== true) return null;
+  const required = dataQuality?.requiredTimeframes;
+  const identityKey = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const provenanceValid = Array.isArray(required) && required.length > 0 && required.every(tf => {
+    const row = dataQuality.timeframes?.[tf], source = collection?.[tf];
+    return row?.identityValid === true && row?.absoluteFresh === true && row?.integritySafe === true &&
+      Number.isFinite(row.lastClosedAt) && row.lastClosedAt <= dataQuality.decisionAt &&
+      source?.exchange && source.exchange === dataQuality.exchange && source.marketType && source.marketType === dataQuality.marketType &&
+      source.symbol && identityKey(source.symbol) === identityKey(dataQuality.symbol) &&
+      Number.isFinite(source.requestedAt) && Number.isFinite(source.receivedAt) &&
+      source.requestedAt <= source.receivedAt && source.receivedAt <= dataQuality.decisionAt;
+  });
+  const dataValid = dataQuality?.executionAllowed === true && dataQualityGate?.executionAllowed === true && Number.isFinite(dataQuality?.decisionAt) &&
+    Array.isArray(dataQuality?.hardBlockers) && dataQuality.hardBlockers.length === 0 && provenanceValid;
+  const stages = { COMPRESSION: 'PREPARATION', IGNITION: 'STARTED', EARLY_EXPANSION: 'STARTED',
+    CONTINUATION_ENTRY: 'CONTINUATION', EXTENDED_MOVE: 'EXTENDED_TREND', EXHAUSTION: 'POSSIBLE_EXHAUSTION',
+    REVERSAL_WATCH: 'REVERSAL_CANDIDATE' };
+  const available = dataValid && lifecycle?.available === true;
+  const stage = !dataValid ? 'INSUFFICIENT_DATA' : available ? (stages[lifecycle.phase] || 'UNKNOWN') : 'UNKNOWN';
+  const trendDirection = available && ['LONG', 'SHORT'].includes(lifecycle.direction) ? lifecycle.direction : 'UNKNOWN';
+  const entryCondition = dataValid && timing?.available === true && timing.blocked === true && timing.action === 'WAIT_PULLBACK'
+    ? 'WAIT_PULLBACK' : 'NOT_EVALUATED';
+  return { version: 'movement-stage-observation-v1', stage, trendDirection, entryCondition,
+    technicalConfirmation: 'NOT_EVALUATED', operational: false, executionPermission: 'NOT_EVALUATED',
+    decisionAt: dataValid ? dataQuality.decisionAt : null,
+    sourcePhase: available ? lifecycle.phase : null, sourceTiming: dataValid && timing?.available === true ? timing.phase : null,
+    reasons: dataValid ? [] : ['DATA_QUALITY_UNAVAILABLE_OR_BLOCKED'] };
 }
 
 function buildNextTrigger({ phase, direction }) {

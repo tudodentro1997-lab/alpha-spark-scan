@@ -1,4 +1,5 @@
 import * as indicators from './indicators.js';
+import { usableCvdEvidence } from './cvdEvidence.js';
 
 const VERSION = 'market-regime-engine-v2';
 const POLICY_VERSION = 'regime-policy-v1';
@@ -246,7 +247,7 @@ function buildFeatures(input = {}) {
     mtf: input.multiTimeframeComposite || {},
     earlyMove: input.earlyMove || null,
     movementLifecycle: input.movementLifecycle || null,
-    realCvd: input.realCvd || null,
+    realCvd: usableCvdEvidence(input.realCvd, { now: input.asOfTime ?? Date.now() }),
     orderFlow: input.derivatives?.orderFlow || {}
   };
 }
@@ -380,6 +381,13 @@ function evaluateTrendContinuation(f) {
   });
 }
 
+export function isSweepAligned(direction, sweeps = []) {
+  const normalizedDirection = String(direction || '').toUpperCase();
+  const types = Array.isArray(sweeps) ? sweeps.map(sweep => String(sweep?.type || '').toUpperCase()) : [];
+  return (normalizedDirection === 'LONG' && types.some(type => type.includes('BULLISH'))) ||
+    (normalizedDirection === 'SHORT' && types.some(type => type.includes('BEARISH')));
+}
+
 function evaluateReversal(f) {
   const rsiValue = Number(f.rsi);
   const hasRsi = f.hasRsi && Number.isFinite(rsiValue);
@@ -408,7 +416,7 @@ function evaluateReversal(f) {
           : (rsiShort && !rsiLong) || (bearishCandlestickContext && !bullishCandlestickContext)
             ? 'SHORT'
             : 'NEUTRAL';
-  const relevantSweep = direction === 'LONG' ? f.hasBullishSweep : direction === 'SHORT' ? f.hasBearishSweep : false;
+  const relevantSweep = isSweepAligned(direction, f.stage2?.sweeps || []);
   const relevantChoch = f.stage1.choch === true &&
     (!chochDirection || chochDirection === String(direction || '').toLowerCase());
   const rejection = direction === 'LONG' ? f.lowerWickRatio >= 0.45 : direction === 'SHORT' ? f.upperWickRatio >= 0.45 : false;

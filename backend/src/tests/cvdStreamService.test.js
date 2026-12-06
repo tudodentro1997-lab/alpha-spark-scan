@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.CVD_DISABLE_AUTOSTART = 'true';
-const { CvdStreamService } = await import('../services/cvdStreamService.js');
+const { CvdStreamService, shouldAutoStartCvd } = await import('../services/cvdStreamService.js');
 
 class FakeWebSocket {
     static CONNECTING = 0;
@@ -45,6 +45,12 @@ function createService(settingsProvider) {
         startTimers: false
     });
 }
+
+test('CVD nao inicia conexao persistente dentro do runner de testes', () => {
+    assert.equal(shouldAutoStartCvd({ NODE_TEST_CONTEXT: 'child-v8' }), false);
+    assert.equal(shouldAutoStartCvd({ CVD_DISABLE_AUTOSTART: 'true' }), false);
+    assert.equal(shouldAutoStartCvd({}), true);
+});
 
 test('CVD aguarda nova conexao aberta quando o socket muda durante a sincronizacao', async () => {
     const settingsGate = deferred();

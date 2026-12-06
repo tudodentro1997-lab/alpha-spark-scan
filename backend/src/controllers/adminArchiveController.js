@@ -4,7 +4,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { ArchiveIndex } from '../models/ArchiveIndex.js';
-import { runArchivalCycle, restoreArchive } from '../services/dbArchiveService.js';
+import { runArchivalCycle, restoreArchive, getDbQuotaStatus } from '../services/dbArchiveService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,22 +14,8 @@ export async function getArchivesList(req, res, next) {
   try {
     const list = await ArchiveIndex.find().sort({ createdAt: -1 });
     
-    // Get database size statistics
-    let dbStats = { dataSize: 0, storageSize: 0, indexSize: 0 };
-    if (mongoose.connection.readyState === 1) {
-      try {
-        const stats = await mongoose.connection.db.stats();
-        dbStats = {
-          dataSize: stats.dataSize || 0,
-          storageSize: stats.storageSize || 0,
-          indexSize: stats.indexSize || 0,
-          collections: stats.collections || 0,
-          objects: stats.objects || 0
-        };
-      } catch (err) {
-        logger.warn(`[ARCHIVE-CTRL] Falha ao coletar estatísticas do MongoDB: ${err.message}`);
-      }
-    }
+    // Get database size quota statistics
+    const quotaStatus = await getDbQuotaStatus();
 
     // Calculate sum of file sizes
     const totalSavedSpace = list.reduce((sum, item) => sum + (item.fileSize || 0), 0);
@@ -38,7 +24,7 @@ export async function getArchivesList(req, res, next) {
       success: true,
       data: {
         archives: list,
-        dbStats,
+        quotaStatus,
         totalSavedSpace
       }
     });

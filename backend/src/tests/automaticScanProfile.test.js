@@ -11,6 +11,7 @@ describe('automaticScanProfile', () => {
     assert.equal(GLOBAL_AUTOSCAN_PROFILE.fastDiscovery, true);
     assert.equal(GLOBAL_AUTOSCAN_PROFILE.respectFocus, false);
     assert.equal(GLOBAL_AUTOSCAN_PROFILE.fastDiscoveryLimit, GLOBAL_AUTOSCAN_LIMIT);
+    assert.equal(GLOBAL_AUTOSCAN_PROFILE.autoscan5mMode, 'operational');
     assert.ok(GLOBAL_AUTOSCAN_LIMIT >= 10);
     assert.ok(GLOBAL_AUTOSCAN_LIMIT <= 120);
   });

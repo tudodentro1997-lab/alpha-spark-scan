@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
 import { sendError } from '../utils/response.js';
 
 // ╔══════════════════════════════════════════════════════════════════╗
@@ -17,22 +18,104 @@ function authKeyGenerator(req) {
 }
 
 /** Extrai chave composta userId+IP para rate limiters de análise */
-function userKeyGenerator(req) {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+export function userKeyGenerator(req) {
+  const signedKey = apiBudgetKey(req);
+  if (signedKey.startsWith('user:')) return signedKey;
   const uid = req.user?.uid || req.user?.email || 'anon';
-  return `${ip}:${uid}`;
+  return uid === 'anon' ? signedKey : `user:${uid}`;
+}
+
+const DEDICATED_ANALYSIS_ROUTES = new Set([
+  '/api/market/analyze',
+  '/api/market/chart-screenshot',
+  '/api/market/scan',
+  '/api/market/scan-icos',
+  '/api/market/fundamental',
+  '/api/market/fundamental-entry',
+  '/api/market/fundamental-scan',
+  '/api/market/auto-signals/unlock',
+  '/api/market/opportunities/unlock',
+  '/api/market/pattern-hunter/unlock',
+]);
+
+function normalizeRoutePath(value) {
+  const path = String(value || '').split('?')[0].replace(/\/+$/, '');
+  if (!path) return '';
+  return path.startsWith('/') ? path : `/${path}`;
+}
+
+/**
+ * These routes already use requireAuth, credits and analysisLimiter.
+ * Skipping the IP-wide limiter prevents dashboard/tunnel polling from
+ * consuming the manual analysis quota a second time.
+ */
+export function isDedicatedAnalysisRoute(req) {
+  const candidates = [
+    req?.originalUrl,
+    `${req?.baseUrl || ''}${req?.path || ''}`,
+    req?.path,
+  ];
+
+  return candidates.some((candidate) => {
+    const normalized = normalizeRoutePath(candidate);
+    if (!normalized) return false;
+    const apiPath = normalized === '/api' || normalized.startsWith('/api/')
+      ? normalized
+      : `/api${normalized}`;
+    return DEDICATED_ANALYSIS_ROUTES.has(apiPath);
+  });
+}
+
+const AUTH_POST_ROUTES = new Set(['register', 'login', 'send-code', 'verify-code', 'forgot-password', 'reset-password', 'google', 'refresh']);
+
+export function isDedicatedAuthRoute(req) {
+  return req.method === 'POST' && AUTH_POST_ROUTES.has(
+    normalizeRoutePath(req.originalUrl).replace(/^\/api\/auth\//, ''),
+  ) && normalizeRoutePath(req.originalUrl).startsWith('/api/auth/');
+}
+
+export function apiBudgetKey(req) {
+  const token = /^Bearer (.+)$/.exec(req.headers?.authorization || '')?.[1];
+  if (token && process.env.JWT_SECRET) {
+    try {
+      const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      if ((!payload.tokenUse || payload.tokenUse === 'access') && typeof payload.userId === 'string' && payload.userId.length <= 128) {
+        return `user:${payload.userId}`;
+      }
+    } catch { /* An unverified header never grants an independent quota. */ }
+  }
+  return `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}`;
 }
 
 // ─── Global API Limiter ──────────────────────────────────────────
 // Aplicado em todas as rotas /api/*. Limite moderado.
-export const apiLimiter = rateLimit({
+const globalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 300,
+  max: (req) => apiBudgetKey(req).startsWith('user:') ? 900 : 300,
+  keyGenerator: apiBudgetKey,
+  skip: (req) => isDedicatedAnalysisRoute(req) || isDedicatedAuthRoute(req),
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {
     return sendError(res, 'Muitas requisições. Tente novamente mais tarde.', 429);
   }
+});
+
+// The same middleware is mounted globally and on legacy routes. Count once.
+const countedRequests = new WeakSet();
+export const apiLimiter = (req, res, next) => {
+  if (countedRequests.has(req)) return next();
+  countedRequests.add(req);
+  return globalApiLimiter(req, res, next);
+};
+
+// Independent IP budget prevents rotating e-mails from bypassing auth limits.
+export const authIngressLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => sendError(res, 'Excesso de tentativas de autenticação. Aguarde alguns minutos.', 429),
 });
 
 // ─── Auth Limiter ────────────────────────────────────────────────
@@ -67,8 +150,12 @@ export const analysisLimiter = rateLimit({
 // Rotas admin: bot, system, andros intelligent, archive.
 // Limite generoso mas finito para proteção contra automação maliciosa.
 export const adminLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutos
+  windowMs: 60 * 1000,
+  // O painel administrativo consulta status, scheduler, risco e monitor em paralelo.
+  // Limitar somente por IP fazia o polling do proprio admin consumir a cota inteira,
+  // especialmente quando o acesso vinha de um tunel compartilhado.
   max: 60,
+  keyGenerator: userKeyGenerator,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {

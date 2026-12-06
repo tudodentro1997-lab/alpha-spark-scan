@@ -1,6 +1,10 @@
 import { BaseExchangeAdapter } from './BaseExchangeAdapter.js';
 import logger from '../../utils/logger.js';
 
+const amountValue = value => typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+const exchangeId = value => typeof value === 'string' && value.trim() === value && value
+  ? value : Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+
 export class BinanceAdapter extends BaseExchangeAdapter {
   constructor(apiKey, secret, options = {}) {
     const marketType = options.marketType === 'spot' ? 'spot' : 'futures';
@@ -15,13 +19,23 @@ export class BinanceAdapter extends BaseExchangeAdapter {
     const normalized = this.normalizeSymbol(symbol);
     try {
       const precisionAmount = this.ccxt.amountToPrecision(normalized, amount);
-      const params = { ...extraParams };
+      const params = { newOrderRespType: 'RESULT', ...extraParams };
       if (clientOrderId) {
         params.newClientOrderId = clientOrderId;
       }
       
       const order = await this.ccxt.createOrder(normalized, 'market', side, precisionAmount, null, params);
-      return { success: true, orderId: order.id, filled: parseFloat(order.filled || amount), raw: order };
+      const filled = Number(order.filled ?? order.info?.executedQty ?? 0);
+      const average = Number(order.average ?? order.price ?? order.info?.avgPrice ?? 0);
+      return {
+        success: true,
+        orderId: order.id,
+        clientOrderId: order.clientOrderId || order.info?.clientOrderId || clientOrderId || null,
+        status: order.status || order.info?.status || null,
+        filled: Number.isFinite(filled) && filled > 0 ? filled : null,
+        price: Number.isFinite(average) && average > 0 ? average : null,
+        raw: order
+      };
     } catch (error) {
       return this.handleCcxtError(error, symbol, 'createMarketOrder');
     }
@@ -109,97 +123,117 @@ export class BinanceAdapter extends BaseExchangeAdapter {
     }
   }
 
-  async fetchClosedTradePnl(symbol, trade, since, fallbackPrice) {
-    const normalized = this.normalizeSymbol(symbol);
-    const compact = String(normalized).replace('/', '').replace(':USDT', '');
-    const startTime = since ? new Date(since).getTime() : Date.now() - 24 * 60 * 60 * 1000;
-    
+  // Native Spot protection. The older conditional helpers remain virtual for
+  // legacy callers and must never be used by personal real execution.
+  async createSpotOcoSellOrder(symbol, amount, { takeProfitPrice, stopPrice, stopLimitPrice, clientOrderId } = {}) {
+    if (this.marketType !== 'spot') {
+      return { success: false, error: 'SPOT_OCO_REQUIRES_SPOT_ACCOUNT' };
+    }
+
+    const normalized = this.normalizeSymbol(symbol, 'spot');
     try {
-      // 1. Tentar pegar por fetchIncome (REALIZED_PNL)
-      let incomeEvents = [];
-      try {
-        if (this.ccxt.has['fetchIncome']) {
-          incomeEvents = await this.ccxt.fetchIncome(undefined, startTime, 100, {
-            incomeType: 'REALIZED_PNL',
-            symbol: compact,
-            startTime
-          });
-        } else if (this.ccxt.fapiPrivateGetIncome) {
-          const raw = await this.ccxt.fapiPrivateGetIncome({
-            symbol: compact,
-            incomeType: 'REALIZED_PNL',
-            startTime,
-            limit: 100
-          });
-          incomeEvents = (raw || []).map(event => ({
-            symbol: normalized,
-            amount: parseFloat(event.income),
-            timestamp: Number(event.time),
-            id: event.tranId
-          }));
-        }
-      } catch (incomeErr) {
-        logger.warn(`[BinanceAdapter] Erro ao buscar fapiPrivateGetIncome: ${incomeErr.message}`);
+      const market = this.ccxt.market(normalized);
+      const quantity = this.ccxt.amountToPrecision(normalized, amount);
+      const abovePrice = this.ccxt.priceToPrecision(normalized, takeProfitPrice);
+      const belowStopPrice = this.ccxt.priceToPrecision(normalized, stopPrice);
+      const belowPrice = this.ccxt.priceToPrecision(normalized, stopLimitPrice);
+      if (!(Number(quantity) > 0 && Number(abovePrice) > Number(belowStopPrice) && Number(belowStopPrice) > Number(belowPrice))) {
+        return { success: false, error: 'INVALID_SPOT_OCO_GEOMETRY' };
       }
 
-      const relevantIncome = incomeEvents.filter(e => {
-        const eventSymbol = this.normalizeSymbol(e.symbol);
-        const eventCompact = String(eventSymbol || '').replace('/', '').replace(':USDT', '');
-        return eventCompact === compact && e.timestamp >= startTime - 30000;
-      });
-
-      if (relevantIncome.length > 0) {
-        const pnl = relevantIncome.reduce((sum, e) => sum + e.amount, 0);
-        return { pnl, fees: 0, source: 'BINANCE_INCOME_REALIZED_PNL', reliable: true };
-      }
-
-      // 2. Fallback: Fills de Trades
-      const fills = await this.fetchMyTradesNormalized(symbol, since);
-      const closingSide = trade.type === 'LONG' ? 'sell' : 'buy';
-      const relevantFills = fills.filter(f => f.timestamp >= startTime - 30000);
-
-      let pnl = 0;
-      let fees = 0;
-      let usedExchangePnl = false;
-      const entryPrice = parseFloat(trade.actualEntryPrice || trade.entryPrice || 0);
-
-      for (const fill of relevantFills) {
-        const realized = parseFloat(fill.raw?.info?.realizedPnl || fill.raw?.info?.realised_pnl);
-        const fee = parseFloat(fill.fee || 0);
-        fees += Math.abs(fee);
-        
-        if (Number.isFinite(realized)) {
-          pnl += realized;
-          usedExchangePnl = true;
-        } else if (entryPrice > 0 && fill.price > 0 && fill.amount > 0) {
-          pnl += trade.type === 'LONG'
-            ? (fill.price - entryPrice) * fill.amount
-            : (entryPrice - fill.price) * fill.amount;
-        }
-      }
-
-      if (relevantFills.length > 0) {
-        if (!usedExchangePnl && fees > 0) pnl -= fees;
+      const params = {
+        symbol: market.id,
+        side: 'SELL',
+        quantity,
+        aboveType: 'LIMIT_MAKER',
+        abovePrice,
+        belowType: 'STOP_LOSS_LIMIT',
+        belowStopPrice,
+        belowPrice,
+        belowTimeInForce: 'GTC'
+      };
+      if (clientOrderId) params.listClientOrderId = clientOrderId;
+      const raw = await this.ccxt.privatePostOrderListOco(params);
+      const reports = Array.isArray(raw?.orderReports) ? raw.orderReports : [];
+      const takeProfitOrder = reports.find(order => String(order.type || '').includes('LIMIT_MAKER'));
+      const stopOrder = reports.find(order => String(order.type || '').includes('STOP_LOSS'));
+      if (!takeProfitOrder?.orderId || !stopOrder?.orderId) {
         return {
-          pnl,
-          fees,
-          source: usedExchangePnl ? 'BINANCE_FILLS_REALIZED_PNL' : 'BOT_FILL_RECONSTRUCTION',
-          reliable: usedExchangePnl
+          success: false,
+          error: 'SPOT_OCO_CHILD_ORDERS_UNCONFIRMED',
+          orderListId: raw?.orderListId ? String(raw.orderListId) : null,
+          raw
         };
       }
-
-      // 3. Fallback final: Estimativa de preço
-      if (fallbackPrice > 0 && trade.amount > 0 && entryPrice > 0) {
-        const estimatedPnl = trade.type === 'LONG'
-          ? (fallbackPrice - entryPrice) * trade.amount
-          : (entryPrice - fallbackPrice) * trade.amount;
-        return { pnl: estimatedPnl, fees: 0, source: 'BOT_PRICE_ESTIMATE', reliable: false };
-      }
-
-      return { pnl: 0, fees: 0, source: 'UNRESOLVED_ZERO', reliable: false };
+      return {
+        success: true,
+        orderListId: String(raw?.orderListId || raw?.listClientOrderId || ''),
+        takeProfitOrderId: String(takeProfitOrder.orderId),
+        stopOrderId: String(stopOrder.orderId),
+        raw
+      };
     } catch (error) {
-      logger.error(`[BinanceAdapter] Falha ao resolver PnL real de fechamento em ${symbol}: ${error.message}`);
-      return { pnl: 0, fees: 0, source: 'RECONCILIATION_ERROR', reliable: false };
+      return this.handleCcxtError(error, symbol, 'createSpotOcoSellOrder');
+    }
+  }
+
+  async fetchClosedTradePnl(symbol, trade, _since, fallbackPrice, explicitReceipt = null) {
+    const entryPrice = amountValue(trade.actualEntryPrice ?? trade.entryPrice);
+    const initialAmount = amountValue(trade.actualEntryAmount ?? trade.amount);
+    const closingSide = trade.type === 'LONG' ? 'sell' : trade.type === 'SHORT' ? 'buy' : null;
+    const estimated = (fallbackPrice - entryPrice) * initialAmount * (closingSide === 'sell' ? 1 : -1);
+    const fallback = closingSide && fallbackPrice > 0 && entryPrice > 0 && initialAmount > 0 && Number.isFinite(estimated)
+      ? { pnl: estimated, fees: 0, source: 'BOT_PRICE_ESTIMATE', reliable: false }
+      : { pnl: 0, fees: 0, source: 'UNRESOLVED_ZERO', reliable: false };
+    const receipt = explicitReceipt ?? trade.monitor?.physicalExit;
+    if (receipt && receipt.state !== 'CONFIRMED') return fallback;
+    const orderId = exchangeId(receipt ? receipt.orderId : trade.exitOrderId);
+    const expected = amountValue(receipt ? receipt.filled : trade.amount);
+    const [quote, settlement] = String(symbol).split('/')[1]?.split(':') ?? [];
+    const sameAmount = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= Math.max(a, b) * 1e-8;
+    if (!orderId || !closingSide || !(expected > 0) || !sameAmount(expected, initialAmount) || quote !== 'USDT' ||
+        (settlement && settlement !== quote) || trade.mode === 'TEST' || this.marketType === 'spot') return fallback;
+
+    const normalized = this.normalizeSymbol(symbol);
+    const marketIds = new Set([normalized, normalized.split(':')[0], normalized.split(':')[0].replace('/', '')]);
+    try {
+      // Binance userTrades supports symbol + orderId. Never use symbol-wide income for attribution.
+      const fills = await this.fetchMyTradesNormalized(normalized, undefined, { orderId });
+      if (!Array.isArray(fills) || !fills.length) return fallback;
+      const unique = new Map();
+      let quantity = 0, gross = 0, fees = 0;
+      for (const fill of fills) {
+        const raw = fill?.raw;
+        const info = raw?.info;
+        const fillOrderIds = [fill?.orderId, fill?.order, raw?.order, info?.orderId].filter(id => id != null).map(exchangeId);
+        if (!fillOrderIds.includes(orderId)) continue;
+        if (fillOrderIds.some(id => id !== orderId)) return fallback;
+        const id = exchangeId(fill.id ?? raw?.id ?? info?.id);
+        const size = amountValue(fill.amount);
+        const pnl = amountValue(info?.realizedPnl ?? info?.realised_pnl);
+        if (!id || !(size > 0) || !Number.isFinite(size) || !Number.isFinite(pnl) ||
+            fill.side !== closingSide || (info?.side && info.side.toLowerCase() !== closingSide) ||
+            [fill.symbol, raw?.symbol, info?.symbol].some(value => value != null && !marketIds.has(value)) ||
+            (info?.positionSide && info.positionSide !== 'BOTH') || (info?.marginAsset && info.marginAsset !== quote)) return fallback;
+        const feeCurrency = raw?.fee?.currency ?? info?.commissionAsset;
+        const cost = amountValue(raw?.fee?.cost ?? info?.commission ?? fill.fee);
+        const knownFee = feeCurrency === quote && Number.isFinite(cost) ? cost : 0;
+        const fingerprint = JSON.stringify([size, pnl, feeCurrency, knownFee]);
+        if (unique.has(id)) {
+          if (unique.get(id) !== fingerprint) return fallback;
+          continue;
+        }
+        unique.set(id, fingerprint);
+        quantity += size;
+        gross += pnl;
+        fees += knownFee;
+      }
+      if (!sameAmount(quantity, expected) || !Number.isFinite(gross) || !Number.isFinite(fees)) return fallback;
+      // Entry fees, funding and possible fee conversion are not part of this receipt.
+      return { pnl: gross, fees, source: 'BINANCE_EXIT_FILL_GROSS', reliable: false };
+    } catch {
+      logger.warn('[BinanceAdapter] PnL por ordem indisponivel.');
+      return fallback;
     }
   }
 }

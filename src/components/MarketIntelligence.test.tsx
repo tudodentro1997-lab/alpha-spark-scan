@@ -47,7 +47,7 @@ describe("MarketIntelligence Component - Regras de Exibição do Frontend", () =
       unavailableData: []
     };
 
-    (fetchMarketIntelligence as any).mockResolvedValue(mockData);
+    vi.mocked(fetchMarketIntelligence).mockResolvedValue(mockData);
 
     render(<MarketIntelligence />);
 
@@ -62,7 +62,7 @@ describe("MarketIntelligence Component - Regras de Exibição do Frontend", () =
     });
 
     // Validar que os cards contidos no applicableBlocks aparecem na tela
-    expect(screen.getByText("Conclusão & Resumo de IA")).toBeInTheDocument();
+    expect(screen.getByText("Resumo automatizado")).toBeInTheDocument();
     expect(screen.getByText("Leitura Técnica")).toBeInTheDocument();
     expect(screen.getByText("Matriz de Risco")).toBeInTheDocument();
 

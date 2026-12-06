@@ -1,0 +1,43 @@
+/* Semantica nova: os tokens legados continuam inalterados durante a migracao. */
+:root {
+  --ads-bg: #05080d;
+  --ads-bg-secondary: #0a1119;
+  --ads-surface: #101720;
+  --ads-surface-raised: #171e27;
+  --ads-border: #2a3440;
+  --ads-gold: #e7bb59;
+  --ads-gold-highlight: #ffdb86;
+  --ads-on-gold: #171208;
+  --ads-text: #f6f8fb;
+  --ads-text-muted: #98a6b7;
+  --ads-positive: #22c89a;
+  --ads-negative: #ef6272;
+  --ads-warning: var(--ads-gold);
+  --ads-info: #5aa9d9;
+  --ads-font-sans: var(--font-sans);
+  --ads-font-mono: var(--font-mono);
+  --ads-type-meta: 12px;
+  --ads-type-body: 14px;
+  --ads-type-section: 16px;
+  --ads-type-page: 24px;
+  --ads-space-1: var(--space-1);
+  --ads-space-2: var(--space-2);
+  --ads-space-3: var(--space-3);
+  --ads-space-4: var(--space-4);
+  --ads-space-6: var(--space-6);
+  --ads-space-8: var(--space-8);
+  --ads-radius-control: 6px;
+  --ads-radius-card: 8px;
+  --ads-shadow-card: 0 1px 0 rgb(0 0 0 / 35%);
+  --ads-shadow-focus: 0 0 0 3px rgb(231 187 89 / 40%);
+  --ads-shadow-gold: 0 0 12px rgb(231 187 89 / 15%);
+  --ads-radar-card-surface: linear-gradient(155deg, #13191b 0%, #090e11 48%, #080b0e 100%);
+  --ads-radar-card-border: rgba(177, 183, 183, 0.24);
+  --ads-radar-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 1px 0 rgba(199, 168, 95, 0.08);
+  --ads-radar-gold-edge: rgba(231, 187, 89, 0.36);
+  --ads-radar-gold-light: rgba(231, 187, 89, 0.13);
+  --ads-radar-teal-light: rgba(36, 142, 141, 0.18);
+  --ads-duration-fast: 120ms;
+  --ads-duration-normal: 180ms;
+  --ads-ease: cubic-bezier(.2, .8, .2, 1);
+}

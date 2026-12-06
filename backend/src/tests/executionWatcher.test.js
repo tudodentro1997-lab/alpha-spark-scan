@@ -509,7 +509,99 @@ test('execution watcher blocks chasing when entry timing says wait for pullback'
 
   assert.strictEqual(plan.scoutReady, false);
   assert.notStrictEqual(plan.executionMode, 'SCOUT');
+  assert.strictEqual(plan.state, 'WAIT_PULLBACK');
+  assert.strictEqual(plan.pullbackWatch.status, 'WAITING');
+  assert.strictEqual(plan.pullbackWatch.targetPrice, 101);
   assert.ok(plan.scout.blockers.includes('ENTRY_TOO_LATE_WAIT_PULLBACK'));
+});
+
+test('execution watcher preserves pullback watch across an inconclusive recheck', () => {
+  const waiting = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    analysisPrice: 106,
+    entryTiming: {
+      phase: 'TOO_LATE_WAIT_PULLBACK',
+      action: 'WAIT_PULLBACK',
+      blocked: true
+    }
+  });
+
+  const rechecked = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    analysisPrice: 104,
+    entryTiming: {
+      phase: 'NO_DIRECTION',
+      action: 'NO_DIRECTION',
+      blocked: false
+    }
+  }, waiting);
+
+  assert.strictEqual(rechecked.state, 'WAIT_PULLBACK');
+  assert.strictEqual(rechecked.pullbackWatch.requestedAt, waiting.pullbackWatch.requestedAt);
+  assert.strictEqual(rechecked.pullbackWatch.targetPrice, waiting.pullbackWatch.targetPrice);
+});
+
+test('execution watcher leaves pullback watch when timing becomes operational', () => {
+  const waiting = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    analysisPrice: 106,
+    entryTiming: {
+      phase: 'TOO_LATE_WAIT_PULLBACK',
+      action: 'WAIT_PULLBACK',
+      blocked: true
+    }
+  });
+
+  const resumed = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    entryTiming: {
+      phase: 'HEALTHY_PULLBACK_ENTRY',
+      action: 'ENTER',
+      blocked: false
+    }
+  }, waiting);
+
+  assert.notStrictEqual(resumed.state, 'WAIT_PULLBACK');
+  assert.strictEqual(resumed.pullbackWatch.status, 'RECHECKED');
+});
+
+test('execution watcher does not preserve a stale pullback watch forever', () => {
+  const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+  const waiting = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    timestamp: start,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    entryTiming: {
+      phase: 'TOO_LATE_WAIT_PULLBACK',
+      action: 'WAIT_PULLBACK',
+      blocked: true
+    }
+  }, null, { decisionTime: start, pullbackWatchTtlMs: 4 * 60 * 60 * 1000 });
+
+  const expired = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    timestamp: start + 5 * 60 * 60 * 1000,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    entryTiming: {
+      phase: 'NO_DIRECTION',
+      action: 'NO_DIRECTION',
+      blocked: false
+    }
+  }, waiting, {
+    decisionTime: start + 5 * 60 * 60 * 1000,
+    pullbackWatchTtlMs: 4 * 60 * 60 * 1000
+  });
+
+  assert.notStrictEqual(expired.state, 'WAIT_PULLBACK');
+  assert.strictEqual(expired.pullbackWatch.status, 'EXPIRED');
 });
 
 test('timing reentry experiment keeps slightly late scouts waiting for a fresh pullback', () => {
@@ -707,6 +799,42 @@ test('execution watcher preserves strong early move even when final signal is st
   assert.ok(plan.score >= 52);
 });
 
+test('execution watcher keeps Radar observation non-operational when official signal is no trade', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    rawSignal: 'NO_TRADE',
+    signal: 'Aguardar',
+    confidenceScore: 15,
+    score100: 15,
+    signalStage: 'NEUTRAL',
+    isExecutable: false,
+    setupType: 'NO_TRADE',
+    earlyMove: {
+      available: true,
+      direction: 'LONG',
+      score: 86,
+      phase: 'EARLY_EXPANSION',
+      shouldWatch: true,
+      scoutBias: true,
+      reasons: ['pressao_na_borda_de_cima']
+    }
+  }, null, {
+    alphaEntryScore: 85,
+    radarMinScore: 50,
+    scoutMinScore: 62,
+    allowObservationalPromotion: false
+  });
+
+  assert.strictEqual(plan.direction, 'NO_TRADE');
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.candidateReady, false);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+  assert.strictEqual(plan.state, 'WATCHING');
+  assert.ok(plan.reasons.includes('NO_DIRECTIONAL_THESIS'));
+  assert.strictEqual(plan.decisionAuthority.observationalPromotionAllowed, false);
+});
+
 test('hybrid trigger refuses execution when watcher plan is not ready', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,
@@ -729,4 +857,76 @@ test('hybrid trigger refuses execution when watcher plan is not ready', () => {
 
   assert.strictEqual(decision.allowed, false);
   assert.strictEqual(decision.reason, 'EXECUTION_PLAN_WAIT_PATTERN_CONFIRMATION');
+});
+
+test('hybrid trigger reports unavailable BTC flow separately from negative flow', () => {
+  const result = {
+    ...baseAnalysis,
+    scoreComponents: { flowConfirmation: 0 },
+    institutionalFlow: { orderFlow: { available: false } },
+    derivativesSnapshot: { available: false },
+    flowDataAvailability: {
+      state: 'UNAVAILABLE',
+      derivativesAvailable: false,
+      orderFlowAvailable: false,
+      cvdAvailable: false
+    }
+  };
+  const executionPlan = {
+    state: 'SCOUT_READY',
+    direction: 'LONG',
+    readyToExecute: false,
+    scoutReady: true,
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.3,
+    scout: { ready: true, minScore: 62, blockers: [], sizeMultiplier: 0.3 },
+    entryTiming: { phase: 'HEALTHY_PULLBACK_ENTRY', action: 'ENTER', blocked: false },
+    route: { key: 'TREND' }
+  };
+
+  const decision = buildHybridTriggerDecision(result, { signal: 'LONG' }, {
+    phase: 'trigger',
+    executionPlan,
+    microTrigger: { available: true, confirmed: true, score: 90, reason: 'micro_ok' }
+  });
+
+  assert.strictEqual(decision.checks.flowDataAvailable, false);
+  assert.ok(decision.blockers.includes('BTC_FLOW_DATA_UNAVAILABLE'));
+  assert.ok(!decision.blockers.includes('BTC_FLOW_CONFIRMATION_REQUIRED_55'));
+  assert.strictEqual(decision.reason, 'BTC_FLOW_DATA_UNAVAILABLE');
+});
+
+test('hybrid trigger reports the actual BTC flow hard blocker when flow exists and is weak', () => {
+  const result = {
+    ...baseAnalysis,
+    scoreComponents: { flowConfirmation: 20 },
+    institutionalFlow: { orderFlow: { available: true } },
+    derivativesSnapshot: { available: true },
+    flowDataAvailability: {
+      state: 'AVAILABLE',
+      derivativesAvailable: true,
+      orderFlowAvailable: true,
+      cvdAvailable: false
+    }
+  };
+  const executionPlan = {
+    state: 'SCOUT_READY',
+    direction: 'LONG',
+    readyToExecute: false,
+    scoutReady: true,
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.3,
+    scout: { ready: true, minScore: 62, blockers: [], sizeMultiplier: 0.3 },
+    entryTiming: { phase: 'HEALTHY_PULLBACK_ENTRY', action: 'ENTER', blocked: false },
+    route: { key: 'TREND' }
+  };
+
+  const decision = buildHybridTriggerDecision(result, { signal: 'LONG' }, {
+    phase: 'trigger',
+    executionPlan,
+    microTrigger: { available: true, confirmed: true, score: 90, reason: 'micro_ok' }
+  });
+
+  assert.strictEqual(decision.checks.flowDataAvailable, true);
+  assert.strictEqual(decision.reason, 'BTC_FLOW_CONFIRMATION_REQUIRED_55');
 });

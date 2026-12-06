@@ -1,4 +1,3 @@
-// @ts-nocheck
 import React, { useState, useEffect } from "react";
 import { useI18n } from "@/lib/i18n";
 import { type MarketSentiment } from "@/lib/crypto-data";
@@ -13,23 +12,32 @@ import { OverviewOpportunities } from "./OverviewOpportunities";
 import { PatternHunterCards } from "./PatternHunterCards";
 import { 
   X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
-  Layers 
+  Layers, Search, Zap 
 } from "lucide-react";
 import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { OverviewNewsBrief } from "./OverviewNewsBrief";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/context/AuthContext";
+import { CryptoHeatmap } from "./CryptoHeatmap";
+import type { MarketNavigationAsset } from "@/lib/market-navigation";
 
 export interface MarketMacroDashboardProps extends React.HTMLAttributes<HTMLDivElement> {
   onAnalyze?: (symbol: string) => void;
   onOpenNews?: () => void;
   onSwitchTab?: (tab: string) => void;
+  heatmapPairs?: string[];
+  onHeatmapAnalyze?: (asset: MarketNavigationAsset) => void;
+  onHeatmapLive?: (asset: MarketNavigationAsset) => void;
+  onHeatmapNews?: (asset: MarketNavigationAsset) => void;
 }
 
 export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacroDashboardProps>(
-  ({ className, onAnalyze, onOpenNews, onSwitchTab, ...props }, ref) => {
+  ({ className, onAnalyze, onOpenNews, onSwitchTab, heatmapPairs = [], onHeatmapAnalyze, onHeatmapLive, onHeatmapNews, ...props }, ref) => {
     const { t, locale } = useI18n();
+    const { user, isAdmin, isAuthenticated } = useAuth();
     const [data, setData] = useState<MarketOverview | null>(null);
-    const [scoreData, setScoreData] = useState<any>(null);
+    const [scoreData, setScoreData] = useState<import('./MarketScore').MarketScoreData>(null);
     const [loading, setLoading] = useState(true);
     const [lastUpdate, setLastUpdate] = useState<string>("--:--:--");
     const [showAnalysis, setShowAnalysis] = useState(false);
@@ -52,7 +60,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
       }
     };
 
-    useWebSocket({
+    useWebSocket<MarketOverview>({
       url: getApiBaseUrl().replace(/^http/, 'ws').replace('/api', '') + '/ws',
       onMessage: (msg) => {
         if (msg.type === "MARKET_OVERVIEW_UPDATE") {
@@ -145,25 +153,62 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
             </div>
           )}
 
+          <CryptoHeatmap overview={data} pairs={heatmapPairs} onAnalyze={asset => onHeatmapAnalyze?.(asset)} onLive={asset => onHeatmapLive?.(asset)} onNews={asset => onHeatmapNews?.(asset)} />
+
           {/* ── RESPONSIVE MAIN CONTENT ── */}
           {isMobile ? (
-            <div className="space-y-4">
-              {/* Resumo compacto de Score e Tendência no topo */}
-              <div className="grid grid-cols-2 gap-3">
-                <MarketScoreGaugeCard data={scoreData} loading={loading} compact />
-                <MacroTrendCard 
-                  trend={data?.trend || 'neutral'} 
-                  description={scoreData?.insight || t("macro_market_desc")} 
-                  compact
-                />
+            <div className="space-y-5">
+              {/* 1. Saldo de Créditos e Plano (Largura Total Premium) */}
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between font-heading">
+                <div>
+                  <span className="text-[9px] font-black text-white/40 uppercase tracking-widest">Meu Plano</span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-sm font-black text-white uppercase tracking-wider">
+                      {(user?.plano || "FREE").toUpperCase()} MEMBER
+                    </span>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-[9px] font-black text-white/40 uppercase tracking-widest">Nexus Credits</span>
+                  <p className="text-base font-black text-[#C7A85F] mt-0.5">
+                    {isAdmin ? "INCLUÍDO / ADMIN" : `${user?.creditBalance ?? 0} Credits`}
+                  </p>
+                </div>
               </div>
 
-              {/* Segmented control bar */}
+              {/* 2. Ação Principal (Botão de 48px de altura, largura total) */}
+              <Button 
+                onClick={() => onSwitchTab?.('manual-analysis')}
+                className="w-full h-14 rounded-2xl font-black text-sm uppercase tracking-wider bg-white text-slate-950 hover:bg-white/90 shadow-lg flex items-center justify-center gap-2"
+              >
+                <Search size={18} />
+                Analisar Novo Ativo
+              </Button>
+
+              {/* 3. Oportunidade em Destaque */}
+              <div className="space-y-2">
+                <span className="text-[10px] font-black text-white/45 uppercase tracking-[0.2em] px-1 font-heading">Oportunidade em Destaque</span>
+                <OverviewOpportunities />
+              </div>
+
+              {/* 4. Resumo de Mercado (Linear, sem grade de caixas espremidas) */}
+              <div className="space-y-4">
+                <span className="text-[10px] font-black text-white/45 uppercase tracking-[0.2em] px-1 font-heading">Resumo do Mercado</span>
+                <div className="space-y-4">
+                  <MarketScoreGaugeCard data={scoreData} loading={loading} />
+                  <MacroTrendCard 
+                    trend={data?.trend || 'neutral'} 
+                    description={scoreData?.insight || t("macro_market_desc")} 
+                  />
+                  <BTCMacroCompass vitals={scoreData?.rawData} />
+                </div>
+              </div>
+
+              {/* 5. Restante do Conteúdo */}
               <div className="relative rounded-2xl border border-white/[0.08] bg-[#050608]/92 p-1 shadow-andros-xs">
                 <div className="flex items-center gap-1">
                   {[
-                    { id: 'radar', label: 'Sinais & Alertas' },
-                    { id: 'macro', label: 'Análise Macro' },
+                    { id: 'radar', label: 'Alertas Radar' },
                     { id: 'hold', label: 'Portfólio' }
                   ].map((subT) => {
                     const isActive = activeSubTab === subT.id;
@@ -171,7 +216,13 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
                       <button
                         key={subT.id}
                         type="button"
-                        onClick={() => setActiveSubTab(subT.id)}
+                        onClick={() => {
+                          if (subT.id === 'radar') {
+                            setActiveSubTab('radar');
+                          } else {
+                            setActiveSubTab('hold');
+                          }
+                        }}
                         className={`flex-1 py-2.5 px-2 text-[10px] font-black uppercase tracking-widest text-center transition-all rounded-xl border border-transparent whitespace-nowrap min-h-[44px] ${
                           isActive 
                             ? "bg-white text-slate-950 shadow-andros-xs border-white" 
@@ -185,22 +236,13 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
                 </div>
               </div>
 
-              {/* Render segment tabs */}
-              <div className="space-y-4 mt-2">
+              <div className="space-y-4 mt-1">
                 {activeSubTab === 'radar' && (
                   <div className="space-y-4 animate-in fade-in duration-300">
-                    <OverviewOpportunities />
                     <PatternHunterCards />
                     {data?.importantNews && data.importantNews.length > 0 && (
                       <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />
                     )}
-                  </div>
-                )}
-                
-                {activeSubTab === 'macro' && (
-                  <div className="space-y-4 animate-in fade-in duration-300">
-                    <BTCMacroCompass vitals={scoreData?.rawData} />
-                    <LiquidityMap defaultSymbol="BTCUSDT" compact />
                   </div>
                 )}
 

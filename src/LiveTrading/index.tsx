@@ -1,53 +1,104 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import type { Time } from 'lightweight-charts';
+import type { ChartEmaHistory, ChartIndicatorHistory, ChartIndicatorSettings, OfficialChartAnalysis } from '../lib/chart-types';
+import { useOfficialIndicatorSnapshot } from '../hooks/useOfficialIndicatorSnapshot';
+import { officialPanelIndicators } from '../lib/official-indicator-snapshot';
 import { ChartRenderer, ChartRendererRef } from '../modules/ChartRenderer';
 import { InfoPanel } from '../components/InfoPanel';
+import { IndicatorProvenance } from '../components/IndicatorProvenance';
+import { AuxiliaryOpinion } from '../components/AuxiliaryOpinion';
 import { DataFeed, FeedConnectionStatus, FeedMarket } from '../modules/DataFeed';
 import { LiveHeader } from './LiveHeader';
 import { TradeMonitorPanel } from './TradeMonitorPanel';
-import { fetchAssetAnalysis, fetchMarketOverview } from '../lib/exchange-hub-api';
+import { fetchAssetAnalysis } from '../lib/exchange-hub-api';
+import { getDisplaySymbol } from '../lib/binance-api';
+import { formatAssetPrice } from '../lib/price-format';
+import type { LucideIcon } from 'lucide-react';
 import { MultiTimeframeEngine, TrendStatus } from '../engines/MultiTimeframeEngine';
-import { IndicatorsEngine, IndicatorData } from '../engines/IndicatorsEngine';
+import { IndicatorsEngine } from '../engines/IndicatorsEngine';
 import { OrderFlowEngine, PressureStatus } from '../engines/OrderFlowEngine';
 import { VolatilityEngine, Regimes } from '../engines/VolatilityEngine';
 import { MarketRegimeEngine, MarketRegime } from '../engines/MarketRegimeEngine';
 import { Kline } from '../engines/utils';
-import { Bell, CheckCircle2, LayoutGrid, Plus, Search, SlidersHorizontal, Trash2, X, Settings } from 'lucide-react';
+import { Activity, BarChart3, Bell, Brain, CheckCircle2, ChevronDown, Eye, EyeOff, Info, Newspaper, Pencil, Plus, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { spotAssetFromBase, type MarketNavigationAsset } from '../lib/market-navigation';
 import { useIsMobile } from '../hooks/use-mobile';
 import { cn } from '../lib/utils';
-import {
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger
-} from '../components/ui/drawer';
+import { useAuth } from '../context/AuthContext';
+import { KronosScenarios, useKronosObserver } from '../components/KronosScenarios';
+import { kronosUnavailableReason } from '../lib/kronos-identity';
 
-export const LiveTradingEngine: React.FC = () => {
+interface LiveMarketStats {
+  price: number | null;
+  change24h: number | null;
+  absoluteChange24h: number | null;
+  high24h: number | null;
+  low24h: number | null;
+  volume24h: number | null;
+  referenceTime: number | null;
+}
+
+const EMPTY_LIVE_STATS: LiveMarketStats = {
+  price: null,
+  change24h: null,
+  absoluteChange24h: null,
+  high24h: null,
+  low24h: null,
+  volume24h: null,
+  referenceTime: null,
+};
+
+const FRAME_DURATION_MS: Record<string, number> = {
+  '1m': 60_000, '3m': 180_000, '5m': 300_000, '15m': 900_000,
+  '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
+};
+
+type LiveSection = 'chart' | 'indicators' | 'ai' | 'information';
+
+export const LiveTradingEngine: React.FC<{ initialAsset?: MarketNavigationAsset | null; availablePairs?: string[]; onOpenNews?: (asset: MarketNavigationAsset) => void; onBack?: () => void }> = ({ initialAsset, availablePairs = [], onOpenNews, onBack }) => {
   const chartRef = useRef<ChartRendererRef>(null);
+  const { user } = useAuth();
+  const [showKronos, setShowKronos] = useState(false);
 
   // States for UI
   const [isLoaded, setIsLoaded] = useState(false);
+  const [chartLoadIssue, setChartLoadIssue] = useState<'empty' | 'error' | null>(null);
   const [historicalData, setHistoricalData] = useState<Kline[]>([]);
-  const [emaData, setEmaData] = useState<{ ema9: any[]; ema21: any[]; ema50: any[]; ema200: any[] }>({ ema9: [], ema21: [], ema50: [], ema200: [] });
-  const [indicatorsHistory, setIndicatorsHistory] = useState<any>(null);
+  const emaData = useMemo<ChartEmaHistory>(() => ({ ema9: [], ema21: [], ema50: [], ema200: [] }), []);
+  const [indicatorsHistory, setIndicatorsHistory] = useState<ChartIndicatorHistory>(null);
 
-  // Header Stats
-  const [stats, setStats] = useState({ price: 0, change24h: 0, volume24h: 0, fearAndGreed: 50 });
+  const [stats, setStats] = useState<LiveMarketStats>(EMPTY_LIVE_STATS);
+  const [priceUpdatedAt, setPriceUpdatedAt] = useState<number | null>(null);
+  const [clockNow, setClockNow] = useState(Date.now);
+  const marketMetricsRef = useRef<{ anchorPrice: number | null; high: number | null; low: number | null } | null>(null);
+  const [activeSection, setActiveSection] = useState<LiveSection>('chart');
+  const [showAdditionalInfo, setShowAdditionalInfo] = useState(() => {
+    try { return localStorage.getItem('andros_live_additional_info_visible_v1') !== 'false'; } catch { return true; }
+  });
+  const pendingSectionScrollRef = useRef<LiveSection | null>(null);
+  const [mapOverlayVisible, setMapOverlayVisible] = useState(false);
+  const [favoriteSymbols, setFavoriteSymbols] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('andros_live_favorites_v1') || '[]');
+      return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : [];
+    } catch { return []; }
+  });
 
   // Live Pro chart controls
   const [indicatorVisibility, setIndicatorVisibility] = useState(() => {
     try {
       const stored = localStorage.getItem('alpha_live_pro_indicators:v3'); // bumped version
       if (stored) return { volume: true, ema9: true, ema21: true, ema50: true, ema200: true, rsi: false, macd: false, vwap: false, bb: false, fvg: false, vp: false, ...JSON.parse(stored) };
-    } catch {}
+    } catch { /* Optional operation: retain the existing fallback. */ }
     return { volume: true, ema9: true, ema21: true, ema50: true, ema200: true, rsi: false, macd: false, vwap: false, bb: false, fvg: false, vp: false };
   });
 
-  const [indicatorSettings, setIndicatorSettings] = useState<Record<string, any>>(() => {
+  const [indicatorSettings, setIndicatorSettings] = useState<ChartIndicatorSettings>(() => {
     try {
       const stored = localStorage.getItem('alpha_live_pro_settings:v1');
       if (stored) return JSON.parse(stored);
-    } catch {}
+    } catch { /* Optional operation: retain the existing fallback. */ }
     return {
       bb: { period: 20, multiplier: 2 },
       vp: { type: 'session', valueArea: 70 },
@@ -79,20 +130,98 @@ export const LiveTradingEngine: React.FC = () => {
   }>>([]);
 
   // States from Engines
-  const [selectedSymbol, setSelectedSymbol] = useState("BTCUSDT");
+  const [selectedSymbol, setSelectedSymbol] = useState(initialAsset ? initialAsset.pair.replace('/', '') : "BTCUSDT");
   const [selectedInterval, setSelectedInterval] = useState("5m");
-  const [selectedMarket, setSelectedMarket] = useState<FeedMarket>('futures');
+  const [selectedMarket, setSelectedMarket] = useState<FeedMarket>(initialAsset?.market || 'futures');
   const [connectionStatus, setConnectionStatus] = useState<FeedConnectionStatus>('connecting');
-  const [officialAnalysis, setOfficialAnalysis] = useState<any>(null);
+  const [officialAnalysis, setOfficialAnalysis] = useState<OfficialChartAnalysis>(null);
   const [officialAnalysisLoading, setOfficialAnalysisLoading] = useState(false);
+  const officialRequestRef = useRef(0);
   const [trend1h, setTrend1h] = useState<TrendStatus>('neutral');
   const [orderFlow, setOrderFlow] = useState<PressureStatus>('neutral');
   const [volatility, setVolatility] = useState<Regimes>('normal');
+  const [volatilityReady, setVolatilityReady] = useState(false);
   const [marketRegime, setMarketRegime] = useState<MarketRegime>('ranging');
-  const [indicatorsState, setIndicatorsState] = useState<IndicatorData | null>(null);
-  const [prevIndicatorsState, setPrevIndicatorsState] = useState<IndicatorData | null>(null);
   const [openInterestStatus, setOpenInterestStatus] = useState<'rising' | 'falling' | 'stable' | null>(null);
   const [lastClose, setLastClose] = useState<number>(0);
+  const officialIndicatorsSnapshot = useOfficialIndicatorSnapshot(selectedSymbol, selectedMarket, selectedInterval, officialAnalysis?.chartIndicatorSnapshot);
+  const kronosSource = officialIndicatorsSnapshot?.exchange || '';
+  const analysisRevision = useRef({ value: officialAnalysis, revision: 0 });
+  if (analysisRevision.current.value !== officialAnalysis) analysisRevision.current = { value: officialAnalysis, revision: analysisRevision.current.revision + 1 };
+  const kronos = useKronosObserver({ symbol: selectedSymbol.toUpperCase(), market: selectedMarket, timeframe: selectedInterval,
+    exchange: kronosSource, userId: user?.id || '', analysisKey: JSON.stringify([analysisRevision.current.revision, officialAnalysis?.chartIndicatorSnapshot?.snapshotId,
+      officialAnalysis?.rawSignal, officialAnalysis?.signal, officialAnalysis?.confidenceScore, officialAnalysis?.entryPrice,
+      officialAnalysis?.stopLoss, officialAnalysis?.takeProfit1, officialAnalysis?.takeProfit2, officialAnalysis?.takeProfit3,
+      officialAnalysis?.tradeStrategy]) });
+  const kronosReason = kronosUnavailableReason({ market: selectedMarket, exchange: kronosSource, timeframe: selectedInterval, allowed: user?.isAdmin === true });
+  const panelIndicators = useMemo(() => officialPanelIndicators(officialIndicatorsSnapshot), [officialIndicatorsSnapshot]);
+  const previousPanelIndicators = useMemo(() => officialPanelIndicators(officialIndicatorsSnapshot, 2), [officialIndicatorsSnapshot]);
+
+  useEffect(() => {
+    try { localStorage.setItem('andros_live_favorites_v1', JSON.stringify(favoriteSymbols)); } catch { /* Optional preference. */ }
+  }, [favoriteSymbols]);
+
+  useEffect(() => {
+    try { localStorage.setItem('andros_live_additional_info_visible_v1', String(showAdditionalInfo)); } catch { /* Optional preference. */ }
+  }, [showAdditionalInfo]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const updateLivePrice = useCallback((price: number, updatedAt = Date.now()) => {
+    if (!Number.isFinite(price) || price <= 0) return;
+    const reference = marketMetricsRef.current;
+    if (reference) {
+      reference.high = reference.high === null ? price : Math.max(reference.high, price);
+      reference.low = reference.low === null ? price : Math.min(reference.low, price);
+    }
+    setStats((current) => {
+      const anchor = reference?.anchorPrice ?? null;
+      return {
+        ...current,
+        price,
+        change24h: anchor ? ((price / anchor) - 1) * 100 : null,
+        absoluteChange24h: anchor ? price - anchor : null,
+        high24h: reference?.high ?? null,
+        low24h: reference?.low ?? null,
+      };
+    });
+    setPriceUpdatedAt(updatedAt);
+  }, []);
+
+  const navigateToSection = useCallback((section: LiveSection) => {
+    setActiveSection(section);
+    if (section !== 'chart' && !showAdditionalInfo) {
+      pendingSectionScrollRef.current = section;
+      setShowAdditionalInfo(true);
+      return;
+    }
+    pendingSectionScrollRef.current = null;
+    document.getElementById(`live-${section}-section`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [showAdditionalInfo]);
+
+  useEffect(() => {
+    const section = pendingSectionScrollRef.current;
+    if (!section || section === 'chart' || !showAdditionalInfo) return;
+    pendingSectionScrollRef.current = null;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`live-${section}-section`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeSection, showAdditionalInfo]);
+
+  const toggleAdditionalInfo = useCallback(() => {
+    pendingSectionScrollRef.current = null;
+    if (showAdditionalInfo) {
+      setActiveSection('chart');
+      setShowAdditionalInfo(false);
+      document.getElementById('live-chart-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    setShowAdditionalInfo(true);
+  }, [showAdditionalInfo]);
 
   const engines = useRef({
     feed: new DataFeed(),
@@ -110,16 +239,6 @@ export const LiveTradingEngine: React.FC = () => {
   });
   const lastOfficialRefreshRef = useRef(0);
 
-  const indicatorSettingsRef = useRef(indicatorSettings);
-  const emaDataRef = useRef(emaData);
-
-  useEffect(() => {
-    indicatorSettingsRef.current = indicatorSettings;
-  }, [indicatorSettings]);
-
-  useEffect(() => {
-    emaDataRef.current = emaData;
-  }, [emaData]);
   const lastUiTickRef = useRef(0);
   const alertStorageKey = useMemo(
     () => `alpha_live_pro_alerts:v1:${selectedMarket}:${selectedSymbol}:${selectedInterval}`,
@@ -213,12 +332,12 @@ export const LiveTradingEngine: React.FC = () => {
   ], [indicatorSettings]);
 
   const loadOfficialAnalysis = useCallback(async (symbol: string, market: FeedMarket, timeframe: string) => {
+    const requestId = ++officialRequestRef.current;
     setOfficialAnalysisLoading(true);
     try {
-      const payload: any = await fetchAssetAnalysis(symbol, market);
+      const payload = await fetchAssetAnalysis(symbol, market, timeframe);
+      if (requestId !== officialRequestRef.current) return;
       const analysis = payload?.analyses?.[timeframe]
-        || payload?.analyses?.['15m']
-        || payload?.analyses?.['1h']
         || payload;
       setOfficialAnalysis(analysis || null);
       const openInterest = Number(analysis?.derivativesSnapshot?.openInterest || 0);
@@ -236,33 +355,24 @@ export const LiveTradingEngine: React.FC = () => {
       }
       lastOfficialRefreshRef.current = Date.now();
     } catch (error) {
+      if (requestId !== officialRequestRef.current) return;
       console.error('Falha ao obter leitura oficial do Nexus para o Live Pro:', error);
       setOfficialAnalysis(null);
     } finally {
-      setOfficialAnalysisLoading(false);
+      if (requestId === officialRequestRef.current) setOfficialAnalysisLoading(false);
     }
-  }, []);
-
-  // Effect to fetch initial market stats
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const overview = await fetchMarketOverview();
-        setStats(prev => ({
-          ...prev,
-          fearAndGreed: overview.fearGreed || 50,
-          volume24h: overview.volume24h || 0
-        }));
-      } catch (e) { }
-    };
-    fetchStats();
   }, []);
 
   useEffect(() => {
     const init = async () => {
       setIsLoaded(false);
+      setChartLoadIssue(null);
       setOfficialAnalysis(null);
       setConnectionStatus('connecting');
+      setVolatilityReady(false);
+      marketMetricsRef.current = null;
+      setStats(EMPTY_LIVE_STATS);
+      setPriceUpdatedAt(null);
       const e = engines.current;
 
       e.feed.unsubscribe();
@@ -271,12 +381,28 @@ export const LiveTradingEngine: React.FC = () => {
         e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 240, selectedMarket),
         e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 240, selectedMarket)
       ]);
+      if (cancelled) return;
       void loadOfficialAnalysis(selectedSymbol, selectedMarket, selectedInterval);
 
       if (!klines1h.length || !klinesInterval.length) {
         setConnectionStatus('offline');
+        setChartLoadIssue('empty');
         return;
       }
+
+      const recentHourly = klines1h.slice(-24);
+      const hasFullDay = recentHourly.length === 24;
+      const high24h = hasFullDay ? Math.max(...recentHourly.map((candle) => candle.high)) : null;
+      const low24h = hasFullDay ? Math.min(...recentHourly.map((candle) => candle.low)) : null;
+      const anchorPrice = hasFullDay ? recentHourly[0].open : null;
+      marketMetricsRef.current = { anchorPrice, high: high24h, low: low24h };
+      setStats({
+        ...EMPTY_LIVE_STATS,
+        high24h,
+        low24h,
+        volume24h: hasFullDay ? recentHourly.reduce((total, candle) => total + candle.volume, 0) : null,
+        referenceTime: hasFullDay ? recentHourly[recentHourly.length - 1].time : null,
+      });
 
       stateRef.current.klines5m = klinesInterval;
       stateRef.current.vols20 = klinesInterval.slice(-20).map(k => k.volume);
@@ -285,93 +411,40 @@ export const LiveTradingEngine: React.FC = () => {
       setTrend1h(trend);
 
       const indArrays = e.indicators.initialize(klinesInterval);
-      if (!indArrays) return;
+      if (!indArrays) { setChartLoadIssue('error'); return; }
 
-      const startInds = e.indicators.getCache();
-      setIndicatorsState(startInds);
-      setPrevIndicatorsState(startInds);
       setLastClose(klinesInterval[klinesInterval.length - 1].close);
-      setStats(prev => ({ ...prev, price: klinesInterval[klinesInterval.length - 1].close }));
+      updateLivePrice(klinesInterval[klinesInterval.length - 1].close);
       evaluateAlerts(klinesInterval[klinesInterval.length - 1].close);
 
-      const calculateEMAArray = (data: number[], period: number) => {
-        if (!data.length) return [];
-        const k = 2 / (period + 1);
-        const res = [{ time: klinesInterval[0].time / 1000, value: data[0] }];
-        for (let i = 1; i < data.length; i++) {
-          res.push({ time: klinesInterval[i].time / 1000, value: data[i] * k + res[i - 1].value * (1 - k) });
-        }
-        return res;
-      };
-
-      const closes = klinesInterval.map(k => k.close);
-      
-      const ema9Period = indicatorSettings.ema9?.period || 9;
-      const ema21Period = indicatorSettings.ema21?.period || 21;
-      const ema50Period = indicatorSettings.ema50?.period || 50;
-      const ema200Period = indicatorSettings.ema200?.period || 200;
-
-      const initialEmaData = {
-        ema9: calculateEMAArray(closes, ema9Period),
-        ema21: calculateEMAArray(closes, ema21Period),
-        ema50: calculateEMAArray(closes, ema50Period),
-        ema200: calculateEMAArray(closes, ema200Period),
-      };
 
       const indDataForChart = {
         rsi: indArrays.rsi,
         macd: indArrays.macd,
         volumes: klinesInterval.map(k => ({
-          time: (k.time / 1000) as any,
+          time: (k.time / 1000) as Time,
           value: k.volume,
           color: k.close >= k.open ? 'rgba(0, 255, 156, 0.3)' : 'rgba(255, 77, 79, 0.3)'
         }))
       };
 
-      setEmaData(initialEmaData);
       setHistoricalData(klinesInterval);
       setIndicatorsHistory(indDataForChart);
 
-      chartRef.current?.setData(klinesInterval, initialEmaData, indDataForChart);
+      chartRef.current?.setData(klinesInterval, emaData, indDataForChart);
       setIsLoaded(true);
 
       e.feed.subscribeKline(selectedSymbol, selectedInterval, selectedMarket, async (tick) => {
         const klinesList = stateRef.current.klines5m;
 
-        const settings = indicatorSettingsRef.current;
-        const ema9Period = settings.ema9?.period || 9;
-        const ema21Period = settings.ema21?.period || 21;
-        const ema50Period = settings.ema50?.period || 50;
-        const ema200Period = settings.ema200?.period || 200;
-
-        const currentEmaData = emaDataRef.current;
-        const prevEma9 = currentEmaData.ema9[currentEmaData.ema9.length - 1]?.value ?? tick.close;
-        const prevEma21 = currentEmaData.ema21[currentEmaData.ema21.length - 1]?.value ?? tick.close;
-        const prevEma50 = currentEmaData.ema50[currentEmaData.ema50.length - 1]?.value ?? tick.close;
-        const prevEma200 = currentEmaData.ema200[currentEmaData.ema200.length - 1]?.value ?? tick.close;
-
-        const k9 = 2 / (ema9Period + 1);
-        const k21 = 2 / (ema21Period + 1);
-        const k50 = 2 / (ema50Period + 1);
-        const k200 = 2 / (ema200Period + 1);
-
-        const ema9Val = tick.close * k9 + prevEma9 * (1 - k9);
-        const ema21Val = tick.close * k21 + prevEma21 * (1 - k21);
-        const ema50Val = tick.close * k50 + prevEma50 * (1 - k50);
-        const ema200Val = tick.close * k200 + prevEma200 * (1 - k200);
 
         if (!tick.isFinal) {
-          chartRef.current?.updateTick(tick, {
-            ema9: ema9Val,
-            ema21: ema21Val,
-            ema50: ema50Val,
-            ema200: ema200Val
-          }, null);
+          chartRef.current?.updateTick(tick);
           const now = Date.now();
           if (now - lastUiTickRef.current > 250) {
             lastUiTickRef.current = now;
             setLastClose(tick.close);
-            setStats(prev => ({ ...prev, price: tick.close }));
+            updateLivePrice(tick.close);
             evaluateAlerts(tick.close);
           }
           return;
@@ -381,37 +454,18 @@ export const LiveTradingEngine: React.FC = () => {
         klinesList.push(tick);
         if (klinesList.length > 300) klinesList.shift();
 
-        const prevIndCache = Object.assign({}, e.indicators.getCache()) as IndicatorData;
-        setPrevIndicatorsState(prevIndCache);
 
         const currIndCache = e.indicators.update(tick, previousKline, stateRef.current.vols20);
         if (!currIndCache) return;
-        setIndicatorsState(currIndCache);
 
-        // Update finalized EMA state
-        const newTime = tick.time / 1000;
-        setEmaData(prev => ({
-          ema9: [...prev.ema9, { time: newTime, value: ema9Val }].slice(-300),
-          ema21: [...prev.ema21, { time: newTime, value: ema21Val }].slice(-300),
-          ema50: [...prev.ema50, { time: newTime, value: ema50Val }].slice(-300),
-          ema200: [...prev.ema200, { time: newTime, value: ema200Val }].slice(-300),
-        }));
-
-        chartRef.current?.updateTick(tick, {
-          ema9: ema9Val,
-          ema21: ema21Val,
-          ema50: ema50Val,
-          ema200: ema200Val
-        }, {
-          rsi: currIndCache.rsi,
-          macd: currIndCache.macd
-        });
+        chartRef.current?.updateTick(tick);
 
         // Update technical states
         const { pressure } = e.orderFlow.process(tick);
         setOrderFlow(pressure);
         const { regime: volRegime } = e.volatility.process(currIndCache.atr, tick.close);
         setVolatility(volRegime);
+        setVolatilityReady(true);
         const { regime: mktRegime } = e.regime.process(currIndCache.ema9, currIndCache.ema21, tick.close);
         setMarketRegime(mktRegime);
 
@@ -419,13 +473,14 @@ export const LiveTradingEngine: React.FC = () => {
         // operacionais exibidos no Live Pro devem vir apenas do Nexus oficial.
 
         setLastClose(tick.close);
-        setStats(prev => ({ ...prev, price: tick.close }));
+        updateLivePrice(tick.close);
         evaluateAlerts(tick.close);
         lastUiTickRef.current = Date.now();
       }, setConnectionStatus);
     };
 
-    init();
+    let cancelled = false;
+    void init().catch(() => { if (!cancelled) { setConnectionStatus('offline'); setChartLoadIssue('error'); } });
 
     // Refresh the official Nexus reading and derivative snapshot together.
     const officialInterval = setInterval(() => {
@@ -433,71 +488,97 @@ export const LiveTradingEngine: React.FC = () => {
     }, 60000);
 
     return () => {
+      cancelled = true;
+      officialRequestRef.current++;
       engines.current.feed.unsubscribe();
       clearInterval(officialInterval);
     };
-  }, [evaluateAlerts, loadOfficialAnalysis, selectedSymbol, selectedInterval, selectedMarket]);
+  }, [evaluateAlerts, loadOfficialAnalysis, selectedSymbol, selectedInterval, selectedMarket, updateLivePrice]);
 
-  useEffect(() => {
-    if (!historicalData.length || !isLoaded) return;
-    
-    const ema9Period = indicatorSettings.ema9?.period || 9;
-    const ema21Period = indicatorSettings.ema21?.period || 21;
-    const ema50Period = indicatorSettings.ema50?.period || 50;
-    const ema200Period = indicatorSettings.ema200?.period || 200;
-
-    const closes = historicalData.map(k => k.close);
-    
-    const calculateEMAArray = (data: number[], period: number) => {
-      if (!data.length) return [];
-      const k = 2 / (period + 1);
-      const res = [{ time: historicalData[0].time / 1000, value: data[0] }];
-      for (let i = 1; i < data.length; i++) {
-        res.push({ time: historicalData[i].time / 1000, value: data[i] * k + res[i - 1].value * (1 - k) });
-      }
-      return res;
-    };
-
-    const nextEmaData = {
-      ema9: calculateEMAArray(closes, ema9Period),
-      ema21: calculateEMAArray(closes, ema21Period),
-      ema50: calculateEMAArray(closes, ema50Period),
-      ema200: calculateEMAArray(closes, ema200Period),
-    };
-
-    setEmaData(nextEmaData);
-    chartRef.current?.setData(historicalData, nextEmaData, indicatorsHistory);
-  }, [indicatorSettings]);
 
   const isMobile = useIsMobile();
   const trendType = trend1h === 'bullish' ? 'bullish' : trend1h === 'bearish' ? 'bearish' : 'neutral';
+  const liveNewsAsset = spotAssetFromBase(selectedSymbol.endsWith('USDT') ? selectedSymbol.slice(0, -4) : '', availablePairs);
+  const volumeAsset = getDisplaySymbol(selectedSymbol);
+  const staleAfterMs = Math.max(90_000, (FRAME_DURATION_MS[selectedInterval] || FRAME_DURATION_MS['5m']) * 2);
+  const freshness = connectionStatus === 'offline'
+    ? 'offline'
+    : connectionStatus === 'connecting'
+      ? 'connecting'
+      : !priceUpdatedAt || clockNow - priceUpdatedAt > staleAfterMs
+        ? 'delayed'
+        : 'live';
+  const volatilityLabel = !volatilityReady ? '—' : volatility === 'expanding' ? 'Alta' : volatility === 'contracting' ? 'Baixa' : 'Normal';
+  const favorite = favoriteSymbols.includes(selectedSymbol);
+  const toggleFavorite = () => setFavoriteSymbols((current) => favorite
+    ? current.filter((item) => item !== selectedSymbol)
+    : [...new Set([...current, selectedSymbol])]);
+  const rawDirection = String(officialAnalysis?.signal || officialAnalysis?.rawSignal || '').toUpperCase();
+  const directionLabel = rawDirection.includes('LONG') || rawDirection.includes('BUY')
+    ? 'LONG'
+    : rawDirection.includes('SHORT') || rawDirection.includes('SELL')
+      ? 'SHORT'
+      : rawDirection.includes('WAIT') || rawDirection.includes('NEUTRAL') || rawDirection.includes('NO_TRADE')
+        ? 'AGUARDAR'
+        : 'Não registrada';
+  const observationLabel = officialAnalysis ? 'Em observação' : officialAnalysisLoading ? 'Atualizando leitura' : 'Sem leitura oficial';
 
   return (
     <div className={cn(
-      "flex flex-col bg-[#0B0F14] text-gray-100 font-sans overflow-hidden selection:bg-primary/30",
-      isMobile ? "h-auto min-h-screen p-0" : "h-screen w-full p-6"
+      'relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#050A12] font-sans text-[#F7F8FA] selection:bg-[#EAC15A]/20',
+      isMobile ? 'pb-[calc(88px+var(--safe-area-bottom,0px))]' : 'px-5 py-4 xl:px-7'
     )}>
-      {/* Dynamic Background Glows */}
-      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none z-0" />
-      <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent/5 blur-[100px] rounded-full pointer-events-none z-0" />
+      <div className="andros-live-header-stack mx-auto flex w-full max-w-[1480px] flex-col gap-2 md:gap-3">
+        <LiveHeader
+          symbol={selectedSymbol}
+          price={stats.price}
+          change24h={stats.change24h}
+          absoluteChange24h={stats.absoluteChange24h}
+          high24h={stats.high24h}
+          low24h={stats.low24h}
+          volume24h={stats.volume24h}
+          volumeAsset={volumeAsset}
+          volatility={volatilityLabel}
+          referenceTime={stats.referenceTime}
+          priceUpdatedAt={priceUpdatedAt}
+          freshness={freshness}
+          market={selectedMarket}
+          timeframe={selectedInterval}
+          favorite={favorite}
+          hasNews={Boolean(liveNewsAsset)}
+          onBack={onBack || (() => window.history.back())}
+          onSymbolChange={setSelectedSymbol}
+          onTimeframeChange={setSelectedInterval}
+          onMarketChange={setSelectedMarket}
+          onFavoriteToggle={toggleFavorite}
+          onOpenInfo={() => navigateToSection('information')}
+          onOpenNews={() => {
+            if (liveNewsAsset) onOpenNews?.({ ...liveNewsAsset, market: selectedMarket });
+          }}
+        />
 
-      <LiveHeader
-        symbol={selectedSymbol}
-        price={stats.price}
-        change24h={stats.change24h}
-        volume24h={stats.volume24h}
-        fearAndGreed={stats.fearAndGreed}
-        connectionStatus={connectionStatus}
-        market={selectedMarket}
-      />
+        <nav className="sticky top-0 z-40 grid grid-cols-4 gap-1 rounded-[14px] border border-[#24313D] bg-[#080D13]/95 p-1 backdrop-blur-lg" aria-label="Seções das operações">
+          {([
+            { id: 'chart', label: 'Gráfico', icon: Activity },
+            { id: 'indicators', label: 'Indicadores', icon: BarChart3 },
+            { id: 'ai', label: 'Análise IA', icon: Brain },
+            { id: 'information', label: 'Informações', icon: Info },
+          ] as const).map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" onClick={() => navigateToSection(id)} aria-current={activeSection === id ? 'page' : undefined} className={cn('flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-[10px] border px-1.5 text-[9px] font-medium transition-colors sm:text-[10px]', activeSection === id ? 'border-[#EAC15A]/70 bg-[#EAC15A]/10 text-[#EAC15A]' : 'border-transparent text-[#96A5B7] hover:bg-white/[0.04] hover:text-white')}>
+              <Icon size={13} /> <span className="truncate">{label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
 
-      <div className={cn("flex flex-1 gap-6 overflow-hidden relative z-10", isMobile ? "flex-col p-4" : "flex-row")}>
+      <div className={cn("andros-live-main relative z-10 flex flex-1 gap-4", isMobile ? "flex-col gap-2 pt-2" : "flex-row pt-3")}>
         {/* CENTER COLUMN: CHART & TERMINAL CONTROLS */}
-        <div className="flex-1 flex flex-col gap-6 overflow-hidden">
+        <div className={cn("andros-live-chart-column min-w-0 flex-1 flex flex-col", isMobile ? "gap-2" : "gap-4")}>
 
           {/* TOOLBAR */}
-          <div className="relative z-50 flex items-center justify-between bg-white/5 border border-white/10 p-2 rounded-2xl backdrop-blur-xl">
-            <div className="flex items-center gap-3">
+          {typeof document !== 'undefined' && createPortal(
+          <div className="pointer-events-none fixed inset-0 z-[130] overflow-visible">
+            <div className="hidden">
               <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-white/5 group focus-within:border-primary/40 transition-all">
                 <Search size={14} className="ml-2 text-white/20 group-focus-within:text-primary transition-colors" />
                 <input
@@ -519,7 +600,10 @@ export const LiveTradingEngine: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="flex items-center p-1 bg-black/40 rounded-xl border border-white/5">
+              <button type="button" title={liveNewsAsset ? 'Notícias do ativo' : 'Ativo não confirmado para notícias'} aria-label="Notícias do ativo" disabled={!liveNewsAsset} className="hidden" onClick={() => {
+                if (liveNewsAsset) onOpenNews?.({ ...liveNewsAsset, market: selectedMarket });
+              }}><Newspaper size={15} /></button>
+              <div className="hidden">
                 {([
                   { value: 'futures', label: 'Futuros' },
                   { value: 'spot', label: 'Spot' }
@@ -536,22 +620,19 @@ export const LiveTradingEngine: React.FC = () => {
                   </button>
                 ))}
               </div>
-              <div className="relative">
+              <div className="pointer-events-none absolute right-3 top-[18vh]">
                 <button
                   onClick={() => {
                     setShowIndicatorPanel((current) => !current);
                     setShowAlertPanel(false);
                   }}
-                  className={cn(
-                    "px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border",
-                    showIndicatorPanel ? 'bg-primary/20 text-primary border-primary/35 shadow-[0_0_18px_rgba(0,255,156,0.16)]' : 'bg-black/40 text-white/45 border-white/5 hover:text-white/75'
-                  )}
+                  className="hidden"
                 >
                   <SlidersHorizontal size={13} />
                   Indicadores
                 </button>
                 {showIndicatorPanel && (
-                  <div className="absolute right-0 top-11 z-[80] w-[310px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
+                  <div className="pointer-events-auto fixed inset-x-3 top-[18vh] z-[140] mx-auto max-h-[68vh] w-auto max-w-[380px] overflow-y-auto rounded-2xl border border-[#24313D] bg-[#080D12]/[0.98] p-3 shadow-2xl backdrop-blur-xl">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <div>
                         <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Painel de indicadores</p>
@@ -611,7 +692,7 @@ export const LiveTradingEngine: React.FC = () => {
                 )}
                 
                 {activeSettingsModal && (
-                  <div className="absolute right-[320px] top-11 z-[90] w-[280px] rounded-2xl border border-white/10 bg-[#080D12] p-3 shadow-2xl">
+                  <div role="dialog" aria-label="Configurar indicador" className="pointer-events-auto fixed inset-x-3 top-[24vh] z-[141] mx-auto w-auto max-w-[320px] rounded-2xl border border-[#24313D] bg-[#080D12] p-3 shadow-2xl">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Configurar</p>
                       <button onClick={() => setActiveSettingsModal(null)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
@@ -659,16 +740,13 @@ export const LiveTradingEngine: React.FC = () => {
                 )}
               </div>
 
-              <div className="relative">
+              <div className="pointer-events-none absolute right-3 top-[18vh]">
                 <button
                   onClick={() => {
                     setShowAlertPanel((current) => !current);
                     setShowIndicatorPanel(false);
                   }}
-                  className={cn(
-                    "px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border",
-                    showAlertPanel ? 'bg-amber-400/15 text-amber-300 border-amber-300/35' : 'bg-black/40 text-white/45 border-white/5 hover:text-white/75'
-                  )}
+                  className="hidden"
                 >
                   <Bell size={13} />
                   Alertas
@@ -677,7 +755,7 @@ export const LiveTradingEngine: React.FC = () => {
                   )}
                 </button>
                 {showAlertPanel && (
-                  <div className="absolute right-0 top-11 z-[80] w-[330px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
+                  <div className="pointer-events-auto fixed inset-x-3 top-[18vh] z-[140] mx-auto max-h-[68vh] w-auto max-w-[380px] overflow-y-auto rounded-2xl border border-[#24313D] bg-[#080D12]/[0.98] p-3 shadow-2xl backdrop-blur-xl">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <div>
                         <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Alertas do grafico</p>
@@ -687,7 +765,7 @@ export const LiveTradingEngine: React.FC = () => {
                         <X size={14} />
                       </button>
                     </div>
-                    <div className="mt-3 grid grid-cols-[90px_1fr_38px] gap-2">
+                    <div className="mt-3 grid grid-cols-[76px_minmax(0,1fr)_38px] gap-2">
                       <select
                         value={newAlertCondition}
                         onChange={(event) => setNewAlertCondition(event.target.value as 'above' | 'below')}
@@ -700,7 +778,7 @@ export const LiveTradingEngine: React.FC = () => {
                         value={newAlertPrice}
                         onChange={(event) => setNewAlertPrice(event.target.value)}
                         placeholder={stats.price ? stats.price.toString() : 'Preco'}
-                        className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-mono text-white outline-none placeholder:text-white/25"
+                        className="min-w-0 w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-mono text-white outline-none placeholder:text-white/25"
                       />
                       <button onClick={addPriceAlert} className="rounded-xl bg-amber-300 text-black transition-transform hover:scale-105">
                         <Plus size={16} className="mx-auto" />
@@ -731,14 +809,11 @@ export const LiveTradingEngine: React.FC = () => {
                 )}
               </div>
             </div>
-          </div>
+          </div>, document.body)}
 
           {/* MAIN CHART CONTAINER */}
-          <div className="flex-1 relative rounded-[32px] overflow-hidden border border-white/5 bg-black/40 backdrop-blur-xl group">
-            {/* Cyber Glow Overlay */}
-            <div className="absolute inset-0 pointer-events-none border border-primary/5 group-hover:border-primary/10 transition-colors z-20" />
-            <div className="absolute -top-24 -left-24 w-48 h-48 bg-primary/10 blur-[100px] pointer-events-none" />
-
+          <div className="andros-live-chart-frame relative h-[70dvh] w-full flex-none overflow-hidden rounded-[16px] border border-[#24313D] bg-[#050A12]">
+            <section id="live-chart-section" aria-label="Gráfico do ativo" className="h-full scroll-mt-14">
             {isLoaded ? (
               <>
                 <ChartRenderer
@@ -755,79 +830,141 @@ export const LiveTradingEngine: React.FC = () => {
                   officialAnalysis={officialAnalysis}
                   indicatorVisibility={indicatorVisibility}
                   indicatorSettings={indicatorSettings}
+                  onTimeframeChange={setSelectedInterval}
+                  onOpenIndicators={() => {
+                    setShowAlertPanel(false);
+                    setShowIndicatorPanel(true);
+                  }}
                   chartAlerts={chartAlerts}
+                  kronos={kronos.job?.status === 'AVAILABLE' ? kronos.job.result : null}
+                  showKronos={showKronos}
                 />
-
-                {isMobile && (
-                  <Drawer>
-                    <DrawerTrigger asChild>
-                      <button className="absolute bottom-6 right-6 z-30 w-14 h-14 rounded-2xl bg-primary text-black shadow-[0_10px_30px_rgba(0,255,156,0.4)] flex items-center justify-center animate-bounce hover:scale-110 active:scale-95 transition-all">
-                        <LayoutGrid size={24} />
-                      </button>
-                    </DrawerTrigger>
-                    <DrawerContent className="bg-[#0B0F14]/95 backdrop-blur-3xl border-white/5 h-[90vh]">
-                      <DrawerHeader className="border-b border-white/5 pb-6">
-                        <DrawerTitle className="text-white font-black uppercase tracking-[0.3em] text-center text-xs">Terminal Intelligence</DrawerTitle>
-                      </DrawerHeader>
-                      <div className="flex-1 overflow-y-auto w-full px-4 py-6 scrollbar-hide">
-                        <InfoPanel
-                          currentSignal={null}
-                          trend1h={trend1h}
-                          orderFlow={orderFlow}
-                          volatility={volatility}
-                          marketRegime={marketRegime}
-                          indicators={indicatorsState}
-                          prevIndicators={prevIndicatorsState}
-                          openInterestStatus={openInterestStatus}
-                          currentClose={lastClose}
-                          symbol={selectedSymbol}
-                          officialAnalysis={officialAnalysis}
-                          officialAnalysisLoading={officialAnalysisLoading}
-                          isMobile={true}
-                        />
-                        <TradeMonitorPanel symbol={selectedSymbol} compact className="mt-4" />
-                      </div>
-                    </DrawerContent>
-                  </Drawer>
-                )}
               </>
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-[#0B0F14]/80 backdrop-blur-md z-50">
-                <div className="relative">
+                {!chartLoadIssue && <div className="relative">
                   <div className="w-16 h-16 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
                   <div className="absolute inset-0 border-2 border-accent/20 border-b-accent rounded-full animate-[spin_2s_linear_infinite_reverse]" />
-                </div>
+                </div>}
                 <div className="text-center space-y-2">
-                  <p className="text-[10px] font-black uppercase tracking-[0.4em] text-primary animate-pulse">Syncing Hub Terminal</p>
-                  <p className="text-[8px] font-bold text-white/20 uppercase tracking-widest">Awaiting WebSocket Handshake...</p>
+                  <p className="text-sm font-bold text-primary">{chartLoadIssue === 'empty' ? 'Sem candles disponíveis para este ativo e período.' : chartLoadIssue === 'error' ? 'Não foi possível carregar o gráfico.' : 'Carregando gráfico e dados de mercado'}</p>
+                  <p className="text-xs text-white/45">{chartLoadIssue ? 'Confira o ativo, o mercado e a conexão.' : 'Isso pode levar alguns instantes.'}</p>
                 </div>
               </div>
             )}
+            </section>
+          </div>
+
+          <div className="andros-live-tools grid grid-cols-5 gap-1.5" aria-label="Ferramentas do gráfico">
+            <ToolButton label="Mapa IA" icon={Brain} pressed={mapOverlayVisible} onClick={() => {
+              if (!chartRef.current) return;
+              chartRef.current.toggleNexusOverlay();
+              setMapOverlayVisible((visible) => !visible);
+            }} />
+            <ToolButton label="Desenhos" icon={Pencil} onClick={() => chartRef.current?.openDrawingTools()} />
+            <ToolButton label="Indicadores" icon={BarChart3} pressed={showIndicatorPanel} onClick={() => {
+              setShowAlertPanel(false);
+              setShowIndicatorPanel((visible) => !visible);
+            }} />
+            <ToolButton label="Alertas" icon={Bell} pressed={showAlertPanel} count={chartAlerts.filter((alert) => alert.active).length} onClick={() => {
+              setShowIndicatorPanel(false);
+              setShowAlertPanel((visible) => !visible);
+            }} />
+            <ToolButton label="Limpar" icon={Trash2} onClick={() => chartRef.current?.clearDrawings()} />
+          </div>
+
+          <button
+            type="button"
+            data-testid="additional-info-toggle"
+            onClick={toggleAdditionalInfo}
+            aria-expanded={showAdditionalInfo}
+            aria-controls="live-additional-info"
+            className="flex min-h-11 w-full items-center gap-2 rounded-[12px] border border-[#24313D] bg-[#080D13] px-3 text-left text-[10px] font-semibold text-[#E8EDF2] transition-colors hover:border-[#EAC15A]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EAC15A]/70"
+          >
+            {showAdditionalInfo ? <Eye size={15} className="shrink-0 text-[#EAC15A]" /> : <EyeOff size={15} className="shrink-0 text-[#96A5B7]" />}
+            <span className="min-w-0 flex-1">Informações adicionais</span>
+            <span className="text-[9px] font-normal text-[#96A5B7]">{showAdditionalInfo ? 'Visíveis' : 'Ocultas'}</span>
+            <ChevronDown size={15} className={cn('shrink-0 text-[#96A5B7] transition-transform', showAdditionalInfo && 'rotate-180')} />
+          </button>
+
+          <div id="live-additional-info" hidden={!showAdditionalInfo} className="space-y-2.5">
+            <section id="live-indicators-section" aria-label="Indicadores confirmados" className="andros-live-provenance scroll-mt-14 space-y-2">
+              <IndicatorProvenance snapshot={officialIndicatorsSnapshot} />
+            </section>
+
+            <section id="live-ai-section" aria-label="Parecer auxiliar de inteligência artificial" className="andros-live-ai scroll-mt-14">
+              <AuxiliaryOpinion opinion={officialAnalysis?.auxiliaryOpinion} snapshotId={officialIndicatorsSnapshot?.snapshotId} />
+            </section>
+
+          <section id="live-information-section" aria-label="Informações e contexto do ativo" className="scroll-mt-14 space-y-2.5">
+            <div className="rounded-[16px] border border-[#24313D] bg-[#080D13] p-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-[#EAC15A]/15 bg-[#EAC15A]/[0.08] text-[#EAC15A]"><Info size={16} /></span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[11px] font-bold">Contexto detectado</h2>
+                  <p className="truncate text-[9px] text-[#96A5B7]">Direção {directionLabel} · {selectedInterval.toUpperCase()} · {observationLabel}</p>
+                </div>
+                <span className="rounded-full border border-white/[0.08] px-2 py-1 text-[8px] text-[#96A5B7]">{selectedMarket === 'futures' ? 'Futuros' : 'Spot'}</span>
+              </div>
+              <p className="mt-2 pl-10 text-[9px] leading-4 text-[#96A5B7]">{officialAnalysis?.signalReason || officialAnalysis?.setup?.name || 'Sem contexto oficial disponível para este ativo e período.'}</p>
+            </div>
+
+            <details className="group rounded-[14px] border border-[#24313D] bg-[#080D13]">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-[10px] font-semibold [&::-webkit-details-marker]:hidden"><span className="text-[#EAC15A]">01</span><span className="flex-1">Contexto do preço</span><Info size={14} className="text-[#96A5B7] transition-transform group-open:rotate-180" /></summary>
+              <div className="border-t border-white/[0.07] p-2.5"><InfoPanel currentSignal={null} trend1h={trend1h} orderFlow={orderFlow} volatility={volatility} marketRegime={marketRegime} indicators={panelIndicators} prevIndicators={previousPanelIndicators} openInterestStatus={openInterestStatus} currentClose={lastClose} symbol={selectedSymbol} officialAnalysis={officialAnalysis} officialAnalysisLoading={officialAnalysisLoading} isMobile={isMobile} /></div>
+            </details>
+
+            <details className="group rounded-[14px] border border-[#24313D] bg-[#080D13]">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-[10px] font-semibold [&::-webkit-details-marker]:hidden"><span className="text-[#EAC15A]">02</span><span className="flex-1">Zonas da operação</span><Activity size={14} className="text-[#96A5B7] transition-transform group-open:rotate-180" /></summary>
+              <div className="grid grid-cols-2 gap-px border-t border-white/[0.07] bg-white/[0.06]">
+                {[
+                  ['Referência de entrada', officialAnalysis?.entryPrice],
+                  ['Stop', officialAnalysis?.stopLoss],
+                  ['Alvo 1', officialAnalysis?.takeProfit1],
+                  ['Alvo 2', officialAnalysis?.takeProfit2],
+                ].map(([label, value]) => <div key={label} className="min-w-0 bg-[#080D13] px-3 py-2"><p className="text-[8px] text-[#96A5B7]">{label}</p><p className="mt-1 truncate font-mono text-[10px] font-semibold text-white">{typeof value === 'number' && Number.isFinite(value) ? formatAssetPrice(value, { currency: true }) : 'Não definido'}</p></div>)}
+                <p className="col-span-2 bg-[#080D13] px-3 pb-2 text-[8px] leading-3 text-[#96A5B7]">{officialAnalysis?.isExecutable ? 'Valores conforme análise oficial. A visualização não envia ordens.' : 'Níveis exibidos não significam entrada liberada; aguarde validação oficial.'}</p>
+              </div>
+            </details>
+
+            <details className="group rounded-[14px] border border-[#24313D] bg-[#080D13]">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-[10px] font-semibold [&::-webkit-details-marker]:hidden"><span className="text-[#EAC15A]">03</span><span className="flex-1">Fluxo institucional</span><Activity size={14} className="text-[#96A5B7] transition-transform group-open:rotate-180" /></summary>
+              <div className="space-y-2 border-t border-white/[0.07] p-2.5">
+                <p className="text-[9px] text-[#96A5B7]">Tendência 1h: <span className="text-white">{trend1h}</span> · Pressão: <span className="text-white">{orderFlow}</span> · Volatilidade: <span className="text-white">{volatilityReady ? volatilityLabel : '—'}</span></p>
+                {kronos.job?.status === 'AVAILABLE' && <button type="button" onClick={() => setShowKronos((visible) => !visible)} aria-pressed={showKronos} className="rounded-lg border border-[#24313D] px-2 py-1 text-[9px] text-[#EAC15A]">{showKronos ? 'Ocultar projeção Kronos' : 'Exibir projeção Kronos'}</button>}
+                <KronosScenarios state={kronos} supported={!kronosReason} unavailableReason={kronosReason} />
+              </div>
+            </details>
+
+            <details className="group rounded-[14px] border border-[#24313D] bg-[#080D13]">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-[10px] font-semibold [&::-webkit-details-marker]:hidden"><span className="text-[#EAC15A]">04</span><span className="flex-1">Alertas de risco</span><Bell size={14} className="text-[#96A5B7] transition-transform group-open:rotate-180" /></summary>
+              <div className="space-y-2 border-t border-white/[0.07] p-2.5">
+                {[...(officialAnalysis?.executionBlockers || []), ...(officialAnalysis?.executionWarnings || [])].length > 0
+                  ? [...(officialAnalysis?.executionBlockers || []), ...(officialAnalysis?.executionWarnings || [])].map((message, index) => <p key={`${index}-${message}`} className="text-[9px] leading-4 text-[#EAC15A]">{message}</p>)
+                  : <p className="text-[9px] text-[#96A5B7]">Sem alerta oficial de risco disponível.</p>}
+                {chartAlerts.map((alert) => <p key={alert.id} className="text-[9px] text-[#96A5B7]">{alert.triggeredAt ? 'Disparado' : 'Ativo'} · {alert.condition === 'above' ? 'acima de' : 'abaixo de'} {formatAssetPrice(alert.price, { currency: true })}</p>)}
+              </div>
+            </details>
+
+            <details className="group rounded-[14px] border border-[#24313D] bg-[#080D13]">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-[10px] font-semibold [&::-webkit-details-marker]:hidden"><span className="flex-1">Monitor de operações</span><Activity size={14} className="text-[#96A5B7] transition-transform group-open:rotate-180" /></summary>
+              <div className="border-t border-white/[0.07] p-2.5"><TradeMonitorPanel symbol={selectedSymbol} compact /></div>
+            </details>
+          </section>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: ANALYTICAL COCKPIT (Hidden on Mobile) */}
-        {!isMobile && (
-          <div className="w-[380px] h-full flex flex-col gap-4 overflow-y-auto pr-1 animate-in slide-in-from-right duration-700 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <TradeMonitorPanel symbol={selectedSymbol} />
-            <InfoPanel
-              currentSignal={null}
-              trend1h={trend1h}
-              orderFlow={orderFlow}
-              volatility={volatility}
-              marketRegime={marketRegime}
-              indicators={indicatorsState}
-              prevIndicators={prevIndicatorsState}
-              openInterestStatus={openInterestStatus}
-              currentClose={lastClose}
-              symbol={selectedSymbol}
-              officialAnalysis={officialAnalysis}
-              officialAnalysisLoading={officialAnalysisLoading}
-              className="h-auto min-h-[520px]"
-            />
-          </div>
-        )}
       </div>
     </div>
   );
 };
+
+function ToolButton({ label, icon: Icon, pressed, count, onClick }: { label: string; icon: LucideIcon; pressed?: boolean; count?: number; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} aria-pressed={pressed} title={label} className={cn('relative flex h-[50px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-[13px] border bg-[#080D13] px-1 text-[#E8EDF2] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EAC15A]/70 sm:h-[66px]', pressed ? 'border-[#EAC15A]/65 bg-[#EAC15A]/[0.07] text-[#EAC15A]' : 'border-[#24313D] hover:border-white/20 hover:bg-[#101923]')}>
+      <Icon size={17} strokeWidth={1.8} />
+      <span className="max-w-full truncate text-[8px] font-medium leading-3 sm:text-[9px]">{label}</span>
+      {typeof count === 'number' && count > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EAC15A] px-1 text-[8px] font-bold text-[#111]">{count}</span>}
+    </button>
+  );
+}

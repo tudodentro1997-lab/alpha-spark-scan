@@ -2,6 +2,8 @@ import admin from '../config/firebase.js';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/env.js';
 import logger from '../utils/logger.js';
+import { sendError } from '../utils/response.js';
+import { firebaseSessionIsCurrent } from '../utils/authSession.js';
 
 const ANONYMOUS_USER = {
   uid: 'anonymous',
@@ -30,71 +32,65 @@ export function isAdminUser(user) {
   return isAdminEmail(user?.email);
 }
 
-export async function verifyAuthToken(rawToken) {
-  if (!rawToken || rawToken.length < 10) return null;
+function principal(user, provider, expiresAt) {
+  return { userId: String(user._id), uid: user.uid || String(user._id), email: user.email,
+    name: user.name || user.email, provider, expiresAt, isAdmin: isAdminEmail(user.email) };
+}
+
+export async function verifyAuthToken(rawToken, { allowFirebase = true } = {}) {
+  if (typeof rawToken !== 'string' || rawToken.length < 10 || rawToken.length > 8192) return null;
 
   try {
-    const decoded = jwt.verify(rawToken, config.jwtSecret);
-    if (decoded?.userId || decoded?.email) {
-      // SECURITY: Buscar usuário real no banco e validar tokenVersion
+    const decoded = jwt.verify(rawToken, config.jwtSecret, { algorithms: ['HS256'] });
+    if (decoded.tokenUse && decoded.tokenUse !== 'access') return null;
+    if (typeof decoded.userId === 'string' && Number.isFinite(decoded.exp)) {
       const { User } = await import('../models/User.js');
-      const orConditions = [];
-      if (decoded.userId && /^[0-9a-fA-F]{24}$/.test(decoded.userId)) {
-        orConditions.push({ _id: decoded.userId });
-      }
-      if (decoded.userId) {
-        orConditions.push({ uid: decoded.userId });
-      }
-      if (decoded.email) {
-        orConditions.push({ email: decoded.email });
-      }
+      // A subject must not fall back to a different account's email.
+      const user = await User.findOne(/^[0-9a-fA-F]{24}$/.test(decoded.userId) ? { _id: decoded.userId } : { uid: decoded.userId });
 
-      if (orConditions.length === 0) {
+      if (!user || user.isVerified === false) {
+        logger.warn('[AUTH] Token identity not found.');
         return null;
       }
-
-      const user = await User.findOne({ $or: orConditions });
-
-      if (!user) {
-        logger.warn(`[AUTH] Falha de autenticação: usuário ${decoded.email || decoded.userId} não encontrado no banco.`);
-        return null;
-      }
+      if (decoded.email && String(decoded.email).trim().toLowerCase() !== String(user.email).trim().toLowerCase()) return null;
 
       // Valida tokenVersion para impedir tokens antigos de funcionar após logout ou reset de senha
       const expectedVersion = user.tokenVersion || 0;
       const decodedVersion = decoded.tokenVersion || 0;
       if (decodedVersion !== expectedVersion) {
-        logger.warn(`[AUTH] Token version mismatch para ${decoded.email}. Esperado: ${expectedVersion}, Recebido: ${decodedVersion}`);
+        logger.warn('[AUTH] Revoked token version rejected.');
         return null;
       }
 
-      return {
-        uid: user.uid || user._id.toString(),
-        email: user.email,
-        name: user.name || user.email,
-        provider: 'internal_jwt',
-        isAdmin: isAdminEmail(user.email)
-      };
+      return principal(user, 'internal_jwt', decoded.exp * 1000);
     }
+    return null;
   } catch (error) {
+    if (!['JsonWebTokenError', 'TokenExpiredError', 'NotBeforeError'].includes(error.name)) throw error;
     // Not an internal token, try Firebase below.
   }
 
-  const firebaseReady = process.env.FIREBASE_SERVICE_ACCOUNT && admin.apps.length > 0;
+  const firebaseReady = allowFirebase && process.env.FIREBASE_SERVICE_ACCOUNT && admin.apps.length > 0;
   if (firebaseReady) {
+    let decoded;
     try {
-      const decoded = await admin.auth().verifyIdToken(rawToken);
-      return {
-        uid: decoded.uid,
-        email: decoded.email,
-        name: decoded.name,
-        picture: decoded.picture,
-        provider: 'firebase',
-        isAdmin: isAdminEmail(decoded.email)
-      };
+      decoded = await admin.auth().verifyIdToken(rawToken, true);
     } catch (error) {
-      logger.error(`[AUTH] Firebase token verification failed: ${error.message}`);
+      logger.warn('[AUTH] Firebase token verification rejected.');
+      if (['auth/internal-error', 'app/invalid-credential', 'app/network-error'].includes(error.code)) {
+        const unavailable = new Error('Servico de autenticacao temporariamente indisponivel.');
+        unavailable.code = 'AUTH_PROVIDER_UNAVAILABLE';
+        throw unavailable;
+      }
+      return null;
     }
+    if (decoded.email_verified !== true || typeof decoded.uid !== 'string' || !decoded.uid || !Number.isFinite(decoded.exp)) return null;
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({ uid: decoded.uid });
+    if (!user || user.isVerified === false || !decoded.email
+      || String(decoded.email).trim().toLowerCase() !== String(user.email).trim().toLowerCase()) return null;
+    if (!firebaseSessionIsCurrent(user, decoded)) return null;
+    return principal(user, 'firebase', decoded.exp * 1000);
   }
 
   return null;
@@ -106,7 +102,7 @@ export async function authMiddleware(req, res, next) {
     req.user = user || { ...ANONYMOUS_USER };
     return next();
   } catch (error) {
-    logger.error(`[AUTH] Optional auth failed: ${error.message}`);
+    logger.error('[AUTH] Optional authentication unavailable.');
     req.user = { ...ANONYMOUS_USER };
     return next();
   }
@@ -126,8 +122,7 @@ export async function requireAuth(req, res, next) {
     req.user = user;
     return next();
   } catch (error) {
-    logger.error(`[AUTH] Strict auth failed: ${error.message}`);
-    return res.status(401).json({ success: false, error: 'AUTH_INVALID' });
+    return sendError(res, error, 503);
   }
 }
 
@@ -156,7 +151,6 @@ export async function requireAdmin(req, res, next) {
     req.user = { ...user, isAdmin: true };
     return next();
   } catch (error) {
-    logger.error(`[AUTH] Admin auth failed: ${error.message}`);
-    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+    return sendError(res, error, 503);
   }
 }

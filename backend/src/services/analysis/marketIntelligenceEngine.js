@@ -429,12 +429,37 @@ export function validateAndFormatAnalysis(rawData) {
     riskAnalysis
   }, confidenceLevel);
 
+  const availableBlocks = Object.entries(partialScores)
+    .filter(([, score]) => Number.isFinite(score))
+    .map(([block]) => block);
+  const expectedBlocks = Object.keys(getMarketWeights(marketType));
+  const missingBlocks = expectedBlocks.filter(block => !availableBlocks.includes(block));
+  const dataQuality = expectedBlocks.length
+    ? Math.round((availableBlocks.length / expectedBlocks.length) * 100)
+    : 0;
+  const traditionalMarket = marketType !== 'crypto';
+  const scoreType = traditionalMarket ? 'TRADITIONAL_RESEARCH_SCORE' : 'CRYPTO_OPERATIONAL_CONFIDENCE';
+  const analysisDepth = {
+    level: dataQuality >= 80 ? 'FULL' : dataQuality >= 50 ? 'PARTIAL' : 'LIMITED',
+    availableBlocks,
+    missingBlocks,
+    dataQuality,
+    operationalCapability: traditionalMarket ? 'ANALYSIS_ONLY' : 'OPERATIONAL_CONTEXT_ONLY'
+  };
+
   const formattedResponse = {
     symbol,
     marketType,
     finalScore,
     finalBias,
     confidenceLevel,
+    scoreType,
+    executionVenue: traditionalMarket ? 'analysis_only' : 'analysis_engine',
+    technicalReadiness: rawData.technicalReadiness || null,
+    intrabarObservation: rawData.intrabarObservation || null,
+    isExecutable: false,
+    operationalCapability: analysisDepth.operationalCapability,
+    analysisDepth,
     applicableBlocks: getVisibleAnalysisBlocks(marketType),
     technicalAnalysis,
     fundamentalAnalysis,

@@ -82,18 +82,19 @@ export interface SocialLinks {
 }
 
 export interface SecurityAuditRaw {
-  isHoneypot?: boolean;
-  buyTax?: number;
-  sellTax?: number;
-  hasMint?: boolean;
-  ownershipRenounced?: boolean;
-  cannotSellAll?: boolean;
-  isScam?: boolean;
-  isOpenSource?: boolean;
-  isProxy?: boolean;
-  isBlacklisted?: boolean;
-  hiddenOwner?: boolean;
-  externalCall?: boolean;
+  isHoneypot?: boolean | null;
+  buyTax?: number | null;
+  sellTax?: number | null;
+  hasMint?: boolean | null;
+  ownershipRenounced?: boolean | null;
+  cannotSellAll?: boolean | null;
+  isScam?: boolean | null;
+  isOpenSource?: boolean | null;
+  isProxy?: boolean | null;
+  isBlacklisted?: boolean | null;
+  hiddenOwner?: boolean | null;
+  externalCall?: boolean | null;
+  riskState?: 'KNOWN_SAFE' | 'KNOWN_RISK' | 'UNKNOWN';
   selfdestruct?: boolean;
   holderCount?: number | null;
   top10HolderPercent?: number | null;
@@ -188,9 +189,9 @@ export interface AdvancedConclusion {
   riscos: string[];
   oportunidades: string[];
   utilidadeAtivo?: string;
-  porQueComprarAgora?: string;
-  potencialUpside?: string;
-  projecaoCenario?: string;
+  porQueComprarAgora?: string | null;
+  potencialUpside?: string | null;
+  projecaoCenario?: string | null;
 }
 
 export interface FundamentalScore {
@@ -570,7 +571,15 @@ export interface PersonalHoldAsset {
 
 // Helpers
 
-function deriveExchangeListings(tickers: any[]): ExchangeListingData {
+type ListingTicker = { market: { name: string } };
+type DeveloperActivityPayload = { commit_count_4_weeks?: number; pull_request_contributors?: number; stars?: number };
+type FundamentalHubPayload = FundamentalResult & {
+  tickers: ListingTicker[];
+  devData?: DeveloperActivityPayload;
+  vestingDescr?: string;
+};
+
+function deriveExchangeListings(tickers: ListingTicker[]): ExchangeListingData {
   if (!tickers?.length) return { cexList: [], dexOnly: true, topTier: false, insight: "Sem dados de listagem." };
   const allExchanges = [...new Set(tickers.map((t) => t.market.name))];
   const topTierNames = ["Binance", "Coinbase", "Bybit", "OKX", "Huobi", "Kraken", "Gate.io", "KuCoin"];
@@ -579,7 +588,7 @@ function deriveExchangeListings(tickers: any[]): ExchangeListingData {
   return { cexList, dexOnly: cexList.length === 0, topTier, insight: topTier ? "Listado em Tier 1" : "Listagem limitada" };
 }
 
-function deriveDevActivity(devData: any): DevActivityData {
+function deriveDevActivity(devData: DeveloperActivityPayload | null | undefined): DevActivityData {
   if (!devData) return { commits4w: null, contributors: null, stars: null, status: "Desconhecido", insight: " GitHub indisponível" };
   const commits = devData.commit_count_4_weeks ?? 0;
   return { commits4w: commits, contributors: devData.pull_request_contributors, stars: devData.stars, status: commits > 20 ? "Ativo" : "Pouco ativo", insight: "Atividade de desenvolvimento" };
@@ -612,9 +621,9 @@ function calcNotaUtilidade(setores: string[], description: string, marketCap: nu
   return Math.max(1, Math.min(10, score));
 }
 
-function calcScore(detail: any, pairs: any[]): FundamentalScore {
-  const tokenomics = detail.tokenomics || {};
-  const community = detail.community || {};
+function calcScore(detail: Partial<FundamentalResult>, pairs: DexPair[]): FundamentalScore {
+  const tokenomics: Partial<TokenomicsData> = detail.tokenomics || {};
+  const community: Partial<CommunityData> = detail.community || {};
   const secAudit = detail.securityAudit;
   
   const circPct = tokenomics.percentCirculating ?? 50;
@@ -706,7 +715,7 @@ function deriveRiskReward(score: FundamentalScore, marketCap: number | null, cha
   };
 }
 
-function buildAdvancedConclusion(partial: any): AdvancedConclusion {
+function buildAdvancedConclusion(partial: Partial<FundamentalResult>): AdvancedConclusion {
   const isMeme = partial.setor?.some((s: string) => s.toLowerCase().includes("meme"));
   const mcap = partial.tokenomics?.marketCap ?? 0;
   
@@ -722,7 +731,7 @@ function buildAdvancedConclusion(partial: any): AdvancedConclusion {
 
 export async function analyzeFundamentals(query: string): Promise<FundamentalResult> {
   const url = `${getApiBaseUrl()}/market/fundamental?symbol=${encodeURIComponent(query)}`;
-  const beData = await fetchJson<any>(url);
+  const beData = await fetchJson<FundamentalHubPayload>(url);
   
   if (!beData) {
     throw new Error(`Moeda "${query}" não encontrada ou falha na conexão com o Hub.`);
@@ -746,10 +755,10 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
   const secAudit = detail.securityAudit;
   const security: SecurityData = {
     contratoVerificado: secAudit ? secAudit.isOpenSource : null,
-    auditoria: secAudit ? (secAudit.isScam ? ["Contrato de alto risco / Taxas suspeitas"] : ["Nenhum risco severo detectado pela auditoria automatizada"]) : [],
+    auditoria: secAudit ? (secAudit.isScam === true ? ["Contrato de alto risco / Taxas suspeitas"] : secAudit.isScam === false && secAudit.riskState === 'KNOWN_SAFE' ? ["Nenhum risco severo detectado pela verificação automatizada"] : ["Dados de segurança incompletos"]) : [],
     honeypot: secAudit ? secAudit.isHoneypot : null,
     mintInfinito: secAudit ? secAudit.hasMint : null,
-    risco: secAudit ? (secAudit.isScam ? "Alto" : (secAudit.buyTax > 0.05 || secAudit.sellTax > 0.05) ? "Médio" : "Baixo") : "Desconhecido"
+    risco: secAudit?.isScam === true ? "Alto" : secAudit?.riskState !== 'KNOWN_SAFE' ? "Desconhecido" : ((secAudit.warningFlags?.length ?? 0) > 0 || (secAudit.buyTax ?? 0) > 0.05 || (secAudit.sellTax ?? 0) > 0.05) ? "Médio" : "Baixo"
   };
   
   const exchangeListings = deriveExchangeListings(detail.tickers);

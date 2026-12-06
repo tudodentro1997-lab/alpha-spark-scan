@@ -1,4 +1,3 @@
-// @ts-nocheck
 export type ExchangePlatform = "binance" | "bybit" | "okx";
 
 export interface AssetDictionaryEntry {
@@ -98,13 +97,7 @@ export function normalizeAsset(query: string, preferredExchange: ExchangePlatfor
 
     if (allKnown.includes(q)) {
       // It's a matched asset
-      const isLegacy = entry.legacyTickers.map(t => t.toUpperCase()).includes(q);
       const target = entry.tickers[preferredExchange] || entry.tickers.binance || q;
-      
-      // Triggers if the user explicitly typed a known legacy (Like MATIC -> POL)
-      if (isLegacy && q !== entry.tickers[preferredExchange]?.toUpperCase()) {
-        note = undefined;
-      }
 
       return {
         internalId: entry.id,
@@ -113,7 +106,7 @@ export function normalizeAsset(query: string, preferredExchange: ExchangePlatfor
         primaryExchange: entry.primaryExchange,
         targetMarket: entry.targetMarket,
         minVolumeRequired24h: entry.minVolumeRequired24h,
-        normalizationNote: note
+        normalizationNote: undefined
       };
     }
   }

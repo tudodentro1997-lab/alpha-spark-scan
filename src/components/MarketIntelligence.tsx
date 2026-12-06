@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
 
 // Definindo sugestões estáticas de símbolos para autocomplete por mercado
 const MARKET_SUGGESTIONS: Record<string, string[]> = {
@@ -20,12 +21,40 @@ const MARKET_SUGGESTIONS: Record<string, string[]> = {
   commodity: ["GOLD", "SILVER", "OIL", "BRENT", "NATURAL_GAS"]
 };
 
+const COVERAGE_LABELS: Record<string, string> = { high: "Ampla", medium: "Parcial", low: "Limitada" };
+const BIAS_LABELS: Record<string, string> = { bullish: "Comprador", bearish: "Vendedor", neutral: "Sem direção predominante" };
+const MARKET_LABELS: Record<string, string> = { crypto: "Cripto", stock: "Ações", forex: "Câmbio", commodity: "Commodities" };
+const coverageLabel = (value: string) => COVERAGE_LABELS[value] || "Indisponível";
+const biasLabel = (value: string) => BIAS_LABELS[value] || "Em avaliação";
+const marketLabel = (value: string) => MARKET_LABELS[value] || "Mercado";
+
 // Interface para tipagem do contrato de resposta (alinhado com src/lib/market-intelligence.ts)
 interface BlockScore {
   score?: number;
   bias?: string;
   summary?: string;
-  [key: string]: any;
+  trend?: string;
+  indicators?: Record<string, string | number>;
+  supportResistance?: string[];
+  metrics?: Record<string, string | number>;
+  dividendYield?: string | number;
+  payoutRatio?: string | number;
+  historyQuality?: string;
+  sector?: string;
+  industry?: string;
+  macroImpact?: string;
+  orderFlow?: string;
+  volumeProfile?: string;
+  institutionalParticipation?: string;
+  upcomingEvents?: string[];
+  newsSentiment?: string;
+  peRatio?: string | number;
+  pbRatio?: string | number;
+  evToEbitda?: string | number;
+  fairValueEstimate?: string | number;
+  volatilityRisk?: string;
+  liquidityRisk?: string;
+  regulatoryRisk?: string;
 }
 
 interface AnalysisData {
@@ -37,12 +66,12 @@ interface AnalysisData {
   applicableBlocks: string[];
   technicalAnalysis?: BlockScore | string;
   fundamentalAnalysis?: BlockScore | string;
-  dividendAnalysis?: any | string;
-  macroSectorAnalysis?: any | string;
-  flowAnalysis?: any | string;
-  catalystAnalysis?: any | string;
-  valuationAnalysis?: any | string;
-  riskAnalysis?: any | string;
+  dividendAnalysis?: BlockScore | string;
+  macroSectorAnalysis?: BlockScore | string;
+  flowAnalysis?: BlockScore | string;
+  catalystAnalysis?: BlockScore | string;
+  valuationAnalysis?: BlockScore | string;
+  riskAnalysis?: BlockScore | string;
   aiSummary: string;
   warnings: string[];
   unavailableData: string[];
@@ -61,7 +90,7 @@ export const MarketIntelligence: React.FC = () => {
 
   // Sincronizar o mercado inicial com o segmento ativo do usuário
   useEffect(() => {
-    const activeSegment = (user as any)?.activeSegment || "crypto";
+    const activeSegment = user?.activeSegment || "crypto";
     if (["crypto", "stock", "forex", "commodity"].includes(activeSegment)) {
       setMarketType(activeSegment);
     }
@@ -84,27 +113,12 @@ export const MarketIntelligence: React.FC = () => {
       void refreshProfile(); // Atualiza saldo de créditos ou perfil se necessário
       
       if (data.confidenceLevel === "low") {
-        toast.warning("Análise concluída com baixo nível de confiança operacional.");
+        toast.warning("Análise concluída com cobertura limitada de dados.");
       } else {
         toast.success(`Análise de ${cleanSymbol} processada com sucesso!`);
       }
-    } catch (err: any) {
-      console.error("Erro na busca de Market Intelligence:", err);
-      // Mensagens de erro amigáveis para o usuário
-      const rawMsg = err.message || "";
-      let friendlyMsg = "Ocorreu um erro ao obter os dados do ativo.";
-      
-      if (rawMsg.includes("400") || rawMsg.toLowerCase().includes("invalido") || rawMsg.toLowerCase().includes("obrigatório")) {
-        friendlyMsg = "Parâmetros inválidos. Verifique se o ativo e o mercado estão corretos.";
-      } else if (rawMsg.includes("404") || rawMsg.toLowerCase().includes("not found") || rawMsg.toLowerCase().includes("não encontrado")) {
-        friendlyMsg = `O ativo "${cleanSymbol}" não foi encontrado no mercado ${marketType.toUpperCase()}.`;
-      } else if (rawMsg.includes("429") || rawMsg.toLowerCase().includes("too many requests")) {
-        friendlyMsg = "Limite de requisições excedido. Aguarde alguns segundos.";
-      } else if (rawMsg.includes("fetch") || rawMsg.toLowerCase().includes("network") || rawMsg.toLowerCase().includes("conexão")) {
-        friendlyMsg = "Falha de rede ao conectar-se ao Hub. Verifique sua conexão.";
-      } else if (rawMsg.includes("500") || rawMsg.toLowerCase().includes("interno")) {
-        friendlyMsg = "Erro interno no servidor de inteligência. Tente novamente mais tarde.";
-      }
+    } catch (err: unknown) {
+      const friendlyMsg = getUserFacingErrorMessage(err, `Não foi possível concluir a análise de ${cleanSymbol} agora. Confira o ativo e tente novamente.`);
       
       setError(friendlyMsg);
       toast.error(friendlyMsg);
@@ -118,13 +132,6 @@ export const MarketIntelligence: React.FC = () => {
     if (bias === "bullish" || bias === "ALTA") return "text-primary border-primary/30 bg-primary/10 shadow-[0_0_15px_rgba(0,255,156,0.15)]";
     if (bias === "bearish" || bias === "BAIXA") return "text-destructive border-destructive/30 bg-destructive/10 shadow-[0_0_15px_rgba(239,68,68,0.15)]";
     return "text-amber-400 border-amber-500/30 bg-amber-500/10 shadow-[0_0_15px_rgba(245,158,11,0.15)]";
-  };
-
-  const getScoreColor = (score: number | null) => {
-    if (score === null) return "text-white/40 border-white/10 bg-white/5";
-    if (score >= 75) return "text-primary border-primary/30 bg-primary/5";
-    if (score >= 50) return "text-amber-400 border-amber-500/20 bg-amber-500/5";
-    return "text-destructive border-destructive/20 bg-destructive/5";
   };
 
   const getFilteredSuggestions = () => {
@@ -141,9 +148,9 @@ export const MarketIntelligence: React.FC = () => {
   const renderBlockCard = (
     title: string,
     blockKey: string,
-    data: any,
+    data: BlockScore | string,
     icon: React.ReactNode,
-    renderContent: (info: any) => React.ReactNode
+    renderContent: (info: BlockScore) => React.ReactNode
   ) => {
     if (!isBlockVisible(blockKey)) return null;
 
@@ -177,14 +184,6 @@ export const MarketIntelligence: React.FC = () => {
               </div>
               <h4 className="text-[12px] md:text-sm font-black text-white uppercase tracking-wider">{title}</h4>
             </div>
-            {data && typeof data === "object" && typeof data.score === "number" && (
-              <span className={cn(
-                "text-xs font-black px-2 py-0.5 rounded-md border",
-                getScoreColor(data.score)
-              )}>
-                {data.score} PTS
-              </span>
-            )}
             {isUnavailable && (
               <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-white/5 border border-white/10 text-white/40">
                 Indisponível
@@ -199,7 +198,7 @@ export const MarketIntelligence: React.FC = () => {
                 <span>Dados indisponíveis para este bloco de análise.</span>
               </div>
             ) : (
-              renderContent(data)
+              renderContent(data as BlockScore)
             )}
           </div>
         </div>
@@ -351,9 +350,9 @@ export const MarketIntelligence: React.FC = () => {
               <div className="relative bg-gradient-to-r from-amber-500/10 to-destructive/10 border border-amber-500/30 p-4 rounded-xl flex items-start gap-3">
                 <ShieldAlert size={18} className="text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <h5 className="text-xs font-black text-amber-400 uppercase tracking-wider">Aviso de Baixa Confiança de Dados</h5>
+            <h5 className="text-xs font-black text-amber-400 uppercase tracking-wider">Cobertura limitada de dados</h5>
                   <p className="text-[11px] text-[#9CA3D4] leading-relaxed">
-                    A análise retornou com baixo nível de integridade devido à ausência ou indisponibilidade de blocos de dados opcionais/obrigatórios para este ativo. Prossiga com cautela operacional extra.
+                    Algumas fontes ou informações não estavam disponíveis. Considere esta leitura incompleta e confira os dados antes de tomar qualquer decisão.
                   </p>
                 </div>
               </div>
@@ -368,25 +367,24 @@ export const MarketIntelligence: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight uppercase leading-none">{analysis.symbol}</h2>
                   <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded bg-[#4F46E5]/10 border border-[#4F46E5]/20 text-[#00D1FF]">
-                    {analysis.marketType}
+                    {marketLabel(analysis.marketType)}
                   </span>
                   {analysis.isMock && (
                     <span className="text-[9px] font-black uppercase tracking-[0.15em] px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-400">
-                      MOCK/DEV
+                      Demonstração
                     </span>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3 md:gap-5 text-xs text-[#9CA3D4]">
                   <div className="flex items-center gap-1.5">
                     <CheckCircle2 size={13} className="text-primary" />
-                    <span>Nível de Confiança:</span>
-                    <strong className="text-white uppercase tracking-wider">{analysis.confidenceLevel}</strong>
+                    <span>Cobertura dos dados:</span>
+                    <strong className="text-white tracking-wider">{coverageLabel(analysis.confidenceLevel)}</strong>
                   </div>
                   {analysis.unavailableData.length > 0 && (
                     <div className="flex items-center gap-1.5">
                       <AlertTriangle size={13} className="text-amber-400" />
-                      <span>Blocos Omitidos:</span>
-                      <strong className="text-white">{analysis.unavailableData.length}</strong>
+                      <span>Alguns dados não estão disponíveis</span>
                     </div>
                   )}
                 </div>
@@ -395,29 +393,17 @@ export const MarketIntelligence: React.FC = () => {
               {/* Score & Bias */}
               <div className="flex items-center gap-4 self-start md:self-auto">
                 <div className="text-right">
-                  <span className="text-[10px] font-black text-[#9CA3D4]/60 uppercase tracking-wider block">Bias Ponderado</span>
+                  <span className="text-[10px] font-black text-[#9CA3D4]/60 uppercase tracking-wider block">Viés técnico</span>
                   <span className={cn(
                     "inline-block text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full border mt-1",
                     getBiasColor(analysis.finalBias)
                   )}>
-                    {analysis.finalBias}
+                    {biasLabel(analysis.finalBias)}
                   </span>
                 </div>
-                <div className="h-12 w-px bg-white/10" />
-                <div className="flex items-center gap-3">
-                  <div className="text-right">
-                    <span className="text-[10px] font-black text-[#9CA3D4]/60 uppercase tracking-wider block">Score Geral</span>
-                    <span className="text-2xl md:text-3xl font-black text-white tracking-tighter mt-1 block">
-                      {analysis.finalScore !== null ? `${analysis.finalScore}/100` : "N/A"}
-                    </span>
-                  </div>
-                  <div className={cn(
-                    "w-12 h-12 rounded-2xl flex items-center justify-center border font-black text-lg",
-                    getScoreColor(analysis.finalScore)
-                  )}>
-                    {analysis.finalScore !== null ? `${analysis.finalScore}` : "-"}
-                  </div>
-                </div>
+                <p className="max-w-48 text-right text-[10px] leading-relaxed text-[#9CA3D4]">
+                  Leitura automatizada; não representa chance de retorno.
+                </p>
               </div>
             </div>
           </div>
@@ -432,7 +418,7 @@ export const MarketIntelligence: React.FC = () => {
                   <div className="w-8 h-8 rounded-lg bg-[#4F46E5]/15 border border-[#4F46E5]/30 flex items-center justify-center text-[#00D1FF]">
                     <Sparkles size={14} className="animate-pulse" />
                   </div>
-                  <h4 className="text-xs md:text-sm font-black text-white uppercase tracking-wider">Conclusão & Resumo de IA</h4>
+                  <h4 className="text-xs md:text-sm font-black text-white uppercase tracking-wider">Resumo automatizado</h4>
                 </div>
                 <p className="text-xs md:text-sm leading-relaxed text-[#9CA3D4]/95 font-medium italic">
                   "{analysis.aiSummary}"
@@ -498,7 +484,7 @@ export const MarketIntelligence: React.FC = () => {
                 <div className="space-y-3">
                   {info.metrics && Object.keys(info.metrics).length > 0 && (
                     <div className="grid grid-cols-2 gap-2 bg-[#0a0a1a]/40 p-2.5 rounded-lg border border-white/5 text-[11px] font-bold">
-                      {Object.entries(info.metrics).map(([key, val]: any) => (
+                      {Object.entries(info.metrics).map(([key, val]) => (
                         <div key={key} className="truncate">
                           <span className="text-[#9CA3D4]/60 uppercase tracking-wide mr-1">{key}:</span>
                           <span className="text-white">{val}</span>
@@ -695,7 +681,7 @@ export const MarketIntelligence: React.FC = () => {
               </div>
               <ul className="list-disc pl-4 text-[11px] text-[#9CA3D4]/90 space-y-1">
                 {analysis.warnings.map((w, idx) => (
-                  <li key={idx} className="leading-relaxed">{w}</li>
+                  <li key={idx} className="leading-relaxed">{getUserFacingErrorMessage(w, "Uma observação de risco não pôde ser exibida.")}</li>
                 ))}
               </ul>
             </div>

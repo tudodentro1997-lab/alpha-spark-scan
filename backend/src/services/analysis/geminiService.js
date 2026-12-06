@@ -286,6 +286,7 @@ class GeminiService {
       logger.warn('⚠️ [GEMINI] GEMINI_API_KEY não encontrada no ambiente.');
       this.genAI = null;
       this.model = null;
+      this.visionModel = null;
       return;
     }
 
@@ -305,6 +306,8 @@ class GeminiService {
         model: this.modelName,
         safetySettings
       });
+      this.visionModelName = process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+      this.visionModel = this.genAI.getGenerativeModel({ model: this.visionModelName, safetySettings });
       
       logger.info(`🤖 [GEMINI] Serviço re-inicializado com sucesso (${this.modelName}, Safety: OFF).`);
     } catch (err) {
@@ -321,7 +324,7 @@ class GeminiService {
       timeframe
     };
 
-    if (!this.model) {
+    if (!this.visionModel) {
       return fallbackChartScreenshotAnalysis(
         'IA de imagem nao configurada. Configure GEMINI_API_KEY no backend para analisar prints.',
         meta
@@ -392,7 +395,7 @@ Formato JSON obrigatorio:
 }
 `;
 
-      const result = await this.model.generateContent([
+      const result = await this.visionModel.generateContent([
         prompt,
         { inlineData: { mimeType: imagePayload.mimeType, data: imagePayload.base64Data } }
       ]);
@@ -400,7 +403,8 @@ Formato JSON obrigatorio:
       const text = response.text();
       const parsed = extractJsonPayload(text);
 
-      if (!parsed) {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.visibility ||
+          !['chartReadable', 'candlesVisible', 'priceScaleVisible'].every(key => typeof parsed.visibility[key] === 'boolean')) {
         logger.warn('[GEMINI] Analise de print retornou texto sem JSON valido.');
         return fallbackChartScreenshotAnalysis(
           'A IA nao devolveu uma resposta estruturada. Tente outro print com candles, escala e volume mais visiveis.',
@@ -410,10 +414,12 @@ Formato JSON obrigatorio:
 
       return normalizeChartScreenshotAnalysis(parsed, meta);
     } catch (error) {
-      logger.error(`[GEMINI] Erro na analise de print: ${error.message}`);
+      const status = Number(error?.status || error?.statusCode);
+      const reason = status === 401 || status === 403 ? 'PROVIDER_AUTH' : status === 429 ? 'PROVIDER_LIMIT' : error?.name === 'AbortError' || /timeout/i.test(String(error?.name || '')) ? 'PROVIDER_TIMEOUT' : 'PROVIDER_UNAVAILABLE';
+      logger.error(`[GEMINI] Analise de print falhou: ${reason} status=${Number.isFinite(status) ? status : 'unknown'}`);
       return fallbackChartScreenshotAnalysis(
         'Analise por print indisponivel no momento. Tente novamente em alguns instantes.',
-        { ...meta, source: 'gemini_error' }
+        { ...meta, source: `gemini_error_${reason}` }
       );
     }
   }

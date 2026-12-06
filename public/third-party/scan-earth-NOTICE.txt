@@ -1,0 +1,16 @@
+Earth surface texture: NASA Earth Observatory, Blue Marble: Next Generation,
+January 2004 base map. Resized to 2048 x 1024 for this application.
+Source: https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/
+Original: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x5400x2700.jpg
+NASA media usage guidelines: https://www.nasa.gov/nasa-brand-center/images-and-media/
+NASA does not endorse Andros.
+
+Natural earth texture: NASA Earth Observatory, Blue Marble: Next Generation
+with topography and bathymetry, July 2004. Resized to 2048 x 1024.
+Source: https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/
+Original: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x5400x2700.jpg
+
+Night lights texture: NASA Earth Observatory, Earth at Night/Black Marble,
+2016 color composite. Resized to 2048 x 1024.
+Source: https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+Original: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_01deg.jpg

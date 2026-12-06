@@ -515,6 +515,9 @@ class NewsService {
     this.cache = { data: [], timestamp: 0 };
     this.CACHE_TTL = 5 * 60 * 1000;
     this.isUpdating = false;
+    this.sourceFailures = [];
+    this.lastFetchStatus = 'unknown';
+    this.nextRetryAt = 0;
   }
 
   analyzeSentiment(title, description) {
@@ -789,7 +792,7 @@ class NewsService {
         const title = stripHtml($(el).find('title').text() || '');
         const description = stripHtml($(el).find('description').text()).substring(0, 350);
         const link = canonicalizeUrl($(el).find('link').text() || '');
-        const pubDate = $(el).find('pubDate').text() || new Date().toISOString();
+        const pubDate = $(el).find('pubDate').text();
 
         if (!title) return;
         items.push({
@@ -797,6 +800,7 @@ class NewsService {
           description,
           url: link,
           publishedAt: safeDate(pubDate),
+          publishedAtEstimated: !pubDate || Number.isNaN(new Date(pubDate).getTime()),
           source: source.id,
           sourceName: source.name,
           sourceHomepage: source.homepage,
@@ -808,6 +812,7 @@ class NewsService {
       return items;
     } catch (e) {
       logger.warn(`[Alpha News] RSS ${source.name} failed: ${e.message}`);
+      this.sourceFailures.push(source.id);
       return [];
     }
   }
@@ -821,6 +826,7 @@ class NewsService {
         description: stripHtml(n.body || '').substring(0, 350),
         url: canonicalizeUrl(n.url || ''),
         publishedAt: n.published_on ? new Date(n.published_on * 1000).toISOString() : new Date().toISOString(),
+        publishedAtEstimated: !n.published_on,
         source: source.id,
         sourceName: n.source || source.name,
         sourceHomepage: source.homepage,
@@ -829,6 +835,7 @@ class NewsService {
       })).filter(item => item.title);
     } catch (e) {
       logger.warn(`[Alpha News] CryptoCompare failed: ${e.message}`);
+      this.sourceFailures.push('cryptocompare');
       return [];
     }
   }
@@ -857,12 +864,14 @@ class NewsService {
   }
 
   async fetchAll() {
+    if (Date.now() < this.nextRetryAt) return this.cache.data;
     if (Date.now() - this.cache.timestamp < this.CACHE_TTL && this.cache.data.length > 0) {
       return this.cache.data;
     }
 
     if (this.isUpdating) return this.cache.data;
     this.isUpdating = true;
+    this.sourceFailures = [];
 
     try {
       const results = await Promise.allSettled([
@@ -873,6 +882,9 @@ class NewsService {
       ]);
 
       const allRaw = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+      const failed = this.sourceFailures.length + results.filter(result => result.status === 'rejected').length;
+      this.lastFetchStatus = failed ? (allRaw.length ? 'partial' : 'failed') : 'ok';
+      if (!allRaw.length && failed) { this.nextRetryAt = Date.now() + 60_000; return this.cache.data; }
 
       const processed = allRaw.map((raw, i) => {
         const sentiment = this.analyzeSentiment(raw.title, raw.description);
@@ -909,6 +921,8 @@ class NewsService {
       await this.persistNews(deduped);
       return deduped;
     } catch (e) {
+      this.lastFetchStatus = 'failed';
+      this.nextRetryAt = Date.now() + 60_000;
       logger.error(`[Alpha News] Error fetching all news: ${e.message}`);
       return this.cache.data;
     } finally {

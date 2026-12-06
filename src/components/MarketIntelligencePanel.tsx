@@ -1,4 +1,3 @@
-// @ts-nocheck
 import React, { useState, useEffect } from "react";
 import {
   Zap, Globe, BarChart3, Loader2,
@@ -8,16 +7,13 @@ import {
 } from "lucide-react";
 import { fetchMarketIntelligence } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
+import type { IntelligenceBlock } from '@/lib/market-intelligence';
 
 // =====================================================
 // Tipos
 // =====================================================
-interface BlockScore {
-  score?: number;
-  bias?: string;
-  summary?: string;
-  [key: string]: any;
-}
+type BlockScore = IntelligenceBlock;
 
 export interface MarketIntelligenceData {
   symbol: string;
@@ -28,12 +24,12 @@ export interface MarketIntelligenceData {
   applicableBlocks: string[];
   technicalAnalysis?: BlockScore | string;
   fundamentalAnalysis?: BlockScore | string;
-  dividendAnalysis?: any | string;
-  macroSectorAnalysis?: any | string;
-  flowAnalysis?: any | string;
-  catalystAnalysis?: any | string;
-  valuationAnalysis?: any | string;
-  riskAnalysis?: any | string;
+  dividendAnalysis?: BlockScore | string;
+  macroSectorAnalysis?: BlockScore | string;
+  flowAnalysis?: BlockScore | string;
+  catalystAnalysis?: BlockScore | string;
+  valuationAnalysis?: BlockScore | string;
+  riskAnalysis?: BlockScore | string;
   aiSummary: string;
   warnings: string[];
   unavailableData: string[];
@@ -59,12 +55,12 @@ const getBiasColor = (bias: string) => {
   return "text-amber-400 border-amber-500/30 bg-amber-500/10 shadow-[0_0_15px_rgba(245,158,11,0.15)]";
 };
 
-const getScoreColor = (score: number | null) => {
-  if (score === null) return "text-white/40 border-white/10 bg-white/5";
-  if (score >= 75) return "text-[#00FF9C] border-[#00FF9C]/30 bg-[#00FF9C]/5";
-  if (score >= 50) return "text-amber-400 border-amber-500/20 bg-amber-500/5";
-  return "text-destructive border-destructive/20 bg-destructive/5";
-};
+const COVERAGE_LABELS: Record<string, string> = { high: "Ampla", medium: "Parcial", low: "Limitada" };
+const BIAS_LABELS: Record<string, string> = { bullish: "Comprador", bearish: "Vendedor", neutral: "Sem direção predominante" };
+const MARKET_LABELS: Record<string, string> = { crypto: "Cripto", stock: "Ações", forex: "Câmbio", commodity: "Commodities" };
+const coverageLabel = (value: string) => COVERAGE_LABELS[value] || "Indisponível";
+const biasLabel = (value: string) => BIAS_LABELS[value] || "Em avaliação";
+const marketLabel = (value: string) => MARKET_LABELS[value] || "Mercado";
 
 // =====================================================
 // Componente principal
@@ -95,14 +91,13 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
       .then((data) => {
         if (!cancelled) setAnalysis(data);
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         if (!cancelled) {
-          const msg = err?.message || "";
-          let friendly = "Erro ao carregar inteligência de mercado.";
-          if (msg.includes("400")) friendly = "Parâmetros inválidos para Market Intelligence.";
-          else if (msg.includes("404")) friendly = `Ativo "${symbol}" não encontrado para análise de inteligência.`;
-          else if (msg.includes("429")) friendly = "Limite de requisições. Tente novamente em instantes.";
-          else if (msg.includes("500")) friendly = "Erro interno no servidor de inteligência.";
+          const detail = err && typeof err === 'object' ? err as { response?: { status?: number } } : null;
+          const status = Number(detail?.response?.status);
+          const friendly = status === 429
+            ? "Muitas consultas em sequência. Aguarde um pouco e tente novamente."
+            : "Não foi possível carregar esta análise agora. Confira o ativo e tente novamente.";
           setError(friendly);
         }
       })
@@ -124,9 +119,9 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
   const renderBlockCard = (
     title: string,
     blockKey: string,
-    data: any,
+    data: BlockScore | string,
     icon: React.ReactNode,
-    renderContent: (info: any) => React.ReactNode
+    renderContent: (info: BlockScore) => React.ReactNode
   ) => {
     if (!isBlockVisible(blockKey)) return null;
 
@@ -161,11 +156,6 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
                 compact ? "text-[10px]" : "text-[11px] md:text-sm"
               )}>{title}</h4>
             </div>
-            {data && typeof data === "object" && typeof data.score === "number" && (
-              <span className={cn("text-[10px] font-black px-2 py-0.5 rounded-md border", getScoreColor(data.score))}>
-                {data.score} PTS
-              </span>
-            )}
             {isUnavailable && (
               <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-white/5 border border-white/10 text-white/40">
                 Indisponível
@@ -180,7 +170,7 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
                 <span>Dados indisponíveis para este bloco de análise.</span>
               </div>
             ) : (
-              renderContent(data)
+              renderContent(data as BlockScore)
             )}
           </div>
         </div>
@@ -226,7 +216,7 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
           <div className="relative bg-gradient-to-r from-amber-500/10 to-destructive/10 border border-amber-500/30 p-3 rounded-xl flex items-start gap-3">
             <ShieldAlert size={16} className="text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <h5 className="text-[10px] font-black text-amber-400 uppercase tracking-wider">Baixa Confiança de Dados</h5>
+          <h5 className="text-[10px] font-black text-amber-400 uppercase tracking-wider">Cobertura limitada de dados</h5>
               <p className="text-[10px] text-[#9CA3D4] leading-relaxed">
                 Análise com integridade reduzida — blocos de dados parciais ou indisponíveis. Prossiga com cautela extra.
               </p>
@@ -248,23 +238,23 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
                 {analysis.symbol}
               </span>
               <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-[#4F46E5]/10 border border-[#4F46E5]/20 text-[#00D1FF]">
-                {analysis.marketType}
+                {marketLabel(analysis.marketType)}
               </span>
               {analysis.isMock && (
                 <span className="text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-400">
-                  MOCK/DEV
+                  Demonstração
                 </span>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[10px] text-[#9CA3D4]">
               <div className="flex items-center gap-1">
                 <CheckCircle2 size={11} className="text-[#00FF9C]" />
-                <span>Confiança: <strong className="text-white uppercase">{analysis.confidenceLevel}</strong></span>
+                <span>Cobertura dos dados: <strong className="text-white">{coverageLabel(analysis.confidenceLevel)}</strong></span>
               </div>
               {analysis.unavailableData.length > 0 && (
                 <div className="flex items-center gap-1">
                   <AlertTriangle size={11} className="text-amber-400" />
-                  <span>Blocos omitidos: <strong className="text-white">{analysis.unavailableData.length}</strong></span>
+                  <span>Alguns dados não estão disponíveis</span>
                 </div>
               )}
             </div>
@@ -277,24 +267,13 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
                 "inline-block text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border mt-1",
                 getBiasColor(analysis.finalBias)
               )}>
-                {analysis.finalBias}
+                {biasLabel(analysis.finalBias)}
               </span>
             </div>
             <div className="h-10 w-px bg-white/10" />
-            <div className="flex items-center gap-2">
-              <div className="text-right">
-                <span className="text-[9px] font-black text-[#9CA3D4]/60 uppercase tracking-wider block">Score</span>
-                <span className="text-xl font-black text-white tracking-tighter mt-0.5 block">
-                  {analysis.finalScore !== null ? `${analysis.finalScore}` : "N/A"}
-                </span>
-              </div>
-              <div className={cn(
-                "w-10 h-10 rounded-xl flex items-center justify-center border font-black text-sm",
-                getScoreColor(analysis.finalScore)
-              )}>
-                {analysis.finalScore !== null ? `${analysis.finalScore}` : "-"}
-              </div>
-            </div>
+            <span className="max-w-40 text-right text-[10px] leading-relaxed text-[#9CA3D4]">
+              Viés técnico automatizado; não é probabilidade de retorno.
+            </span>
           </div>
         </div>
       </div>
@@ -310,7 +289,7 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
               <Sparkles size={13} className="animate-pulse" />
             </div>
             <h4 className={cn("font-black text-white uppercase tracking-wider", compact ? "text-[10px]" : "text-xs md:text-sm")}>
-              Conclusão &amp; Resumo de IA
+              Resumo automatizado
             </h4>
           </div>
           <p className="text-[11px] leading-relaxed text-[#9CA3D4]/95 font-medium italic">
@@ -363,7 +342,7 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
             <div className="space-y-2">
               {info.metrics && Object.keys(info.metrics).length > 0 && (
                 <div className="grid grid-cols-2 gap-1.5 bg-[#0a0a1a]/40 p-2 rounded-lg border border-white/5 text-[10px] font-bold">
-                  {Object.entries(info.metrics).map(([key, val]: any) => (
+                  {Object.entries(info.metrics).map(([key, val]) => (
                     <div key={key} className="truncate">
                       <span className="text-[#9CA3D4]/60 uppercase tracking-wide mr-1">{key}:</span>
                       <span className="text-white">{val}</span>
@@ -504,7 +483,7 @@ export const MarketIntelligencePanel: React.FC<MarketIntelligencePanelProps> = (
           </div>
           <ul className="list-disc pl-4 text-[10px] text-[#9CA3D4]/90 space-y-1">
             {analysis.warnings.map((w, idx) => (
-              <li key={idx} className="leading-relaxed">{w}</li>
+              <li key={idx} className="leading-relaxed">{getUserFacingErrorMessage(w, "Uma observação de risco não pôde ser exibida.")}</li>
             ))}
           </ul>
         </div>

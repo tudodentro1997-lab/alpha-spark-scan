@@ -9,8 +9,7 @@
  */
 
 import { PatternHunterDetection } from '../models/PatternHunterDetection.js';
-import { AndrosIntelligentCandle } from '../models/AndrosIntelligentCandle.js';
-import { AndrosIntelligentAsset } from '../models/AndrosIntelligentAsset.js';
+import { AndrosIntelligentCandle, AndrosIntelligentAsset } from './androsIntelligent/androsIntelligentStorageModels.js';
 import { detectPatterns } from './analysis/patternEngine.js';
 import logger from '../utils/logger.js';
 

@@ -144,16 +144,16 @@ const translations = {
     action: "Ação",
     open_trade_now: "ABRIR OPERAÇÃO AGORA",
     back_to_analysis: "Voltar para análise completa",
-    hub_online: "HUB ONLINE",
-    ai_active_status: "IA ATIVA",
-    http_mode: "MODO HTTP",
+    hub_online: "MERCADOS",
+    ai_active_status: "DADOS AO VIVO",
+    http_mode: "SOB DEMANDA",
     admin_spark: "Admin Nexus",
     pro_trader: "PRO Trader",
     aggressive: "Agressivo",
     safe: "Seguro",
     spot: "SPOT",
     futures: "FUTUROS",
-    signals_found: "Sinais Alpha Encontrados",
+    signals_found: "Encontrados {{count}} projetos para análise.",
     calm_market: "Mercado em Calmaria",
     calm_market_desc: "Os filtros institucionais não identificaram nenhum ativo com confluência suficiente. Tente o modo Agressivo ou aguarde maior volatilidade.",
     ai_brain: "Cerebro IA",
@@ -282,17 +282,17 @@ const translations = {
     requires_login: "requer login.",
     
     // ICO Scanner
-    ico_scanner_title: "Scanner Rigoroso de ICO / Pré-Venda",
-    ico_scanner_desc: "Sistema de análise de risco com regras rígidas. Exige auditoria e avalia contratos.",
-    find_icos: "Encontrar ICOs (Rigoroso)",
+    ico_scanner_title: "Radar de novos projetos",
+    ico_scanner_desc: "Triagem inicial com dados públicos e verificações disponíveis. Os resultados não certificam segurança nem indicam retorno.",
+    find_icos: "Buscar projetos",
     analysis_results: "Resultados da Análise",
     processed: "processados",
     scam_discarded: "⚠️ DADOS INSUFICIENTES",
     adjusted_score: "Score Ajustado",
     audit: "Auditoria",
     absent: "AUSENTE",
-    missing_links: "Faltam {{count}} links obrigatórios.",
-    security_checks_passed: "Verificações de segurança aprovadas.",
+    missing_links: "{{count}} links não foram localizados nas fontes consultadas.",
+    security_checks_passed: "Nenhum alerta foi identificado nas verificações disponíveis. Isso não certifica segurança.",
     consensus_level: "Consenso {{level}}",
     sources_count: "{{count}} fontes",
 
@@ -357,7 +357,7 @@ const translations = {
     final_verdict_analysis: "VEREDITO FINAL DA ANÁLISE",
     system_score: "Score do Sistema",
     critical_alerts_redflags: "ALERTAS CRÍTICOS & RED FLAGS",
-    transparency_risk_desc: "Falta de Transparência: {{count}} links ausentes. A grande maioria dos projetos sem links oficiais válidos são golpes (scams).",
+    transparency_risk_desc: "{{count}} links não foram localizados nas fontes consultadas. A ausência de links não comprova fraude.",
     full_analysis: "Análise Completa",
     weighted_metrics: "Métricas Ponderadas",
     security_audit: "Segurança & Auditoria",
@@ -365,7 +365,7 @@ const translations = {
     team: "Equipe",
     mandatory_links: "Links Obrigatórios",
     critical_rule: "REGRA CRÍTICA",
-    missing_links_risk_desc: "Projetos com links ausentes são 95% mais propensos a serem golpes. O sistema marcou como ALTO RIESGO.",
+    missing_links_risk_desc: "Links ausentes limitam a verificação do projeto. Confirme as informações nas fontes originais.",
     audit_contract: "Auditoria & Contrato",
     audit_status: "Status de Auditoria",
     not_audited_redflag: "NÃO AUDITADO (RED FLAG)",
@@ -602,16 +602,16 @@ const translations = {
     action: "Action",
     open_trade_now: "OPEN TRADE NOW",
     back_to_analysis: "Back to full analysis",
-    hub_online: "HUB ONLINE",
-    ai_active_status: "AI ACTIVE",
-    http_mode: "HTTP MODE",
+    hub_online: "MARKETS",
+    ai_active_status: "LIVE DATA",
+    http_mode: "ON DEMAND",
     admin_spark: "Admin Nexus",
     pro_trader: "PRO Trader",
     aggressive: "Aggressive",
     safe: "Safe",
     spot: "SPOT",
     futures: "FUTUROS",
-    signals_found: "Alpha Signals Found",
+    signals_found: "Found {{count}} projects to review.",
     calm_market: "Calm Market",
     calm_market_desc: "Institutional filters identified no assets with sufficient confluence. Try Aggressive mode or wait for higher volatility.",
     ai_brain: "AI Brain",
@@ -740,17 +740,17 @@ const translations = {
     requires_login: "requires login.",
 
     // ICO Scanner
-    ico_scanner_title: "Strict ICO / Presale Scanner",
-    ico_scanner_desc: "Risk analysis system with strict rules. Requires audit and contract assessment.",
-    find_icos: "Find ICOs (Strict)",
+    ico_scanner_title: "New project radar",
+    ico_scanner_desc: "Initial screening using available public data and checks. Results do not certify safety or predict returns.",
+    find_icos: "Search projects",
     analysis_results: "Analysis Results",
     processed: "processed",
     scam_discarded: "⚠️ INSUFFICIENT DATA",
     adjusted_score: "Adjusted Score",
     audit: "Audit",
     absent: "ABSENT",
-    missing_links: "Missing {{count}} mandatory links.",
-    security_checks_passed: "Basic security checks passed.",
+    missing_links: "{{count}} links were not found in the sources checked.",
+    security_checks_passed: "No alert was identified in the available checks. This does not certify safety.",
     consensus_level: "{{level}} Consensus",
     sources_count: "{{count}} sources",
 
@@ -815,7 +815,7 @@ const translations = {
     final_verdict_analysis: "FINAL ANALYSIS VERDICT",
     system_score: "System Score",
     critical_alerts_redflags: "CRITICAL ALERTS & RED FLAGS",
-    transparency_risk_desc: "Lack of Transparency: {{count}} missing links. The vast majority of projects without valid official links are scams.",
+    transparency_risk_desc: "{{count}} links were not found in the sources checked. Missing links do not prove fraud.",
     full_analysis: "Full Analysis",
     weighted_metrics: "Weighted Metrics",
     security_audit: "Security & Audit",
@@ -823,7 +823,7 @@ const translations = {
     team: "Team",
     mandatory_links: "Mandatory Links",
     critical_rule: "CRITICAL RULE",
-    missing_links_risk_desc: "Projects with missing links are 95% more likely to be scams. System marked as HIGH RISK.",
+    missing_links_risk_desc: "Missing links limit project verification. Confirm information with original sources.",
     audit_contract: "Audit & Contract",
     audit_status: "Audit Status",
     not_audited_redflag: "NOT AUDITED (RED FLAG)",
@@ -1060,16 +1060,16 @@ const translations = {
     action: "Acción",
     open_trade_now: "ABRIR OPERACIÓN AHORA",
     back_to_analysis: "Volver al análisis completo",
-    hub_online: "HUB ONLINE",
-    ai_active_status: "IA ATIVA",
-    http_mode: "MODO HTTP",
+    hub_online: "MERCADOS",
+    ai_active_status: "DATOS EN VIVO",
+    http_mode: "A DEMANDA",
     admin_spark: "Admin Nexus",
     pro_trader: "PRO Trader",
     aggressive: "Agresivo",
     safe: "Seguro",
     spot: "SPOT",
     futures: "FUTUROS",
-    signals_found: "Señales Alpha Encontradas",
+    signals_found: "Se encontraron {{count}} proyectos para revisar.",
     calm_market: "Mercado en Calma",
     calm_market_desc: "Los filtros institucionais não identificaram nenhum ativo com confluência suficiente. Intente el modo Agresivo o espere mayor volatilidad.",
     ai_brain: "Cerebro IA",
@@ -1198,17 +1198,17 @@ const translations = {
     requires_login: "requiere inicio de sesión.",
 
     // ICO Scanner
-    ico_scanner_title: "Escáner Riguroso de ICO / Pre-Venta",
-    ico_scanner_desc: "Sistema de análisis de riesgo con reglas estrictas. Requiere auditoría y evalúa contratos.",
-    find_icos: "Buscar ICOs (Riguroso)",
+    ico_scanner_title: "Radar de nuevos proyectos",
+    ico_scanner_desc: "Revisión inicial con datos públicos y verificaciones disponibles. Los resultados no certifican seguridad ni predicen rendimientos.",
+    find_icos: "Buscar proyectos",
     analysis_results: "Resultados del Análisis",
     processed: "procesados",
     scam_discarded: "⚠️ DATOS INSUFICIENTES",
     adjusted_score: "Score Ajustado",
     audit: "Auditoría",
     absent: "AUSENTE",
-    missing_links: "Faltan {{count}} enlaces obligatorios.",
-    security_checks_passed: "Verificaciones de seguridad aprobadas.",
+    missing_links: "No se encontraron {{count}} enlaces en las fuentes consultadas.",
+    security_checks_passed: "No se identificaron alertas en las verificaciones disponibles. Esto no certifica seguridad.",
     consensus_level: "Consenso {{level}}",
     sources_count: "{{count}} fuentes",
 
@@ -1273,7 +1273,7 @@ const translations = {
     final_verdict_analysis: "VEREDICTO FINAL DEL ANÁLISIS",
     system_score: "Score del Sistema",
     critical_alerts_redflags: "ALERTAS CRÍTICOS & RED FLAGS",
-    transparency_risk_desc: "Falta de Transparencia: {{count}} enlaces ausentes. La gran mayoría de los proyectos sin enlaces oficiales válidos son estafas (scams).",
+    transparency_risk_desc: "No se encontraron {{count}} enlaces en las fuentes consultadas. Su ausencia no demuestra fraude.",
     full_analysis: "Análisis Completa",
     weighted_metrics: "Métricas Ponderadas",
     security_audit: "Seguridad & Auditoría",
@@ -1281,7 +1281,7 @@ const translations = {
     team: "Equipo",
     mandatory_links: "Enlaces Obligatorios",
     critical_rule: "REGLA CRÍTICA",
-    missing_links_risk_desc: "Proyectos con enlaces ausentes son 95% más propensos a ser estafas. El sistema marcó como ALTO RIESGO.",
+    missing_links_risk_desc: "La falta de enlaces limita la verificación del proyecto. Confirme la información en las fuentes originales.",
     audit_contract: "Auditoría & Contrato",
     audit_status: "Estado de Auditoría",
     not_audited_redflag: "NO AUDITADO (RED FLAG)",
@@ -1512,7 +1512,7 @@ const translations = {
     safe: "안전",
     spot: "현물",
     futures: "선물",
-    signals_found: "알파 신호 발견됨",
+    signals_found: "검토할 프로젝트 {{count}}개를 찾았습니다.",
     calm_market: "평온한 시장",
     calm_market_desc: "기관 필터가 충분한 컨플루언스가 있는 자산을 식별하지 못했습니다. 공격적 모드를 시도하거나 더 높은 변동성을 기다리십시오.",
     ai_brain: "AI 브레인",
@@ -1641,17 +1641,17 @@ const translations = {
     requires_login: "로그인이 필요합니다.",
 
     // ICO Scanner
-    ico_scanner_title: "엄격한 ICO / 프리세일 스캐너",
-    ico_scanner_desc: "엄격한 규칙이 적용된 위험 분석 시스템. 감사 및 계약 평가를 요구합니다.",
-    find_icos: "ICO 찾기 (엄격)",
+    ico_scanner_title: "신규 프로젝트 레이더",
+    ico_scanner_desc: "공개 자료와 이용 가능한 검사에 기반한 초기 검토입니다. 결과가 안전성을 인증하거나 수익을 예측하지 않습니다.",
+    find_icos: "프로젝트 검색",
     analysis_results: "분석 결과",
     processed: "처리됨",
     scam_discarded: "⚠️ 데이터 부족",
     adjusted_score: "조정된 점수",
     audit: "감사",
     absent: "부재",
-    missing_links: "필수 링크 {{count}}개가 누락되었습니다.",
-    security_checks_passed: "기본 보안 확인을 통과했습니다.",
+    missing_links: "확인한 출처에서 링크 {{count}}개를 찾지 못했습니다.",
+    security_checks_passed: "이용 가능한 검사에서 경고가 확인되지 않았습니다. 안전성을 인증하는 것은 아닙니다.",
     consensus_level: "{{level}} 컨센서스",
     sources_count: "{{count}}개의 소스",
 
@@ -1716,7 +1716,7 @@ const translations = {
     final_verdict_analysis: "최종 분석 판결",
     system_score: "시스템 점수",
     critical_alerts_redflags: "심각한 경고 및 레드 플래그",
-    transparency_risk_desc: "투명성 위험: {{count}}개의 링크가 누락되었습니다. 유효한 공식 링크가 없는 대부분의 프로젝트는 스캠입니다.",
+    transparency_risk_desc: "확인한 출처에서 링크 {{count}}개를 찾지 못했습니다. 링크가 없다고 사기라고 단정할 수 없습니다.",
     full_analysis: "전체 분석",
     weighted_metrics: "가중치 지표",
     security_audit: "보안 및 감사",
@@ -1724,7 +1724,7 @@ const translations = {
     team: "팀",
     mandatory_links: "필수 링크",
     critical_rule: "핵심 규칙",
-    missing_links_risk_desc: "링크가 누락된 프로젝트는 스캠일 확률이 95% 더 높습니다. 시스템이 고위험으로 표시했습니다.",
+    missing_links_risk_desc: "링크가 없으면 프로젝트 검증이 제한됩니다. 원본 출처에서 정보를 확인하세요.",
     audit_contract: "감사 및 계약",
     audit_status: "감사 상태",
     not_audited_redflag: "감사받지 않음 (레드 플래그)",
@@ -1806,7 +1806,7 @@ const translations = {
 } as const;
 
 export type Locale = keyof typeof translations;
-export type TranslationKey = keyof typeof translations["pt"] | (string & {});
+export type TranslationKey = string;
 
 interface I18nContextType {
   locale: Locale;
@@ -1822,7 +1822,7 @@ const I18nContext = createContext<I18nContextType>({
 
 function detectLocale(): Locale {
   const saved = localStorage.getItem("app_locale") as Locale | null;
-  if (saved && (translations as any)[saved]) return saved;
+  if (saved && translations[saved]) return saved;
   const browserLang = navigator.language.slice(0, 2);
   if (browserLang === "ko") return "ko";
   if (browserLang === "es") return "es";
@@ -1839,7 +1839,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const t = useCallback((key: TranslationKey, params?: Record<string, string>): string => {
-    let text = (translations[locale] as any)[key] || (translations["pt"] as any)[key] || key;
+    const localized: Readonly<Record<string, string>> = translations[locale];
+    const portuguese: Readonly<Record<string, string>> = translations.pt;
+    let text = localized[key] || portuguese[key] || key;
     if (params) {
       Object.entries(params).forEach(([k, v]) => {
         text = text.replace(`{{${k}}}`, v);

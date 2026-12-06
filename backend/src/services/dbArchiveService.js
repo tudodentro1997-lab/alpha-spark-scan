@@ -3,8 +3,10 @@ import path from 'path';
 import zlib from 'zlib';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import mongoose from 'mongoose';
 import logger from '../utils/logger.js';
 import { ArchiveIndex } from '../models/ArchiveIndex.js';
+import { getLastDbWriteError } from '../utils/dbErrorTracker.js';
 
 // Import target models for archiving
 import { AndrosIntelligentCandle } from '../models/AndrosIntelligentCandle.js';
@@ -420,6 +422,77 @@ export async function queryArchiveOnDisk(collectionName, startDate, endDate, que
   }
 
   return matchingDocs;
+}
+
+export async function getDbQuotaStatus() {
+  try {
+    const db = mongoose.connection.db;
+    if (!db) {
+      throw new Error('Conexão com o banco de dados não estabelecida.');
+    }
+
+    const stats = await db.stats();
+    // Limite rígido da cota M0 de 512 MB (512 * 1024 * 1024 bytes)
+    const LIMIT_BYTES = 512 * 1024 * 1024;
+    const storageSize = stats.storageSize || stats.dataSize || 0;
+    const usagePercent = Math.min(100, Math.max(0, (storageSize / LIMIT_BYTES) * 100));
+
+    // Determinar o nível do alerta
+    let alertLevel = 'HEALTHY';
+    if (usagePercent >= 100) {
+      alertLevel = 'CRITICAL_100';
+    } else if (usagePercent >= 95) {
+      alertLevel = 'CRITICAL_95';
+    } else if (usagePercent >= 85) {
+      alertLevel = 'WARNING_85';
+    } else if (usagePercent >= 70) {
+      alertLevel = 'WARNING_70';
+    }
+
+    // Listar as coleções e seus tamanhos
+    const collectionsRaw = await db.listCollections().toArray();
+    const collectionsStats = [];
+
+    for (const col of collectionsRaw) {
+      try {
+        const colStats = await db.command({ collStats: col.name });
+        collectionsStats.push({
+          name: col.name,
+          count: colStats.count || 0,
+          sizeBytes: colStats.size || 0,
+          storageSizeBytes: colStats.storageSize || 0,
+        });
+      } catch (err) {
+        // Ignorar se alguma coleção sistêmica/temporária falhar
+      }
+    }
+
+    // Ordenar de forma decrescente de tamanho de armazenamento
+    collectionsStats.sort((a, b) => b.storageSizeBytes - a.storageSizeBytes);
+
+    const lastError = getLastDbWriteError();
+
+    return {
+      storageSizeBytes: storageSize,
+      limitBytes: LIMIT_BYTES,
+      usagePercent: Number(usagePercent.toFixed(2)),
+      alertLevel,
+      collections: collectionsStats,
+      lastWriteError: lastError,
+      timestamp: new Date().toISOString()
+    };
+  } catch (error) {
+    logger.error(`[DB-QUOTA] Erro ao obter status da quota: ${error.message}`);
+    return {
+      storageSizeBytes: 0,
+      limitBytes: 512 * 1024 * 1024,
+      usagePercent: 0,
+      alertLevel: 'UNKNOWN',
+      collections: [],
+      lastWriteError: { message: error.message, timestamp: new Date().toISOString() },
+      timestamp: new Date().toISOString()
+    };
+  }
 }
 
 // Ensure the root folders are initialized on startup

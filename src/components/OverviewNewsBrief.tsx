@@ -1,5 +1,6 @@
 import React from "react";
 import { type OverviewImportantNews } from "@/lib/exchange-hub-api";
+import { isSafeNewsUrl } from "@/lib/market-navigation";
 import { 
   Clock, TrendingUp, TrendingDown, Minus, 
   ShieldAlert, Newspaper, ChevronRight, ExternalLink 
@@ -17,7 +18,7 @@ function SentimentBadge({ sentiment }: { sentiment: OverviewImportantNews["senti
     return (
       <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 gap-1">
         <TrendingUp size={9} />
-        ALTA
+        POSITIVA
       </Badge>
     );
   }
@@ -25,14 +26,14 @@ function SentimentBadge({ sentiment }: { sentiment: OverviewImportantNews["senti
     return (
       <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-rose-500/30 text-rose-400 bg-rose-500/5 gap-1">
         <TrendingDown size={9} />
-        BAIXA
+        NEGATIVA
       </Badge>
     );
   }
   return (
     <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-white/20 text-white/50 bg-white/5 gap-1">
       <Minus size={9} />
-      NEUTRO
+        NEUTRA
     </Badge>
   );
 }
@@ -75,13 +76,16 @@ export const OverviewNewsBrief: React.FC<OverviewNewsBriefProps> = ({ items, onO
           </div>
           <div>
             <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Alpha News Triagem</h3>
-            <p className="text-[8px] text-white/40 font-medium">Radar de Alto Impacto</p>
+            <p className="text-[8px] text-white/40 font-medium">Notícias que podem afetar o mercado</p>
           </div>
         </div>
         <Badge variant="outline" className="text-[8px] border-amber-500/30 text-amber-400 font-mono">
-          EXECUTIVE SUMMARY
+          Resumo de notícias
         </Badge>
       </div>
+      <p className="text-[10px] leading-relaxed text-white/40">
+        O sentimento da notícia não prevê a direção futura do preço.
+      </p>
 
       {/* List */}
       <div className="space-y-3">
@@ -110,19 +114,11 @@ export const OverviewNewsBrief: React.FC<OverviewNewsBriefProps> = ({ items, onO
                     {item.eventTypeLabel}
                   </Badge>
                 )}
-                {item.confidenceScore && (
-                  <Badge variant="outline" className="text-[8px] px-1 py-0 border-white/10 text-white/60 font-mono">
-                    {item.confidenceScore}% conf.
-                  </Badge>
-                )}
                 {item.duplicateGroupSize && item.duplicateGroupSize > 1 && (
                   <Badge variant="outline" className="text-[8px] px-1 py-0 border-indigo-500/20 text-indigo-400 bg-indigo-500/5 font-mono">
                     +{item.duplicateGroupSize} fontes
                   </Badge>
                 )}
-                <Badge variant="outline" className="text-[8px] px-1 py-0 border-white/10 text-[#C7A85F] font-mono">
-                  {item.overviewImportanceScore} MMS
-                </Badge>
               </div>
 
               {/* Title */}
@@ -153,7 +149,7 @@ export const OverviewNewsBrief: React.FC<OverviewNewsBriefProps> = ({ items, onO
                   <span className="font-semibold text-white/50">{item.sourceName}</span>
                 </div>
                 
-                {item.url && (
+                {item.url && isSafeNewsUrl(item.url) && (
                   <a 
                     href={item.url} 
                     target="_blank" 

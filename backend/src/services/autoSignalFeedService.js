@@ -1,15 +1,128 @@
 import { Settings } from '../models/Settings.js';
 import logger from '../utils/logger.js';
+import { buildNexusStructuralContext, matchNexusDetectionForAutoSignal } from './nexusRadarHistoryService.js';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import {
+  assessAutoscanPlanQuality,
+  getAutoscan5mIntervalMinutes
+} from './scanner/autoSignalTimeframePolicy.js';
+import { translateDecisionReason } from './scanner/reasonTranslator.js';
+import { notifyExecutableSignalComparison } from './nautilus/nautilusTelegramAlerts.js';
+import { getTechnicalScoreSemantics } from './analysis/scoreSemantics.js';
+import { pendingReversalBlocker, validateExecutionAuthority } from './analysis/executionDecision.js';
+import { CANDLE_TIMEFRAME_MS } from './analysis/candleIntegrity.js';
+import { hasLiveInputProvenance } from './analysis/marketDataContract.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export const AUTO_SIGNAL_INTERVAL_MINUTES = 15;
 const MIN_SCORE = 70;
+const RADAR_MIN_SCORE = 50;
 const MAX_SIGNALS = 50;
 const MAX_ITEM_AGE_MS = AUTO_SIGNAL_INTERVAL_MINUTES * 3 * 60 * 1000;
+const liveFeedEvidence = new Map();
 const PUBLISHABLE_STAGES = new Set(['ENTRY', 'EXECUTABLE']);
-const WATCHLIST_STAGES = new Set(['SETUP']);
+const WATCHLIST_STAGES = new Set(['WATCHING', 'PRE_MOVEMENT', 'WAIT_CONFIRMATION', 'SETUP', 'SCOUT_READY']);
+const SIGNAL_TIER_LABELS = {
+  ELITE: 'Elite',
+  HIGH_CONFIDENCE: 'Confluencia tecnica alta',
+  AGGRESSIVE_RADAR: 'Agressivo/Radar'
+};
+
+function classifySignalTier({ stage, score, executionBlocked }) {
+  const normalizedStage = String(stage || '').toUpperCase();
+  const numericScore = Number(score || 0);
+  if (normalizedStage === 'EXECUTABLE' && executionBlocked !== true && numericScore >= 85) return 'ELITE';
+  if (PUBLISHABLE_STAGES.has(normalizedStage) && executionBlocked !== true && numericScore >= 70) return 'HIGH_CONFIDENCE';
+  return 'AGGRESSIVE_RADAR';
+}
+
+function buildTierSummary(signals = [], watchlist = []) {
+  const all = [...signals, ...watchlist];
+  const tiers = {
+    elite: all.filter(item => item.signalTier === 'ELITE'),
+    highConfidence: all.filter(item => item.signalTier === 'HIGH_CONFIDENCE'),
+    aggressiveRadar: all.filter(item => item.signalTier === 'AGGRESSIVE_RADAR')
+  };
+  return {
+    tiers,
+    tierCounts: {
+      elite: tiers.elite.length,
+      highConfidence: tiers.highConfidence.length,
+      aggressiveRadar: tiers.aggressiveRadar.length
+    }
+  };
+}
 
 function feedKey(market, mode) {
   return `auto_signal_feed_${market}_${mode}`;
+}
+
+function provenanceRequired(market) {
+  return market === 'spot' || market === 'futures';
+}
+
+function feedEvidenceKey(item) {
+  return JSON.stringify([item.id, item.symbol, item.market, item.exchangeSource, item.direction, item.timeframe, item.score,
+    item.entry, item.entryLow, item.entryHigh, item.stopLoss, item.takeProfit1, item.takeProfit2, item.takeProfit3]);
+}
+
+function unverifiedFeedItem(item) {
+  return { ...item, readyToTrade: false, executionBlocked: true,
+    executionBlockers: [...new Set([...(Array.isArray(item.executionBlockers) ? item.executionBlockers : []), 'DATA_PROVENANCE_REVALIDATION_REQUIRED'])],
+    technicalEligibility: 'NOT_CONFIRMED', technicalEligibilityReason: 'DATA_PROVENANCE_REVALIDATION_REQUIRED',
+    revalidationRequired: true, executionPermission: 'NOT_EVALUATED', signalTier: 'AGGRESSIVE_RADAR',
+    signalTierLabel: SIGNAL_TIER_LABELS.AGGRESSIVE_RADAR };
+}
+
+function eligibleFeedProofs(snapshot, rawResults, observedAt) {
+  const matches = new Map();
+  for (const raw of rawResults) {
+    const quality = raw?.inputDataQuality, identity = raw?.analysisIdentity;
+    if (!hasLiveInputProvenance(quality, observedAt) || raw?.dataQualityGate?.executionAllowed !== true || !identity ||
+        String(identity.symbol || '').toUpperCase() !== String(quality.symbol || '').toUpperCase() ||
+        String(identity.exchange || '').toLowerCase() !== String(quality.exchange || '').toLowerCase() ||
+        identity.marketType !== quality.marketType || quality.marketType !== snapshot.market) continue;
+    const item = buildAutoSignalFeedItem(raw, { market: snapshot.market, generatedAt: snapshot.generatedAt });
+    const tf = item?.timeframe === 'multi' ? '1h' : item?.timeframe;
+    const expected = String(quality.symbol).toUpperCase(), pair = expected.split(':')[0];
+    const permittedSymbols = [expected, pair, pair.replace(/[^A-Z0-9]/g, ''), pair.split('/')[0]];
+    if (!item?.readyToTrade || !quality.requiredTimeframes.includes(tf) || !permittedSymbols.includes(item.symbol) ||
+        (item.exchangeSource && item.exchangeSource.toLowerCase() !== String(quality.exchange).toLowerCase())) continue;
+    matches.set(feedEvidenceKey(item), { quality, gate: raw.dataQualityGate });
+  }
+  return matches;
+}
+
+function storeLiveFeedEvidence(snapshot, proofs) {
+  const signals = new Map();
+  for (const item of snapshot.signals || []) {
+    const proof = proofs.get(feedEvidenceKey(item));
+    if (proof) signals.set(item.id, { serialized: JSON.stringify(item), ...proof });
+  }
+  liveFeedEvidence.set(feedKey(snapshot.market, snapshot.mode), { generatedAt: snapshot.generatedAt, signals });
+}
+
+function hasLiveFeedEvidence(snapshot, item, now) {
+  const record = liveFeedEvidence.get(feedKey(snapshot.market, snapshot.mode));
+  const proof = record?.generatedAt === snapshot.generatedAt ? record.signals.get(item.id) : null;
+  return Boolean(proof && proof.gate?.executionAllowed === true && proof.serialized === JSON.stringify(item) && hasLiveInputProvenance(proof.quality, now));
+}
+
+function snapshotGeneratedAtMs(snapshot) {
+  const timestamp = Date.parse(snapshot?.generatedAt || '');
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+export function selectNewestAutoSignalSnapshot(databaseSnapshot, fallbackSnapshot) {
+  const databaseTime = snapshotGeneratedAtMs(databaseSnapshot);
+  const fallbackTime = snapshotGeneratedAtMs(fallbackSnapshot);
+
+  if (fallbackTime > databaseTime) return fallbackSnapshot;
+  return databaseSnapshot || fallbackSnapshot || null;
 }
 
 function normalizeMarket(value) {
@@ -101,25 +214,32 @@ function isItemFresh(item = {}, now = new Date()) {
   return nowTime - time <= MAX_ITEM_AGE_MS;
 }
 
-function mergeFeedItems(existingSnapshot, newSnapshot, now) {
+function feedItemKey(item = {}) {
+  const timeframe = String(item.timeframe || item.analysisTimeframe || '15m').toLowerCase();
+  return `${item.exchangeSource || 'UNKNOWN'}:${item.market || 'UNKNOWN'}:${item.symbol}:${item.direction}:${timeframe}`;
+}
+
+export function mergeFeedItems(existingSnapshot, newSnapshot, now) {
   const signalsMap = new Map();
   const watchlistMap = new Map();
+  const historyMap = new Map();
 
   // 1. Load same-day existing items
   if (existingSnapshot) {
     if (Array.isArray(existingSnapshot.signals)) {
       for (const sig of existingSnapshot.signals) {
-        if (isSameDayInTz(sig.detectedAt, now) && isItemFresh(sig, now)) {
-          signalsMap.set(`${sig.symbol}:${sig.direction}`, sig);
-        }
+        historyMap.set(feedItemKey(sig), { ...sig, readyToTrade: false, revalidationRequired: true, executionPermission: 'NOT_EVALUATED' });
       }
     }
     if (Array.isArray(existingSnapshot.watchlist)) {
       for (const wl of existingSnapshot.watchlist) {
-        if (isSameDayInTz(wl.detectedAt, now) && isItemFresh(wl, now)) {
-          watchlistMap.set(`${wl.symbol}:${wl.direction}`, wl);
-        }
+        historyMap.set(feedItemKey(wl), { ...wl, readyToTrade: false, revalidationRequired: true, executionPermission: 'NOT_EVALUATED' });
       }
+    }
+  }
+  for (const item of existingSnapshot?.history || []) {
+    if (!historyMap.has(feedItemKey(item))) {
+      historyMap.set(feedItemKey(item), { ...item, readyToTrade: false, revalidationRequired: true, executionPermission: 'NOT_EVALUATED' });
     }
   }
 
@@ -127,18 +247,28 @@ function mergeFeedItems(existingSnapshot, newSnapshot, now) {
   if (newSnapshot) {
     if (Array.isArray(newSnapshot.signals)) {
       for (const sig of newSnapshot.signals) {
-        const key = `${sig.symbol}:${sig.direction}`;
-        signalsMap.set(key, sig);
+        const key = feedItemKey(sig);
+        const previous = historyMap.get(key);
+        const preserveNexusMatch = sig.exchangeSource && previous?.nexusMatchCheckedAt;
+        signalsMap.set(key, preserveNexusMatch
+          ? {
+            ...sig,
+            nexusMatch: previous.nexusMatch,
+            nexusMatchCheckedAt: previous.nexusMatchCheckedAt
+          }
+          : sig);
         // Remove from watchlist if it became an active signal
         watchlistMap.delete(key);
+        historyMap.delete(key);
       }
     }
     if (Array.isArray(newSnapshot.watchlist)) {
       for (const wl of newSnapshot.watchlist) {
-        const key = `${wl.symbol}:${wl.direction}`;
+        const key = feedItemKey(wl);
         // Only add to watchlist if it's not already an active signal in this scan or previous scans today
         if (!signalsMap.has(key)) {
           watchlistMap.set(key, wl);
+          historyMap.delete(key);
         }
       }
     }
@@ -162,7 +292,49 @@ function mergeFeedItems(existingSnapshot, newSnapshot, now) {
     })
     .slice(0, MAX_SIGNALS);
 
-  return { signals, watchlist };
+  return { signals, watchlist, history: [...historyMap.values()].slice(0, MAX_SIGNALS) };
+}
+
+function buildNexusMatchRequest(item = {}, rawSignal = {}) {
+  return {
+    market: item.market,
+    symbol: item.symbol,
+    direction: item.direction,
+    timeframe: item.timeframe,
+    publishedAt: item.publishedAt,
+    confirmedPrice: numberOrNull(
+      rawSignal.currentPrice,
+      rawSignal.price,
+      rawSignal.lastPrice,
+      rawSignal.ticker?.last,
+      rawSignal.asset?.price,
+      item.entry
+    ),
+    entry: item.entry,
+    structuralContext: buildNexusStructuralContext(rawSignal, rawSignal.executionPlan || {})
+  };
+}
+
+async function attachNexusRadarMatches(snapshot, existingSnapshot, rawResults, now) {
+  if (!Array.isArray(snapshot?.signals) || snapshot.signals.length === 0) return;
+  const previousByKey = new Map((existingSnapshot?.signals || []).map(signal => [feedItemKey(signal), signal]));
+  const rawById = new Map();
+  for (const raw of rawResults || []) {
+    const item = buildAutoSignalFeedItem(raw, { market: snapshot.market, generatedAt: snapshot.generatedAt });
+    if (item?.readyToTrade) rawById.set(item.id, raw);
+  }
+
+  for (const item of snapshot.signals) {
+    const previous = previousByKey.get(feedItemKey(item));
+    if (item.exchangeSource && previous?.nexusMatchCheckedAt) {
+      item.nexusMatch = previous.nexusMatch;
+      item.nexusMatchCheckedAt = previous.nexusMatchCheckedAt;
+      continue;
+    }
+    const match = await matchNexusDetectionForAutoSignal(buildNexusMatchRequest(item, rawById.get(item.id) || {}));
+    if (match) item.nexusMatch = match;
+    item.nexusMatchCheckedAt = now.toISOString();
+  }
 }
 
 function directionOf(signal = {}) {
@@ -180,6 +352,12 @@ function directionOf(signal = {}) {
 
 function stageOf(signal = {}) {
   return String(signal.signalStage || signal.executionPlan?.state || '').toUpperCase();
+}
+
+function executionBlockersOf(signal = {}) {
+  return Array.isArray(signal.executionBlockers)
+    ? signal.executionBlockers.filter(Boolean).map(value => String(value))
+    : [];
 }
 
 function targetsOf(signal = {}) {
@@ -286,8 +464,16 @@ function calculateRiskReward(direction, entry, stop, target) {
 }
 
 export function buildAutoSignalFeedItem(signal = {}, context = {}) {
-  const direction = directionOf(signal);
-  const stage = stageOf(signal);
+  const originalStage = stageOf(signal);
+  const reversalBlocker = pendingReversalBlocker(signal.entryTiming);
+  const stage = reversalBlocker && PUBLISHABLE_STAGES.has(originalStage) ? 'WAIT_CONFIRMATION' : originalStage;
+  const radarObservation = signal.radarOnly === true;
+  const observationDirection = String(signal.observationalDirection || '').toUpperCase();
+  const direction = radarObservation && signal.rawSignal === 'NO_TRADE' && stage === 'WATCHING' &&
+    ['LONG', 'SHORT'].includes(observationDirection)
+    ? observationDirection
+    : directionOf(signal);
+  if (radarObservation && stage !== 'WATCHING') return null;
   const score = Number(signal.confidenceScore || signal.score100 || signal.qualityScore || signal.score || 0);
   const entry = numberOrNull(
     signal.entryPrice,
@@ -302,11 +488,31 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
     signal.executionPlan?.levels?.stop
   );
   const [tp1, tp2, tp3] = targetsOf(signal);
-  const blocked = signal.blockedByGuard === true ||
-    (Array.isArray(signal.executionBlockers) && signal.executionBlockers.length > 0);
+  const blockedByGuard = signal.blockedByGuard === true;
+  const planQuality = assessAutoscanPlanQuality(signal);
+  const executionBlockers = [...new Set([
+    ...executionBlockersOf(signal),
+    ...planQuality.blockers,
+    ...(reversalBlocker ? [reversalBlocker] : []),
+    ...(radarObservation ? ['RADAR_OBSERVATION_ONLY'] : [])
+  ])];
+  const executionBlocked = executionBlockers.length > 0;
+  const signalTier = classifySignalTier({ stage, score, executionBlocked });
+  const timeframe = String(
+    signal.decisionTimeframe ||
+    signal.analysisTimeframe ||
+    signal.executionTF ||
+    signal.timeframe ||
+    signal.executionPlan?.timeframe ||
+    '15m'
+  ).toLowerCase();
 
   const symbol = String(signal.symbol || '').toUpperCase();
-  if (!symbol || !direction || (!PUBLISHABLE_STAGES.has(stage) && !WATCHLIST_STAGES.has(stage)) || score < MIN_SCORE || blocked) return null;
+  const publishableStage = PUBLISHABLE_STAGES.has(stage);
+  const watchlistStage = WATCHLIST_STAGES.has(stage);
+  const minimumScore = publishableStage ? MIN_SCORE : RADAR_MIN_SCORE;
+  if (!symbol || !direction || (!publishableStage && !watchlistStage) || score < minimumScore) return null;
+  if (publishableStage && blockedByGuard) return null;
   if (!hasValidGeometry(direction, entry, stop, tp1)) return null;
   const entryRange = extractEntryRange(signal, entry, direction, stop, tp1);
   if (!hasValidRangeGeometry(direction, entryRange, stop, tp1)) return null;
@@ -314,24 +520,57 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
   const safeTp2 = tp2 && (direction === 'LONG' ? tp2 > tp1 : tp2 < tp1) ? tp2 : null;
   const safeTp3 = tp3 && (direction === 'LONG' ? tp3 > (safeTp2 || tp1) : tp3 < (safeTp2 || tp1)) ? tp3 : null;
 
+  const reportedRiskReward = ratioOrNull(signal.riskReward, signal.tradeStrategy?.riskReward, signal.executionQuality?.riskReward) || calculateRiskReward(direction, riskEntry, stop, tp1);
+  const conservativeRiskReward = calculateRiskReward(direction, riskEntry, stop, tp1);
   const detectedAt = signal.detectedAt || signal.updatedAt || signal.timestamp || context.generatedAt || new Date().toISOString();
   const invalidation = signal.entryConditions?.whenNotToEnter ||
     signal.detailedAnalysis?.operationalPlan?.invalidation ||
     signal.executionPlan?.nextAction ||
     signal.noTradeReason ||
     `Cancelar o plano se o preço atingir o stop em ${stop}.`;
+  const technicalAuthority = validateExecutionAuthority(signal, signal.executionMode || 'FULL');
+  const quality = signal.inputDataQuality;
+  const required = Array.isArray(quality?.requiredTimeframes) ? quality.requiredTimeframes : [];
+  const deadlines = required.map(tf => {
+    const close = quality?.timeframes?.[tf]?.lastClosedAt;
+    const duration = CANDLE_TIMEFRAME_MS[tf];
+    return typeof close === 'number' && Number.isFinite(close) && duration ? close + duration + 60000 : null;
+  });
+  const technicalValidUntil = required.length && deadlines.every(value => value !== null) ? Math.min(...deadlines) : null;
 
   return {
-    id: `${symbol}:${direction}:${entry}`,
+    id: `${symbol}:${direction}:${timeframe}:${entry}`,
     symbol,
     market: normalizeMarket(signal.marketType || context.market),
+    exchangeSource: ['binance', 'bybit'].includes(String(signal.chartIndicatorSnapshot?.exchange || signal.exchange || '').toLowerCase())
+      ? String(signal.chartIndicatorSnapshot?.exchange || signal.exchange).toLowerCase() : null,
     direction,
-    directionLabel: direction === 'LONG' ? 'COMPRA' : 'VENDA',
+    directionLabel: radarObservation
+      ? (direction === 'LONG' ? 'HIPOTESE DE ALTA' : 'HIPOTESE DE BAIXA')
+      : (direction === 'LONG' ? 'COMPRA' : 'VENDA'),
+    ...(radarObservation ? { officialDirection: signal.rawSignal ?? null, directionAuthority: 'OBSERVATIONAL_ONLY' } : {}),
     stage,
-    readyToTrade: PUBLISHABLE_STAGES.has(stage),
+    readyToTrade: publishableStage && !executionBlocked,
+    revalidationRequired: false,
+    technicalEligibility: !radarObservation && technicalAuthority.allowed && technicalValidUntil !== null && Date.now() <= technicalValidUntil ? 'ELIGIBLE' : 'NOT_CONFIRMED',
+    technicalEligibilityReason: radarObservation ? 'RADAR_OBSERVATION_ONLY' : technicalAuthority.reason || (technicalValidUntil === null ? 'DATA_FRESHNESS_UNVERIFIABLE' : Date.now() > technicalValidUntil ? 'DATA_STALE' : null),
+    technicalValidUntil,
+    executionPermission: 'NOT_EVALUATED',
+    signalTier,
+    signalTierLabel: SIGNAL_TIER_LABELS[signalTier],
+    executionBlocked,
+    executionBlockers,
+    blockedReason: executionBlockers[0] || null,
+    blockedReasonText: executionBlockers[0] ? translateDecisionReason(executionBlockers[0]) : null,
     score: Math.round(score),
+    scoreSemantics: signal.scoreSemantics || getTechnicalScoreSemantics(),
+    auxiliaryOpinion: signal.auxiliaryOpinion || null,
+    indicatorSnapshotId: signal.chartIndicatorSnapshot?.snapshotId || null,
     setup: signal.setupType || signal.setup?.name || signal.setupQuality || signal.marketRegime?.dominantRegime || 'Setup técnico',
-    timeframe: signal.decisionTimeframe || signal.timeframe || signal.executionPlan?.timeframe || '15m',
+    timeframe,
+    analysisTimeframe: timeframe,
+    signalRoute: signal.autoscanRoute || (timeframe === '5m' ? 'FAST_5M' : 'STRUCTURAL_15M'),
+    planQuality,
     entry,
     entryLow: entryRange.low,
     entryHigh: entryRange.high,
@@ -344,7 +583,18 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
     takeProfit1: tp1,
     takeProfit2: safeTp2,
     takeProfit3: safeTp3,
-    riskReward: ratioOrNull(signal.riskReward, signal.tradeStrategy?.riskReward, signal.executionQuality?.riskReward) || calculateRiskReward(direction, riskEntry, stop, tp1),
+    riskReward: reportedRiskReward,
+    riskRewardShadow: {
+      mode: 'OBSERVATIONAL',
+      rangeSource: entryRange.source,
+      referenceEntry: entry,
+      conservativeEntry: riskEntry,
+      reported: reportedRiskReward,
+      referenceTp1: calculateRiskReward(direction, entry, stop, tp1),
+      conservativeTp1: conservativeRiskReward,
+      conservativeTp2: safeTp2 ? calculateRiskReward(direction, riskEntry, stop, safeTp2) : null,
+      differs: reportedRiskReward != null && conservativeRiskReward != null && reportedRiskReward !== conservativeRiskReward
+    },
     invalidation: String(invalidation),
     reason: signal.signalReason || signal.reason || signal.executionPlan?.summary || 'Confluência técnica aprovada pelo Autoscan.',
     detectedAt: isoDate(detectedAt, context.generatedAt || new Date().toISOString()),
@@ -364,6 +614,10 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
     };
   }
 
+  if (item.executionBlocked === true) {
+    return { allowed: false, reason: item.blockedReason || 'AUTO_SIGNAL_EXECUTION_BLOCKED', item, signal: null };
+  }
+
   if (item.readyToTrade !== true) {
     return {
       allowed: false,
@@ -373,6 +627,17 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
     };
   }
 
+  if (item.executionBlocked === true) {
+    return {
+      allowed: false,
+      reason: item.blockedReason || 'AUTO_SIGNAL_EXECUTION_BLOCKED',
+      item,
+      signal: null
+    };
+  }
+
+  const authority = validateExecutionAuthority(signal, signal.executionMode || 'FULL');
+  if (!authority.allowed) return { allowed: false, reason: authority.reason, item, signal: null };
   const targets = [item.takeProfit1, item.takeProfit2, item.takeProfit3].filter(value => Number(value) > 0);
   const executionPlan = {
     ...(signal.executionPlan || {}),
@@ -474,7 +739,9 @@ export function getAutoSignalExecutableContracts(signals = [], marketType = 'spo
     const existing = selected.get(key);
     const currentScore = Number(contract.signal.confidenceScore || contract.signal.score100 || contract.signal.score || 0);
     const existingScore = Number(existing?.signal?.confidenceScore || existing?.signal?.score100 || existing?.signal?.score || 0);
-    if (!existing || currentScore > existingScore) {
+    const currentFast = contract.signal.autoscanRoute === 'FAST_5M';
+    const existingFast = existing?.signal?.autoscanRoute === 'FAST_5M';
+    if (!existing || (currentFast && !existingFast) || (currentFast === existingFast && currentScore > existingScore)) {
       selected.set(key, contract);
     }
   }
@@ -493,14 +760,19 @@ export function buildAutoSignalSnapshot({ market = 'spot', mode = 'safe', scanRe
   }
   const normalizedMode = normalizeMode(mode);
   const generatedAt = now.toISOString();
-  const rawResults = Array.isArray(scanResult.results) ? scanResult.results : [];
+  const intervalMinutes = normalizedMarket === 'futures'
+    ? getAutoscan5mIntervalMinutes()
+    : AUTO_SIGNAL_INTERVAL_MINUTES;
+  const rawResults = Array.isArray(scanResult.feedResults)
+    ? scanResult.feedResults
+    : (Array.isArray(scanResult.results) ? scanResult.results : []);
   const readySignals = new Map();
   const watchedSetups = new Map();
 
   for (const result of rawResults) {
     const item = buildAutoSignalFeedItem(result, { market: normalizedMarket, generatedAt });
     if (!item || item.market !== normalizedMarket) continue;
-    const key = `${item.symbol}:${item.direction}`;
+    const key = feedItemKey(item);
     const target = item.readyToTrade ? readySignals : watchedSetups;
     const existing = target.get(key);
     if (!existing || item.score > existing.score) target.set(key, item);
@@ -512,6 +784,7 @@ export function buildAutoSignalSnapshot({ market = 'spot', mode = 'safe', scanRe
   const watchlist = [...watchedSetups.values()]
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_SIGNALS);
+  const tierSummary = buildTierSummary(signals, watchlist);
 
   return {
     version: 'auto-signal-feed-v1',
@@ -519,16 +792,21 @@ export function buildAutoSignalSnapshot({ market = 'spot', mode = 'safe', scanRe
     mode: normalizedMode,
     source,
     generatedAt,
-    nextRunAt: new Date(now.getTime() + AUTO_SIGNAL_INTERVAL_MINUTES * 60 * 1000).toISOString(),
-    intervalMinutes: AUTO_SIGNAL_INTERVAL_MINUTES,
+    nextRunAt: new Date(now.getTime() + intervalMinutes * 60 * 1000).toISOString(),
+    intervalMinutes,
     analyzed: Number(scanResult.analyzed || 0),
     routeSize: Number(scanResult.routeSize || scanResult.analyzed || 0),
     universe: Number(scanResult.universe || scanResult.routeSize || scanResult.analyzed || 0),
     candidates: Number(scanResult.candidates || 0),
+    funnel: scanResult.funnel && typeof scanResult.funnel === 'object'
+      ? scanResult.funnel
+      : null,
     published: signals.length,
     watching: watchlist.length,
     signals,
     watchlist,
+    tiers: tierSummary.tiers,
+    tierCounts: tierSummary.tierCounts,
   };
 }
 
@@ -545,26 +823,63 @@ export async function publishAutoSignalFeed(options = {}) {
     throw new Error(`Mercado inválido para publicação: ${options.market}`);
   }
   const snapshot = buildAutoSignalSnapshot({ ...options, now });
+  const rawResults = Array.isArray(scanResult.feedResults) ? scanResult.feedResults : (scanResult.results || []);
+  const proofs = provenanceRequired(snapshot.market) ? eligibleFeedProofs(snapshot, rawResults, now.getTime()) : null;
+  if (proofs) {
+    const rejected = snapshot.signals.filter(item => !proofs.has(feedEvidenceKey(item)));
+    snapshot.signals = snapshot.signals.filter(item => proofs.has(feedEvidenceKey(item)));
+    snapshot.watchlist = [...snapshot.watchlist, ...rejected.map(unverifiedFeedItem)];
+  }
+  const newlyGeneratedSignals = [...snapshot.signals];
   const key = feedKey(snapshot.market, snapshot.mode);
 
   // Load existing snapshot
   const stored = await Settings.findOne({ key }).lean();
   const existingSnapshot = stored?.value || null;
 
+  await attachNexusRadarMatches(snapshot, existingSnapshot, rawResults, now);
+
   // Merge signals and watchlist
-  const { signals, watchlist } = mergeFeedItems(existingSnapshot, snapshot, now);
+  const { signals, watchlist, history } = mergeFeedItems(existingSnapshot, snapshot, now);
 
   snapshot.signals = signals;
   snapshot.watchlist = watchlist;
+  snapshot.history = history;
   snapshot.published = signals.length;
   snapshot.watching = watchlist.length;
+  const tierSummary = buildTierSummary(signals, watchlist);
+  snapshot.tiers = tierSummary.tiers;
+  snapshot.tierCounts = tierSummary.tierCounts;
+  if (proofs) storeLiveFeedEvidence(snapshot, proofs);
 
-  await Settings.findOneAndUpdate(
-    { key },
-    { value: snapshot, updatedAt: now },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
+  try {
+    await Settings.findOneAndUpdate(
+      { key },
+      { value: snapshot, updatedAt: now },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+  } catch (dbErr) {
+    logger.error(`[AUTO-SIGNAL-FEED] Falha de banco ao salvar snapshot no Atlas: ${dbErr.message}`);
+  }
+
+  // Salvar backup local no disco como fallback
+  try {
+    const dataDir = path.join(__dirname, '../../../data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const fallbackPath = path.join(dataDir, `auto_signal_feed_fallback_${snapshot.market}_${snapshot.mode}.json`);
+    fs.writeFileSync(fallbackPath, JSON.stringify(snapshot, null, 2), 'utf8');
+  } catch (backupErr) {
+    logger.error(`[AUTO-SIGNAL-FEED] Falha ao gravar backup local em disco: ${backupErr.message}`);
+  }
+
   logger.info(`[AUTO-SIGNAL-FEED] ${snapshot.market}/${snapshot.mode}: ${snapshot.published} entrada(s), ${snapshot.watching} setup(s) em observacao (acumulado do dia).`);
+  for (const signal of newlyGeneratedSignals) {
+    void notifyExecutableSignalComparison(signal).catch(error => {
+      logger.warn(`[NAUTILUS-TELEGRAM] Alerta não bloqueante falhou: ${error.message}`);
+    });
+  }
   return snapshot;
 }
 
@@ -575,15 +890,43 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
     throw new Error(`Mercado inválido para feed: ${market}`);
   }
   const normalizedMode = normalizeMode(mode);
-  const stored = await Settings.findOne({ key: feedKey(normalizedMarket, normalizedMode) }).lean();
-  const snapshot = stored?.value || null;
+
+  let stored = null;
+  let dbFailed = false;
+
+  // 1. Tentar ler do MongoDB
+  try {
+    stored = await Settings.findOne({ key: feedKey(normalizedMarket, normalizedMode) }).lean();
+  } catch (err) {
+    logger.error(`[AUTO-SIGNAL-FEED] Falha de banco ao ler feed para ${normalizedMarket}/${normalizedMode}: ${err.message}`);
+    dbFailed = true;
+  }
+
+  // 2. Se o banco falhar ou se não retornar nada, tentar carregar do fallback local em disco
+  let fallbackSnapshot = null;
+  try {
+    const fallbackPath = path.join(__dirname, '../../../data', `auto_signal_feed_fallback_${normalizedMarket}_${normalizedMode}.json`);
+    if (fs.existsSync(fallbackPath)) {
+      fallbackSnapshot = JSON.parse(fs.readFileSync(fallbackPath, 'utf8'));
+    }
+  } catch (fallbackErr) {
+    logger.error(`[AUTO-SIGNAL-FEED] Falha ao carregar backup local de disco: ${fallbackErr.message}`);
+  }
+
+  const databaseSnapshot = stored?.value || null;
+  const snapshot = selectNewestAutoSignalSnapshot(databaseSnapshot, fallbackSnapshot);
+  if (snapshot === fallbackSnapshot && snapshotGeneratedAtMs(fallbackSnapshot) > snapshotGeneratedAtMs(databaseSnapshot)) {
+    logger.info(`[AUTO-SIGNAL-FEED] Usando snapshot local mais recente para ${normalizedMarket}/${normalizedMode}.`);
+  }
 
   if (!snapshot?.generatedAt) {
     return {
       market: normalizedMarket,
       mode: normalizedMode,
-      intervalMinutes: AUTO_SIGNAL_INTERVAL_MINUTES,
-      status: 'WAITING_FIRST_SCAN',
+      intervalMinutes: normalizedMarket === 'futures'
+        ? getAutoscan5mIntervalMinutes()
+        : AUTO_SIGNAL_INTERVAL_MINUTES,
+      status: dbFailed ? 'DATABASE_WRITE_FAILED' : 'WAITING_FIRST_SCAN',
       generatedAt: null,
       nextRunAt: null,
       analyzed: 0,
@@ -594,20 +937,97 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
       watching: 0,
       signals: [],
       watchlist: [],
+      tiers: { elite: [], highConfidence: [], aggressiveRadar: [] },
+      tierCounts: { elite: 0, highConfidence: 0, aggressiveRadar: 0 },
     };
   }
 
+  if (provenanceRequired(normalizedMarket) && (snapshot.market !== normalizedMarket || snapshot.mode !== normalizedMode)) {
+    return { market: normalizedMarket, mode: normalizedMode, status: 'DATA_IDENTITY_MISMATCH',
+      generatedAt: null, nextRunAt: null, intervalMinutes: normalizedMarket === 'futures'
+        ? getAutoscan5mIntervalMinutes() : AUTO_SIGNAL_INTERVAL_MINUTES,
+      analyzed: 0, routeSize: 0, universe: 0, candidates: 0, published: 0, watching: 0,
+      signals: [], watchlist: [], history: [], tiers: { elite: [], highConfidence: [], aggressiveRadar: [] },
+      tierCounts: { elite: 0, highConfidence: 0, aggressiveRadar: 0 } };
+  }
+
   const stale = isSnapshotStale(snapshot.generatedAt, now);
-  const signals = stale ? [] : (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now) && isItemFresh(s, now));
-  const watchlist = stale ? [] : (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now) && isItemFresh(w, now));
+
+  // Rastrear falha do scanner (a partir do scannerV2)
+  let scannerFailed = false;
+  try {
+    const { getLastScanError } = await import('./scanner/scannerV2.js');
+    const scanError = getLastScanError();
+    if (scanError && (Date.now() - new Date(scanError.timestamp).getTime() < 30 * 60 * 1000)) {
+      scannerFailed = true;
+    }
+  } catch (_) {}
+
+  // Determinar status do feed
+  let status = 'ACTIVE';
+  if (dbFailed) {
+    status = 'DATABASE_WRITE_FAILED';
+  } else if (scannerFailed) {
+    status = 'SCANNER_FAILED';
+  } else if (stale) {
+    status = 'STALE';
+  } else if ((snapshot.signals || []).length === 0 && (snapshot.watchlist || []).length === 0) {
+    status = 'NO_SIGNALS';
+  }
+
+  // Se o status indicar erro operacional (DATABASE_WRITE_FAILED, SCANNER_FAILED ou STALE),
+  // nós NÃO esvaziamos os sinais, retornando-os mesmo desatualizados para evitar tela vazia de forma robusta.
+  let signals = [];
+  let watchlist = [];
+
+  signals = snapshot.signals || [];
+  watchlist = snapshot.watchlist || [];
+  const history = [...(snapshot.history || [])].map(item => provenanceRequired(normalizedMarket)
+    ? { ...item, readyToTrade: false, technicalEligibility: 'NOT_CONFIRMED', revalidationRequired: true, executionPermission: 'NOT_EVALUATED' }
+    : item);
+  const currentCycle = item => {
+    const durations = { '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+    const duration = durations[String(item.timeframe || item.analysisTimeframe || '').toLowerCase()];
+    const observed = Date.parse(item.lastSeenAt);
+    const nowMs = now.getTime();
+    return Boolean(duration && Number.isFinite(observed) && nowMs >= observed && nowMs < (Math.floor(observed / duration) + 1) * duration &&
+      item.lastSeenAt === snapshot.generatedAt && isSameDayInTz(item.detectedAt, now) && isItemFresh(item, now));
+  };
+  const unavailable = status !== 'ACTIVE' && status !== 'NO_SIGNALS';
+  const retainCurrent = items => items.filter(item => {
+    if (provenanceRequired(normalizedMarket) && item.market !== normalizedMarket) {
+      history.push({ ...unverifiedFeedItem(item), technicalEligibilityReason: 'DATA_FEED_ITEM_MARKET_MISMATCH' });
+      return false;
+    }
+    if (!unavailable && currentCycle(item) && Number.isFinite(item.technicalValidUntil) && now.getTime() <= item.technicalValidUntil) return true;
+    history.push({ ...item, readyToTrade: false, ...(provenanceRequired(normalizedMarket) ? { technicalEligibility: 'NOT_CONFIRMED' } : {}),
+      revalidationRequired: true, executionPermission: 'NOT_EVALUATED' });
+    return false;
+  });
+  const safeItem = item => {
+    if (provenanceRequired(normalizedMarket) && (item.readyToTrade === true || item.technicalEligibility === 'ELIGIBLE') &&
+        !hasLiveFeedEvidence(snapshot, item, now.getTime())) return unverifiedFeedItem(item);
+    const checked = item.executionBlocked === true || item.executionBlockers?.length
+      ? { ...item, readyToTrade: false, technicalEligibility: 'NOT_CONFIRMED', revalidationRequired: true } : item;
+    return provenanceRequired(normalizedMarket) ? { ...checked, executionPermission: 'NOT_EVALUATED' } : checked;
+  };
+  const checkedSignals = retainCurrent(signals).map(safeItem);
+  const checkedWatchlist = retainCurrent(watchlist).map(safeItem);
+  signals = provenanceRequired(normalizedMarket) ? checkedSignals.filter(item => item.readyToTrade === true) : checkedSignals;
+  watchlist = provenanceRequired(normalizedMarket)
+    ? [...checkedWatchlist, ...checkedSignals.filter(item => item.readyToTrade !== true)] : checkedWatchlist;
+  const tierSummary = buildTierSummary(signals, watchlist);
 
   return {
     ...snapshot,
-    status: stale ? 'STALE' : 'ACTIVE',
+    status,
     published: signals.length,
     watching: watchlist.length,
     signals,
     watchlist,
+    history: history.slice(0, MAX_SIGNALS),
+    tiers: tierSummary.tiers,
+    tierCounts: tierSummary.tierCounts,
   };
 }
 

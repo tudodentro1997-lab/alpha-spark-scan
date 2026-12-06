@@ -8,6 +8,8 @@ const userSchema = new mongoose.Schema({
   password: { type: String },
   otpCode: { type: String },
   otpExpires: { type: Date },
+  otpPurpose: { type: String, enum: ['verify', 'recovery', null], default: null },
+  otpVersion: { type: Number, default: 0 },
   plano: { type: String, enum: ['free', 'plus', 'pro', 'ultra', 'premium'], default: 'free' },
   planStatus: { type: String, enum: ['active', 'past_due', 'canceled', 'trialing'], default: 'active' },
   subscriptionId: { type: String }, // ID do Stripe/Gateway
@@ -22,6 +24,7 @@ const userSchema = new mongoose.Schema({
   lastAlphaRadarBilling: { type: Date },
   unlockedSignals: { type: [String], default: [] },
   tokenVersion: { type: Number, default: 0 },
+  sessionRevokedAt: { type: Date, default: null },
   settings: {
     activeSegment: { type: String, enum: ['all', 'crypto', 'forex', 'stock', 'commodity'], default: 'crypto' },
     theme: { type: String, default: 'dark' },

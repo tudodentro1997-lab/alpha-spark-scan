@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getActiveAlerts,
   getSourceStats,
   startNewsMonitor,
   type NewsAlert,
   type NewsItem,
+  type NewsStatus,
   type Sentiment,
 } from "@/lib/news-api";
 import {
@@ -27,6 +28,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
+import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { filterNews } from "@/lib/news-filters";
+import { isSafeNewsUrl } from "@/lib/market-navigation";
 
 type SentimentFilter = "ALL" | Sentiment;
 type ImpactFilter = "ALL" | "HIGH" | "MEDIUM" | "LOW";
@@ -37,20 +41,9 @@ function SentimentIcon({ sentiment }: { sentiment: Sentiment }) {
   return <Minus size={14} className="text-muted-foreground" />;
 }
 
-function ImpactBar({ score }: { score: number }) {
-  const color = score >= 9 ? "bg-destructive" : score >= 7 ? "bg-warning" : score >= 5 ? "bg-primary" : "bg-muted-foreground";
-  return (
-    <div className="flex items-center gap-2">
-      <div className="w-16 h-1.5 rounded-full bg-secondary overflow-hidden">
-        <div className={`h-full rounded-full ${color} transition-all`} style={{ width: `${Math.max(0, Math.min(100, score * 10))}%` }} />
-      </div>
-      <span className="text-[10px] font-mono text-muted-foreground">{score}/10</span>
-    </div>
-  );
-}
-
-function getTimeAgo(dateStr: string, t: any): string {
+function getTimeAgo(dateStr: string, t: ReturnType<typeof useI18n>['t']): string {
   const diff = Date.now() - new Date(dateStr).getTime();
+  if (!Number.isFinite(diff) || diff < 0) return "Data indisponível";
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return t("now");
   if (mins < 60) return `${mins}${t("minute_short")}`;
@@ -62,7 +55,7 @@ function getTimeAgo(dateStr: string, t: any): string {
 
 function getConfirmationLabel(status?: NewsItem["confirmationStatus"]) {
   if (status === "primary_source") return "Fonte primaria";
-  if (status === "multi_source_confirmed") return "Multi-fonte";
+  if (status === "multi_source_confirmed") return "Múltiplas publicações";
   if (status === "rumor") return "Rumor";
   if (status === "unconfirmed") return "Nao confirmado";
   return "Fonte unica";
@@ -118,16 +111,15 @@ function AlertCard({ alert }: { alert: NewsAlert }) {
 
 function NewsCard({ item }: { item: NewsItem }) {
   const { t } = useI18n();
-  const timeAgo = getTimeAgo(item.publishedAt, t);
+  const timeAgo = item.publishedAtEstimated ? 'Data de publicação indisponível' : getTimeAgo(item.publishedAt, t);
   const title = item.titlePtBr || item.title;
   const summary = item.summaryPtBr || item.description;
-  const confidence = item.confidenceScore ?? 0;
   const confirmation = item.confirmationStatus || "single_source";
   const sourceCount = item.confirmedBy?.length || item._confirmedBy || 1;
 
   return (
     <a
-      href={item.url}
+      href={isSafeNewsUrl(item.url) ? item.url : undefined}
       target="_blank"
       rel="noopener noreferrer"
       className="block glass-card p-4 hover:border-primary/30 transition-all group"
@@ -146,7 +138,7 @@ function NewsCard({ item }: { item: NewsItem }) {
                     : "border-border text-muted-foreground"
               }`}
             >
-              {item.sentiment}
+              {item.sentiment === "BULLISH" ? "Sentimento positivo" : item.sentiment === "BEARISH" ? "Sentimento negativo" : "Sentimento neutro"}
             </Badge>
             <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-warning/30 text-warning">
               {getImpactLabel(item.impactLevel, item.impactScore)}
@@ -155,14 +147,14 @@ function NewsCard({ item }: { item: NewsItem }) {
               <CheckCircle2 size={9} className="mr-1" />
               {getConfirmationLabel(confirmation)}
             </Badge>
-            <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-primary/25 text-primary">
-              {confidence || "--"}% confianca
-            </Badge>
+            {confirmation === 'multi_source_confirmed' && <span className="text-[10px] text-muted-foreground">Independência das fontes não verificada</span>}
+            {typeof item.confidenceScore === 'number' && Number.isFinite(item.confidenceScore) && <span className="text-[10px] text-muted-foreground">Confiança: {item.confidenceScore}/100</span>}
           </div>
 
           <h4 className="text-sm font-semibold text-foreground line-clamp-2 group-hover:text-primary transition-colors">
             {title}
           </h4>
+          {item.titleOriginal && item.titleOriginal !== title && <p className="mt-1 text-xs text-muted-foreground">Original: {item.titleOriginal}</p>}
 
           {summary && (
             <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">
@@ -181,8 +173,6 @@ function NewsCard({ item }: { item: NewsItem }) {
           )}
 
           <div className="flex items-center gap-3 mt-3 flex-wrap">
-            <ImpactBar score={item.impactScore} />
-            <span className="text-[10px] text-muted-foreground">{item.impactCategory}</span>
             <span className="text-[10px] text-muted-foreground flex items-center gap-1">
               <Clock size={9} />
               {timeAgo}
@@ -202,39 +192,43 @@ function NewsCard({ item }: { item: NewsItem }) {
   );
 }
 
-export function NewsMonitor() {
+export function NewsMonitor({ initialAsset, onClearAsset }: { initialAsset?: string | null; onClearAsset?: () => void } = {}) {
   const [news, setNews] = useState<NewsItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [sourceStatus, setSourceStatus] = useState<NewsStatus | null>(null);
+  const [asset, setAsset] = useLocalStorage('andros_news_asset_v1', '');
+  const [query, setQuery] = useLocalStorage('andros_news_query_v1', '');
+  const [source, setSource] = useLocalStorage('andros_news_source_v1', 'ALL');
   const [sentimentFilter, setSentimentFilter] = useState<SentimentFilter>("ALL");
   const [impactFilter, setImpactFilter] = useState<ImpactFilter>("ALL");
   const [showAlertsOnly, setShowAlertsOnly] = useState(false);
   const { t, locale } = useI18n();
+  const lastInitialAsset = useRef<string | null>(null);
+
+  useEffect(() => { if (initialAsset && initialAsset !== lastInitialAsset.current) { lastInitialAsset.current = initialAsset; setAsset(initialAsset); } }, [initialAsset, setAsset]);
 
   useEffect(() => {
     setIsLoading(true);
-    const stop = startNewsMonitor((items) => {
+    const stop = startNewsMonitor((items, status) => {
       setNews(Array.isArray(items) ? items : []);
-      setLastUpdated(new Date());
+      setSourceStatus(status);
+      setRefreshFailed(false);
       setIsLoading(false);
 
       const criticals = (items || []).filter((n) => n.alert?.level === "CRITICAL");
       if (criticals.length > 0) {
         toast.error(`Alpha News: ${criticals.length} alertas criticos`, { duration: 8000 });
       }
-    }, 60_000);
+    }, 60_000, () => { setRefreshFailed(true); setIsLoading(false); });
 
     return stop;
   }, []);
 
-  const filteredNews = news.filter((n) => {
-    if (sentimentFilter !== "ALL" && n.sentiment !== sentimentFilter) return false;
-    if (impactFilter === "HIGH" && n.impactScore < 7) return false;
-    if (impactFilter === "MEDIUM" && (n.impactScore < 4 || n.impactScore >= 7)) return false;
-    if (impactFilter === "LOW" && n.impactScore >= 4) return false;
-    if (showAlertsOnly && !n.alert) return false;
-    return true;
-  });
+  const filteredNews = filterNews(news, { asset, query, source, sentiment: sentimentFilter, impact: impactFilter, alertsOnly: showAlertsOnly });
+  const assets = [...new Set(news.flatMap(n => n.relatedAssets || []))].sort();
+  const sources = [...new Set(news.map(n => n.sourceName).filter(Boolean))].sort();
+  const latestFetched = Math.max(0, ...news.map(n => Date.parse(n.fetchedAt || '')).filter(Number.isFinite));
 
   const alerts = getActiveAlerts(news);
   const sourceStats = getSourceStats(news);
@@ -259,10 +253,10 @@ export function NewsMonitor() {
               Central de noticias cripto com fontes gratuitas, impacto, confianca, confirmacao e resumo em portugues.
             </p>
           </div>
-          {lastUpdated && (
-            <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-muted-foreground font-mono">
+          {latestFetched > 0 && (
+            <div className="flex max-w-[45%] items-center gap-1.5 text-[10px] text-muted-foreground font-mono">
               <RefreshCw size={10} className={isLoading ? "animate-spin" : ""} />
-              {lastUpdated.toLocaleTimeString(locale === "pt" ? "pt-BR" : "en-US")}
+              Coleta: {new Date(latestFetched).toLocaleString(locale === "pt" ? "pt-BR" : "en-US")}
             </div>
           )}
         </div>
@@ -299,15 +293,15 @@ export function NewsMonitor() {
         <div className="flex gap-4 flex-wrap">
           <div className="flex items-center gap-1.5">
             <TrendingUp size={12} className="text-success" />
-            <span className="text-xs text-success font-semibold">{sentimentCounts.BULLISH} Bullish</span>
+            <span className="text-xs text-success font-semibold">{sentimentCounts.BULLISH} positivas</span>
           </div>
           <div className="flex items-center gap-1.5">
             <TrendingDown size={12} className="text-destructive" />
-            <span className="text-xs text-destructive font-semibold">{sentimentCounts.BEARISH} Bearish</span>
+            <span className="text-xs text-destructive font-semibold">{sentimentCounts.BEARISH} negativas</span>
           </div>
           <div className="flex items-center gap-1.5">
             <Minus size={12} className="text-muted-foreground" />
-            <span className="text-xs text-muted-foreground font-semibold">{sentimentCounts.NEUTRAL} Neutral</span>
+            <span className="text-xs text-muted-foreground font-semibold">{sentimentCounts.NEUTRAL} neutras</span>
           </div>
         </div>
       </div>
@@ -326,11 +320,21 @@ export function NewsMonitor() {
         </div>
       )}
 
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="text-xs text-muted-foreground">Ativo <input list="news-assets" value={asset} onChange={e => setAsset(e.target.value.toUpperCase())} placeholder="Geral" className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-sm text-white" /></label>
+        <datalist id="news-assets">{assets.map(a => <option key={a} value={a} />)}</datalist>
+        <label className="text-xs text-muted-foreground">Pesquisar <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Palavra-chave" className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-sm text-white" /></label>
+        <label className="text-xs text-muted-foreground">Fonte <select value={source} onChange={e => setSource(e.target.value)} className="mt-1 w-full rounded border border-white/15 bg-[#111820] px-3 py-2 text-sm text-white"><option value="ALL">Todas</option>{sources.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+        {asset && <button type="button" onClick={() => { setAsset(''); onClearAsset?.(); }} className="text-left text-xs text-primary">Ver notícias gerais</button>}
+      </div>
+      {refreshFailed && <p role="status" className="text-sm text-amber-400">Falha ao atualizar. {news.length ? 'Exibindo a última lista recebida.' : 'Tente novamente mais tarde.'}</p>}
+      {sourceStatus?.status === 'partial' && <p role="status" className="text-sm text-amber-400">Algumas fontes não responderam. As demais notícias continuam disponíveis.</p>}
+      {sourceStatus?.status === 'failed' && <p role="status" className="text-sm text-amber-400">Falha na coleta das fontes. {news.length ? 'Exibindo notícias anteriores.' : 'Nenhuma notícia disponível.'}</p>}
       <div className="flex items-center gap-2 flex-wrap">
         <Filter size={12} className="text-muted-foreground" />
         <Button variant={sentimentFilter === "ALL" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setSentimentFilter("ALL")}>Todos</Button>
-        <Button variant={sentimentFilter === "BULLISH" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setSentimentFilter("BULLISH")}>Bullish</Button>
-        <Button variant={sentimentFilter === "BEARISH" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setSentimentFilter("BEARISH")}>Bearish</Button>
+        <Button variant={sentimentFilter === "BULLISH" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setSentimentFilter("BULLISH")}>Positivas</Button>
+        <Button variant={sentimentFilter === "BEARISH" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setSentimentFilter("BEARISH")}>Negativas</Button>
         <span className="w-px h-4 bg-border mx-1" />
         <Button variant={impactFilter === "ALL" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setImpactFilter("ALL")}>Todos impactos</Button>
         <Button variant={impactFilter === "HIGH" ? "default" : "outline"} size="sm" className="h-6 text-[10px] px-2" onClick={() => setImpactFilter("HIGH")}>Alto</Button>

@@ -26,7 +26,7 @@ export function DisclaimerBanner({ className, isRigid = false }: DisclaimerBanne
             A participação em ofertas iniciais de moedas (ICOs), pré-vendas e lançamentos de tokens de estágio inicial é uma atividade de <strong>altíssimo risco financeiro</strong>. A grande maioria desses projetos falha, e muitos são golpes estruturados (rug pulls, honeypots ou falhas críticas de contrato).
           </p>
           <p className="text-[10px] leading-relaxed text-red-300/60 mt-1">
-            As pontuações e vereditos gerados pela nossa inteligência artificial baseiam-se em dados públicos históricos e análises estáticas do contrato inteligente. Eles <strong>não constituem</strong> assessoria de investimento, recomendação de compra, endosso financeiro ou garantia de qualquer tipo de retorno. É sua responsabilidade exclusiva realizar pesquisas profundas (DYOR), revisar os contratos e entender que você pode perder 100% de todo o capital aportado. A plataforma Alpha Spark não se responsabiliza por perdas e danos decorrentes de suas decisões de investimento.
+            As pontuações e vereditos gerados pela nossa inteligência artificial baseiam-se em dados públicos históricos e análises estáticas do contrato inteligente. Eles <strong>não constituem</strong> assessoria de investimento, recomendação de compra, endosso financeiro ou garantia de qualquer tipo de retorno. É sua responsabilidade exclusiva realizar pesquisas profundas (DYOR), revisar os contratos e entender que você pode perder 100% de todo o capital aportado. A plataforma Andros não se responsabiliza por perdas e danos decorrentes de suas decisões de investimento.
           </p>
         </div>
       </div>

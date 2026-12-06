@@ -1,5 +1,6 @@
 import { webSocketService } from '../websocket/index.js';
 import { exchange } from '../exchange.js';
+import { isObservationOnly } from '../exchange/observationExecutionLock.js';
 import * as analysisService from '../analysis/index.js';
 import { analyzeMarketAsset } from '../analysis/marketIntelligenceService.js';
 import { buildTraditionalTradePlan } from '../analysis/traditionalTradePlanEngine.js';
@@ -15,6 +16,9 @@ import { riskGuard } from '../riskGuard.js';
 import { canPublishSignal, markSignalPublished } from './signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
 import { radarService } from './radarService.js';
+import { assessDetectionQuote, detectionQuoteMaxAge } from './radarDetectionQuote.js';
+import { radarShadowTradeStream } from './radarShadowTradeStream.js';
+import { classifyNexusAlphaRoute } from './discoveryRouteClassifier.js';
 import { translateDecisionReason } from './reasonTranslator.js';
 import { canBypassScannerCooldown, shouldPublishScannerSetup } from './scannerQualityPolicy.js';
 import { GLOBAL_AUTOSCAN_LIMIT } from './automaticScanProfile.js';
@@ -24,9 +28,34 @@ import {
   getAutoSignalExecutableContracts
 } from '../autoSignalFeedService.js';
 import { getFixedCycleAssets } from './fixedCycleAssets.js';
+import { buildUnavailableDerivatives, markDerivativesAvailable } from './marketDataAvailability.js';
+import {
+  FUTURES_ANALYSIS_TIMEFRAME,
+  requiresFuturesRadarTrigger
+} from './futuresExecutionPolicy.js';
+import {
+  getAutoscan5mCapabilities,
+  getAutoscan5mMinScore,
+  getAutoscan5mMode,
+  partitionAutoscanExecutionCandidates,
+  prepareAutoscanTimeframeAnalysis,
+  shouldQueueAutoscanAnalysis,
+  shouldShortCircuitForFast5mExecution
+} from './autoSignalTimeframePolicy.js';
+import { recordAutoscan5mShadowSnapshot } from './autoscan5mShadowRecorder.js';
+import { collectCryptoDeepData } from './scannerDeepDataCollector.js';
+import { ANALYSIS_FETCH_LIMITS, normalizeTickerVolume } from '../analysis/marketDataContract.js';
+import {
+  buildPreIgnitionShadowSnapshot,
+  recordPreIgnitionShadowSnapshot,
+  selectPreIgnitionShadowCandidates
+} from './preIgnitionShadow.js';
+import { evaluateAssetUniverse } from './assetUniversePolicy.js';
+import { androsMetrics } from '../observability/metrics.js';
 
 let isScanning = false;
 let isStopRequested = false;
+let lastScanError = null;
 let currentRotationEngine = null;
 const rotationEnginesByMarket = new Map();
 let lastScanResults = [];
@@ -44,8 +73,14 @@ const HOT_LANE_LIMIT = getBoundedEnvInt('SCAN_HOT_LANE_LIMIT', 60, 10, 120);
 const FAST_DISCOVERY_MIN_ABS_CHANGE = 1.2;
 const FAST_DISCOVERY_MIN_VOLUME = 750_000;
 const FAST_DISCOVERY_LANE_LIMIT = GLOBAL_AUTOSCAN_LIMIT;
+const PRE_IGNITION_SHADOW_ENABLED = String(process.env.NEXUS_PRE_IGNITION_SHADOW_ENABLED || 'true').toLowerCase() !== 'false';
+const PRE_IGNITION_SHADOW_LIMIT = getBoundedEnvInt('NEXUS_PRE_IGNITION_SHADOW_LIMIT', 5, 1, 20);
 const GLOBAL_ROTATION_BATCH_SIZE = getBoundedEnvInt('SCAN_ROTATION_BATCH_SIZE', 140, 40, 250);
 const MAX_ROTATION_CANDIDATES = getBoundedEnvInt('SCAN_MAX_ROTATION_CANDIDATES', 180, 50, 260);
+function incrementReason(target = {}, reason = 'UNKNOWN') {
+  const key = String(reason || 'UNKNOWN');
+  target[key] = Number(target[key] || 0) + 1;
+}
 
 function isHotMover(asset = {}, options = {}) {
   const minAbsChange = Number(options.minAbsChange || HOT_MOVER_MIN_ABS_CHANGE);
@@ -196,7 +231,8 @@ function buildRadarDisplayCandidate(analysis = {}) {
 
   return {
     ...analysis,
-    rawSignal: direction,
+    rawSignal: analysis.rawSignal ?? null,
+    observationalDirection: direction,
     signal: 'Aguardar',
     signalStage: 'WATCHING',
     scanClassification: analysis.scanClassification || 'PRE_MOVIMENTO',
@@ -277,6 +313,8 @@ export function stopRotatingScanner() {
  * Motor de Varredura V2 - Rotativo e Ultrarrápido
  */
 export async function runRotatingScanner(options = {}) {
+  const scannerStartedAt = Date.now();
+  const universePolicyRejections = {};
   const isolatedScan = options.isolated === true;
 
   if (!isolatedScan && isScanning) {
@@ -328,9 +366,9 @@ export async function runRotatingScanner(options = {}) {
   const marketType = options.market || 'spot'; // Alterado para Spot
   const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(String(marketType).toLowerCase());
   const mode = options.mode || 'safe';
-  const shouldExecuteNexus = options.executeNexus === false
-    ? false
-    : (options.executeNexus === true || options.executeNexus === true);
+  const autoscan5mMode = getAutoscan5mMode(options.autoscan5mMode);
+  const autoscan5mCapabilities = getAutoscan5mCapabilities(autoscan5mMode);
+  const shouldExecuteNexus = !isObservationOnly() && options.executeNexus === true;
   const journalSource = options.source || 'rotating_scanner';
   const scanScope = options.scanScope || 'rotation';
   const fullScan = scanScope === 'full';
@@ -449,7 +487,7 @@ export async function runRotatingScanner(options = {}) {
     // 2. Selecionar Próximo Lote de Rotação
     const requestedFastDiscoveryLimit = Number(options.fastDiscoveryLimit);
     const fastDiscoveryLimit = fastDiscovery
-      ? Math.max(10, Math.min(
+      ? Math.max(1, Math.min(
         FAST_DISCOVERY_LANE_LIMIT,
         Number.isFinite(requestedFastDiscoveryLimit)
           ? Math.round(requestedFastDiscoveryLimit)
@@ -459,6 +497,9 @@ export async function runRotatingScanner(options = {}) {
     const discoveryLane = fastDiscovery
       ? getFastDiscoveryLane(rotationEngine.masterList || [], fastDiscoveryLimit)
       : [];
+    const preIgnitionShadowLane = fastDiscovery && PRE_IGNITION_SHADOW_ENABLED && ['spot', 'futures'].includes(String(marketType).toLowerCase())
+      ? selectPreIgnitionShadowCandidates(rotationEngine.masterList || [], { limit: PRE_IGNITION_SHADOW_LIMIT })
+      : [];
     const rotationBatch = fastDiscovery
       ? []
       : fullScan
@@ -466,7 +507,7 @@ export async function runRotatingScanner(options = {}) {
         : rotationEngine.getNextRotation();
     const hotMoverLane = fullScan || fastDiscovery ? [] : getHotMoverLane(rotationEngine.masterList || []);
     const selectedBatch = fastDiscovery
-      ? discoveryLane
+      ? mergeAssetsBySourceAndBase(discoveryLane, preIgnitionShadowLane)
       : fullScan
         ? rotationBatch
         : mergeAssetsBySourceAndBase(hotMoverLane, rotationBatch);
@@ -488,7 +529,7 @@ export async function runRotatingScanner(options = {}) {
     if (fullScan) {
       logger.info(`🌐 [SCAN-V2] FULL SCAN selecionado: ${batch.length}/${rotationEngine.masterList.length} ativos do universo.`);
     } else if (fastDiscovery) {
-      logger.info(`[SCAN-V2] Descoberta rapida selecionou ${batch.length}/${rotationEngine.masterList.length} ativos com movimento nascendo.`);
+      logger.info(`[SCAN-V2] Descoberta rapida selecionou ${batch.length}/${rotationEngine.masterList.length} ativos para observacao.`);
     }
     const scanLabel = fastDiscovery ? 'Descoberta rapida' : fullScan ? 'Full scan' : 'Rota';
     broadcastScan('SCAN_UPDATE', {
@@ -510,19 +551,27 @@ export async function runRotatingScanner(options = {}) {
 
     // 3. Estágio 0: Pré-Filtro de Ticker (Volume)
     const isFocusMode = respectFocus && scanMode === 'FOCUS';
-    const rawCandidates = batch.filter(asset => {
+    const universeCandidates = batch.filter(asset => {
+      const policy = evaluateAssetUniverse(asset, { marketType });
+      if (!policy.allowed) incrementReason(universePolicyRejections, policy.reasonCode);
+      return policy.allowed;
+    });
+    const rawCandidates = universeCandidates.filter(asset => {
       const isFocused = isFocusMode && focusedAssets.includes(asset.base);
       const result = tickerPrefilter(asset, { isFocused: isFocused || asset.fixedCycleAsset === true, fastDiscovery, marketType });
       if (!result.pass) return false;
       return true;
     });
-    const candidates = capAndPrioritizeCandidates(rawCandidates, {
+    const operationalRawCandidates = rawCandidates.filter(asset => asset.preIgnitionShadowOnly !== true);
+    const shadowRawCandidates = rawCandidates.filter(asset => asset.preIgnitionShadowOnly === true);
+    const prioritizedOperationalCandidates = capAndPrioritizeCandidates(operationalRawCandidates, {
       fullScan,
       fastDiscovery,
       fastDiscoveryLimit,
       isFocusMode,
       focusedAssets
     });
+    const candidates = mergeAssetsBySourceAndBase(prioritizedOperationalCandidates, shadowRawCandidates);
 
     if (rawCandidates.length > candidates.length) {
       logger.info(`[SCAN-V2] Candidatos priorizados: ${candidates.length}/${rawCandidates.length}. Mantendo os mais fortes para nao atrasar o Trigger.`);
@@ -553,7 +602,7 @@ export async function runRotatingScanner(options = {}) {
       : {}
     ));
     const [h1Data, fast15mData] = await Promise.all([
-      batchFetchOHLCV(candidates, '1h', 150, marketType, { label: '1H' }),
+      batchFetchOHLCV(candidates, '1h', ANALYSIS_FETCH_LIMITS['1h'], marketType, { label: '1H' }),
       hotCandidates.length > 0
         ? batchFetchOHLCV(hotCandidates, '15m', 80, marketType, { label: '15m das moedas em movimento' })
         : Promise.resolve([])
@@ -568,10 +617,23 @@ export async function runRotatingScanner(options = {}) {
     for (const item of h1Data) {
       if (!item.success) continue;
       const isFocused = isFocusMode && focusedAssets.includes(item.asset.base);
-      const screen = structurePrefilter(item.asset, item.klines, { mode, isFocused, marketType });
+      const fixedCycleAsset = item.asset.fixedCycleAsset === true;
+      const screen = structurePrefilter(item.asset, item.klines, {
+        mode,
+        isFocused: isFocused || fixedCycleAsset,
+        fixedCycleAsset,
+        marketType
+      });
       const fast15m = fast15mByKey.get(`${item.asset.source || 'unknown'}:${item.asset.base}`);
       const fastScreen = fast15m
-        ? structurePrefilter(item.asset, fast15m.klines, { mode, isFocused, fastLane: true, timeframe: '15m', marketType })
+        ? structurePrefilter(item.asset, fast15m.klines, {
+            mode,
+            isFocused: isFocused || fixedCycleAsset,
+            fixedCycleAsset,
+            fastLane: true,
+            timeframe: '15m',
+            marketType
+          })
         : null;
       const fastMomentumCandidate = isHotMover(item.asset) && fastScreen?.momentumCandidate === true;
       if (screen.pass || fastMomentumCandidate) {
@@ -585,7 +647,7 @@ export async function runRotatingScanner(options = {}) {
           fastMomentum: fastMomentumCandidate ? fastScreen.momentum : null,
           prefilterScoutCandidate: screen.scoutCandidate === true || fastMomentumCandidate,
           prefilterScoutReason: fastMomentumCandidate
-            ? 'Movimento nascendo no 15m. Radar vai monitorar para entrada pequena, sem perseguir topo.'
+            ? 'Movimento em observacao no 15m. O Radar vai acompanhar a estrutura e o risco de entrada tardia.'
             : screen.scoutCandidateReason || null,
           prefilterReversalCandidate: screen.turningPointCandidate === true,
           prefilterTurningPoint: screen.turningPoint || null,
@@ -624,24 +686,183 @@ export async function runRotatingScanner(options = {}) {
     const executableSignals = [];
     const executionDecisions = [];
     const radarDisplayCandidates = [];
+    const autoscan5mStats = {
+      mode: autoscan5mMode,
+      analyzed: 0,
+      recorded: 0,
+      published: 0,
+      queuedForExecution: 0,
+      conflicts: 0,
+      recordFailures: 0
+    };
+    const botStatus = await Settings.findOne({ key: 'bot_active' });
+    const isBotActive = botStatus && botStatus.value === true;
+    const prioritizeFast5mExecution = shouldExecuteNexus &&
+      isBotActive &&
+      marketType === 'futures' &&
+      autoscan5mCapabilities.queueForExecution;
     const chunkSize = traditionalMarket ? 1 : 2;
     let deepAnalyzed = 0;
+    const scanFunnel = {
+      universe: rotationEngine.masterList.length,
+      selected: batch.length,
+      universePolicyPassed: universeCandidates.length,
+      universePolicyRejectedByReason: universePolicyRejections,
+      liquidityPassed: rawCandidates.length,
+      prioritized: candidates.length,
+      h1DataAvailable: h1Data.filter(item => item.success).length,
+      structurePassed: passedStage1.length,
+      deepAttempted: passedStage1.length,
+      deepCompleted: 0,
+      requiredDataFailures: 0,
+      degradedData: 0,
+      deepErrors: 0,
+      publishable: 0,
+      executable: 0,
+      radarHandoffAttempted: 0,
+      deferredToRadar: 0,
+      radarTracked: 0,
+      radarRejected: 0,
+      preIgnitionShadowSelected: preIgnitionShadowLane.length,
+      preIgnitionShadowAnalyzed: 0,
+      preIgnitionShadowQualified: 0,
+      radarRejectedByReason: {},
+      deferredRadarTracked: 0,
+      deferredRadarRejected: 0,
+      sentToExecutor: 0,
+      executed: 0,
+      executorRejected: 0,
+      rejectedByReason: {}
+    };
+    const immediateExecutionAttemptKeys = new Set();
+    let immediateExecutionQueue = Promise.resolve();
+
+    const executeFast5mImmediately = async (signal) => {
+      if (!prioritizeFast5mExecution || signal?.autoscanRoute !== 'FAST_5M') return;
+      const direction = String(signal.rawSignal || signal.direction || '').toUpperCase();
+      const attemptKey = `${signal.symbol}:${direction}:${signal.autoscanRoute}`;
+      if (immediateExecutionAttemptKeys.has(attemptKey)) return;
+      immediateExecutionAttemptKeys.add(attemptKey);
+
+      immediateExecutionQueue = immediateExecutionQueue.then(async () => {
+        const autoSignalContract = buildAutoSignalExecutionContract(signal, {
+          market: marketType,
+          generatedAt: new Date().toISOString()
+        });
+        if (!autoSignalContract.allowed) {
+          executionDecisions.push(buildExecutionDecisionEvent('AUTO_SIGNAL_CONTRACT_BLOCKED', signal, {
+            reason: autoSignalContract.reason
+          }));
+          recordSignal(signal, {
+            source: `${journalSource}_execution_blocked`,
+            decisionStatus: 'EXECUTION_BLOCKED',
+            rejectionReason: autoSignalContract.reason,
+            executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
+            executionReason: 'Execucao imediata 5m bloqueada pelo contrato dos Sinais Automaticos.'
+          });
+          return;
+        }
+
+        const liveRiskConfig = riskGuard.getConfig();
+        const maxSimultaneous = parseInt(liveRiskConfig.maxConcurrentTrades || '3');
+        const activeTrades = await Trade.find({
+          mode: 'REAL',
+          status: { $in: ['PENDING', 'OPEN'] },
+          isManual: { $ne: true }
+        }).select('symbol').lean();
+        if (activeTrades.length >= maxSimultaneous) {
+          executionDecisions.push(buildExecutionDecisionEvent('BLOCKED_MAX_CONCURRENT_TRADES', signal, {
+            reason: `Limite de ${maxSimultaneous} trades simultaneos atingido.`
+          }));
+          return;
+        }
+
+        const sectorMap = {
+          MEMES: ['PEPE', 'FLOKI', 'SHIB', 'DOGE', 'WIF', 'BONK', 'BOME', 'PEOPLE'],
+          IA: ['RENDER', 'FET', 'AGIX', 'WLD', 'NEAR', 'FIL', 'GRT', 'IO'],
+          L1_L2: ['SOL', 'AVAX', 'ADA', 'MATIC', 'ARB', 'OP', 'SUI', 'APT', 'INJ', 'FTM'],
+          DEFI: ['LINK', 'UNI', 'AAVE', 'CRV', 'MKR', 'SNX']
+        };
+        const sectorOf = (symbol) => {
+          const base = String(symbol || '').toUpperCase().split('/')[0].replace(/[^A-Z0-9]/g, '');
+          return Object.entries(sectorMap).find(([, symbols]) => symbols.includes(base))?.[0] || 'GENERAL';
+        };
+        const signalSector = sectorOf(signal.symbol);
+        if (signalSector !== 'GENERAL' && activeTrades.some(trade => sectorOf(trade.symbol) === signalSector)) {
+          executionDecisions.push(buildExecutionDecisionEvent('BLOCKED_CORRELATION_GUARD', signal, {
+            reason: `Setor ${signalSector} ja possui posicao ativa.`,
+            sector: signalSector
+          }));
+          return;
+        }
+
+        const executionSignal = autoSignalContract.signal;
+        const approvedAt = Date.now();
+        logger.info(`[NEXUS] FAST_5M aprovado; enviando ${signal.symbol} imediatamente ao executor.`);
+        const { binanceExecutor } = await import('../binanceExecutor.js');
+        const execution = await binanceExecutor.executeTrade(executionSignal);
+        const latencyMs = Date.now() - approvedAt;
+        if (execution?.success) {
+          executionDecisions.push(buildExecutionDecisionEvent('EXECUTED', executionSignal, {
+            reason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
+            latencyMs
+          }));
+          recordSignal(executionSignal, {
+            source: `${journalSource}_executed`,
+            decisionStatus: 'EXECUTED',
+            executionOutcome: 'EXECUTED',
+            orderId: execution.orderId,
+            exchangeSource: execution.exchange || executionSignal.exchangeSource || null,
+            marketType: execution.marketType || executionSignal.marketType || null,
+            executionReason: `Ordem 5m aceita apos ${latencyMs}ms.`,
+            executionMode: execution.mode || executionSignal.executionMode || 'SCOUT',
+            positionSizeMultiplier: execution.positionSizeMultiplier ?? executionSignal.positionSizeMultiplier ?? null
+          });
+        } else {
+          executionDecisions.push(buildExecutionDecisionEvent('EXECUTOR_REJECTED', executionSignal, {
+            reason: execution?.reason || execution?.error || 'UNKNOWN',
+            latencyMs
+          }));
+          recordSignal(executionSignal, {
+            source: `${journalSource}_execution_blocked`,
+            decisionStatus: 'EXECUTION_BLOCKED',
+            rejectionReason: execution?.reason || execution?.error || 'EXECUTOR_REJECTED',
+            executionOutcome: 'EXECUTOR_REJECTED',
+            executionReason: execution?.reason || execution?.error || 'UNKNOWN'
+          });
+        }
+      }).catch((error) => {
+        executionDecisions.push(buildExecutionDecisionEvent('EXECUTOR_REJECTED', signal, {
+          reason: error.message || 'FAST_5M_IMMEDIATE_EXECUTION_ERROR'
+        }));
+        logger.error(`[NEXUS] Falha na rota imediata FAST_5M de ${signal.symbol}: ${error.message}`);
+      });
+
+      await immediateExecutionQueue;
+    };
 
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
       if (isManualAnalysisActive()) {
         logger.info('[SCAN-V2] Analise profunda pausada para priorizar analise manual.');
         await waitForManualAnalysisIdle();
       }
-      if (!isolatedScan && isStopRequested) {
-        const detail = 'Varredura interrompida pelo usuario.';
+      if ((!isolatedScan && isStopRequested) || options.signal?.aborted) {
+        const detail = options.signal?.aborted ? 'Varredura abortada por cancelamento da requisicao.' : 'Varredura interrompida pelo usuario.';
         logger.warn(`🛑 [SCAN-V2] ${detail}`);
-        broadcastScan('SCAN_COMPLETE', {
-          analyzed: candidates.length,
-          signals: publishedSignals.length,
-          executable: executableSignals.length,
-          detail,
-          results: scanResults
-        }, 'scans');
+        if (!isolatedScan) {
+          broadcastScan('SCAN_COMPLETE', {
+            analyzed: candidates.length,
+            signals: publishedSignals.length,
+            executable: executableSignals.length,
+            detail,
+            results: scanResults
+          }, 'scans');
+        }
+        if (options.signal?.aborted) {
+          const abortErr = new Error('SCAN_ABORTED');
+          abortErr.code = 'SCAN_ABORTED';
+          throw abortErr;
+        }
         return { analyzed: candidates.length, signals: publishedSignals.length, executable: executableSignals.length, results: scanResults, detail };
       }
 
@@ -656,7 +877,9 @@ export async function runRotatingScanner(options = {}) {
             return;
           }
 
-          let analysis;
+          let analyses = [];
+          let progressiveQuote = null;
+          let progressiveCandles = null;
           if (traditionalMarket) {
             broadcastScan('SCAN_UPDATE', {
               status: 'DADOS',
@@ -669,50 +892,47 @@ export async function runRotatingScanner(options = {}) {
               source: 'scanner_traditional'
             });
 
-            analysis = adaptTraditionalAnalysisToSignal(rawAnalysis, marketType, symbolFormatted);
+            const analysis = adaptTraditionalAnalysisToSignal(rawAnalysis, marketType, symbolFormatted);
             analysis.asset = {
               marketType: analysis.marketType,
               base: finalist.asset.base,
               source: finalist.asset.source
             };
+            analyses = [analysis];
           } else {
-            // Fetch outros TFs em paralelo para o finalista (sem fetchTrades) - Cripto
-            let timeoutId;
-            const timeoutPromise = new Promise((_, reject) => {
-              const timeoutMs = 25000;
-              timeoutId = setTimeout(() => reject(new Error(`Analise profunda excedeu o limite de ${timeoutMs / 1000} segundos`)), timeoutMs);
+            const {
+              ticker,
+              k5m,
+              k15m,
+              k4h,
+              k1d,
+              k1w,
+              derivatives,
+              orderBookDepth,
+              scannerDataQuality
+            } = await collectCryptoDeepData({
+              exchangeService: exchange,
+              symbol: symbolFormatted,
+              source: finalist.asset.source,
+              marketType
             });
+            if (process.env.ANDROS_RADAR_SHADOW_ISOLATED === 'true' && process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED === 'true') {
+              progressiveQuote = { symbol: ticker.symbol, exchange: finalist.asset.source, market: marketType, price: ticker.last,
+                eventAt: ticker.timestamp, requestedAt: ticker.volumeProvenance?.requestedAt, receivedAt: ticker.volumeProvenance?.receivedAt };
+              progressiveCandles = k15m;
+            }
 
-            const fetchPromise = (async () => {
-              const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
-                exchange.fetchTicker(symbolFormatted, finalist.asset.source, marketType),
-                exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
-                exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
-                exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),
-                exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
-                exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
-                exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
-                  { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-                ))
-              ]);
-              try {
-                derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, finalist.asset.source, marketType);
-              } catch (flowErr) {
-                derivatives.orderFlow = { available: false, reason: flowErr.message };
-              }
-              return { ticker, k5m, k15m, k4h, k1d, k1w, derivatives };
-            })();
-
-            const { ticker, k5m, k15m, k4h, k1d, k1w, derivatives } = await Promise.race([
-              fetchPromise,
-              timeoutPromise
-            ]).finally(() => clearTimeout(timeoutId));
+            if (scannerDataQuality.status === 'DATA_DEGRADED') {
+              scanFunnel.degradedData++;
+              logger.warn(`[SCAN-V2] Dados opcionais degradados para ${symbolFormatted}: ${scannerDataQuality.missingOptional.join(', ')}.`);
+            }
 
             const analysisData = {
               ticker: {
                 lastPrice: ticker.last,
                 priceChangePercent: ticker.percentage,
-                quoteVolume: ticker.quoteVolume || finalist.asset.volume24h
+                quoteVolume: ticker.quoteVolume,
+                volumeProvenance: ticker.volumeProvenance
               },
               klines5m: k5m,
               klines15m: k15m,
@@ -720,7 +940,8 @@ export async function runRotatingScanner(options = {}) {
               klines4h: k4h,
               klines1d: k1d,
               klines1w: k1w,
-              derivatives
+              derivatives,
+              scannerDataQuality
             };
 
             // Emitir log detalhado para o terminal premium
@@ -731,16 +952,85 @@ export async function runRotatingScanner(options = {}) {
               detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.`
             }, 'scans');
 
-            const targetTimeframe = finalist.fastExecutionTimeframe || 'multi';
-            analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, targetTimeframe, {
+            // Futures keeps the structural 15m thesis and also evaluates a
+            // closed-candle 5m lane for the Automatic Signals feed.
+            const targetTimeframe = requiresFuturesRadarTrigger(marketType)
+              ? FUTURES_ANALYSIS_TIMEFRAME
+              : (finalist.fastExecutionTimeframe || 'multi');
+            const rawPrimaryAnalysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, targetTimeframe, {
               skipAI: true,
               source: fastDiscovery ? 'scanner_fast_discovery' : finalist.fastMomentumCandidate ? 'scanner_fast_momentum' : 'scanner_deep',
               useMtfConfluence: true,
-              fastMomentumLane: finalist.fastMomentumCandidate === true
+              fastMomentumLane: finalist.fastMomentumCandidate === true,
+              orderBookDepth
             });
-            analysis.marketType = marketType;
-            analysis.asset = { ...(analysis.asset || {}), marketType: analysis.marketType };
+            rawPrimaryAnalysis.marketType = marketType;
+            rawPrimaryAnalysis.scannerDataQuality = scannerDataQuality;
+            rawPrimaryAnalysis.asset = { ...(rawPrimaryAnalysis.asset || {}), marketType: rawPrimaryAnalysis.marketType };
+            const primaryAnalysis = requiresFuturesRadarTrigger(marketType)
+              ? prepareAutoscanTimeframeAnalysis(rawPrimaryAnalysis, {
+                  timeframe: FUTURES_ANALYSIS_TIMEFRAME,
+                  mode: autoscan5mMode
+                })
+              : rawPrimaryAnalysis;
+            if (requiresFuturesRadarTrigger(marketType)) {
+              // The structural thesis remains owned by the existing 15m
+              // pipeline. This adapter may expose a clean setup as ENTRY in
+              // the feed, but only the aligned 5m route can execute directly.
+              const structuralAnalysis = primaryAnalysis;
+              analyses = [primaryAnalysis];
+              if (autoscan5mCapabilities.analyze) {
+                const fastSource = fastDiscovery
+                  ? 'scanner_fast_discovery_5m'
+                  : finalist.fastMomentumCandidate
+                    ? 'scanner_fast_momentum_5m'
+                    : 'scanner_deep_5m';
+                const fastAnalysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '5m', {
+                  skipAI: true,
+                  skipAutoLearner: true,
+                  source: fastSource,
+                  useMtfConfluence: true,
+                  fastMomentumLane: finalist.fastMomentumCandidate === true,
+                  // The 5m lane is always a reduced-size scout and still needs
+                  // an aligned 15m thesis. Missing optional macro candles may
+                  // degrade confidence, but must not create a contradictory
+                  // hard blocker after the collector accepted the snapshot.
+                  allowDegradedHtfForScout: true,
+                  orderBookDepth
+                });
+                fastAnalysis.marketType = marketType;
+                fastAnalysis.scannerDataQuality = scannerDataQuality;
+                fastAnalysis.asset = { ...(fastAnalysis.asset || {}), marketType: fastAnalysis.marketType };
+                const preparedFastAnalysis = prepareAutoscanTimeframeAnalysis(fastAnalysis, {
+                  timeframe: '5m',
+                  structuralAnalysis,
+                  mode: autoscan5mMode
+                });
+                autoscan5mStats.analyzed++;
+                if (preparedFastAnalysis.executionBlockers?.includes('AUTOSCAN_5M_15M_DIRECTION_CONFLICT')) {
+                  autoscan5mStats.conflicts++;
+                }
+                if (autoscan5mCapabilities.record) {
+                  const shadowRecord = recordAutoscan5mShadowSnapshot({
+                    candidate5m: preparedFastAnalysis,
+                    baseline15m: structuralAnalysis,
+                    market: marketType,
+                    mode: autoscan5mMode,
+                    source: fastSource
+                  });
+                  if (shadowRecord.recorded) autoscan5mStats.recorded++;
+                  else autoscan5mStats.recordFailures++;
+                }
+                if (autoscan5mCapabilities.publish) {
+                  analyses.push(preparedFastAnalysis);
+                }
+              }
+            } else {
+              analyses = [primaryAnalysis];
+            }
           }
+
+          for (const analysis of analyses) {
           if (traditionalMarket) {
             analysis.executionVenue = 'analysis_only';
             analysis.isExecutable = false;
@@ -775,15 +1065,50 @@ export async function runRotatingScanner(options = {}) {
             ];
           }
 
+          analysis.nexusAlphaRoute = classifyNexusAlphaRoute(analysis);
+          if (finalist.asset.preIgnitionShadowOnly === true) {
+            analysis.discoveryLane = 'PRE_IGNITION_SHADOW';
+            analysis.shadowOnly = true;
+            analysis.isExecutable = false;
+            const snapshot = buildPreIgnitionShadowSnapshot(analysis, {
+              asset: finalist.asset,
+              marketType
+            });
+            recordPreIgnitionShadowSnapshot(snapshot);
+            scanFunnel.preIgnitionShadowAnalyzed++;
+            if (snapshot.qualified) scanFunnel.preIgnitionShadowQualified++;
+            scanFunnel.deepCompleted++;
+            return;
+          }
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
           const shouldPublishSetup = shouldPublishScannerSetup(analysis);
-          const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
+          const isFast5mAnalysis = analysis.autoscanRoute === 'FAST_5M';
+          const shouldQueueForNexus = isDirectionalSignal &&
+            shouldQueueAutoscanAnalysis(analysis, autoscan5mMode);
 
           // Hybrid Radar: apenas scans globais entram no Radar operacional.
           // Scans isolados de usuarios comuns devem retornar resultados na propria resposta,
           // sem contaminar o Radar/Nexus global do administrador.
-          if (!traditionalMarket && !isolatedScan) {
-            await radarService.addToRadar(analysis);
+          if (!traditionalMarket && !isolatedScan && analysis.autoscanRoute !== 'FAST_5M') {
+            scanFunnel.radarHandoffAttempted++;
+            if (process.env.ANDROS_RADAR_SHADOW_ISOLATED === 'true' && process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED === 'true') {
+              const quote = assessDetectionQuote(progressiveQuote, { symbol: symbolFormatted, exchange: finalist.asset.source, market: marketType }, Date.now(), detectionQuoteMaxAge());
+              console.log(JSON.stringify({ event: 'SHADOW_HANDOFF_QUOTE', symbol: symbolFormatted, market: marketType, status: quote.status, ageMs: quote.ageMs ?? null }));
+              const trade = radarShadowTradeStream.latest(symbolFormatted, marketType, Date.now());
+              console.log(JSON.stringify({ event: 'SHADOW_HANDOFF_TRADE', symbol: symbolFormatted, market: marketType, available: Boolean(trade),
+                ageMs: trade?.ageMs ?? null, within1s: trade ? trade.ageMs <= 1000 : false, within3s: trade ? trade.ageMs <= 3000 : false,
+                within5s: trade ? trade.ageMs <= 5000 : false, within15s: trade ? trade.ageMs <= 15000 : false }));
+            }
+            analysis.radarHandoff = await radarService.addToRadar(analysis, { progressiveQuote, progressiveCandles });
+            if (analysis.radarHandoff?.tracked === true) {
+              scanFunnel.radarTracked++;
+            } else {
+              scanFunnel.radarRejected++;
+              incrementReason(
+                scanFunnel.radarRejectedByReason,
+                analysis.radarHandoff?.reason || 'RADAR_HANDOFF_NOT_CONFIRMED'
+              );
+            }
           }
 
           if (shouldPublishSetup) {
@@ -792,6 +1117,8 @@ export async function runRotatingScanner(options = {}) {
             if (!cooldown.allowed && !publishDespiteCooldown) {
               if (shouldQueueForNexus) {
                 executableSignals.push(analysis);
+                if (isFast5mAnalysis) autoscan5mStats.queuedForExecution++;
+                if (isFast5mAnalysis) await executeFast5mImmediately(analysis);
                 executionDecisions.push(buildExecutionDecisionEvent('EXECUTABLE_SUPPRESSED_BY_COOLDOWN', analysis, {
                   reason: cooldown.reason
                 }));
@@ -829,7 +1156,7 @@ export async function runRotatingScanner(options = {}) {
               } else {
                 logger.info(`[SCAN-V2] Sinal repetido suprimido: ${cooldown.reason}`);
               }
-              return;
+              continue;
             }
             if (cooldown.allowed) {
               markSignalPublished(analysis);
@@ -840,9 +1167,15 @@ export async function runRotatingScanner(options = {}) {
             }
             const quality = analysis.confidenceScore;
             publishedSignals.push(analysis);
+            scanFunnel.publishable++;
+            if (isFast5mAnalysis) autoscan5mStats.published++;
             scanResults.push(analysis);
             if (scanResults.length > 50) scanResults.shift();
-            if (shouldQueueForNexus) executableSignals.push(analysis);
+            if (shouldQueueForNexus) {
+              executableSignals.push(analysis);
+              if (isFast5mAnalysis) autoscan5mStats.queuedForExecution++;
+              if (isFast5mAnalysis) await executeFast5mImmediately(analysis);
+            }
             const avgQuality = publishedSignals.length > 0
               ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
               : quality;
@@ -879,17 +1212,19 @@ export async function runRotatingScanner(options = {}) {
               || analysis.blockedByGuard
               || (analysis.executionBlockers || []).length > 0;
             if (shouldAuditRejected) {
+              const rejectionReason = analysis.noTradeReason ||
+                analysis.executionBlockers?.[0] ||
+                analysis.guardReason ||
+                analysis.marketRegime?.executionPolicy?.hardBlockers?.[0] ||
+                analysis.marketRegime?.executionPolicy?.softBlockers?.[0] ||
+                analysis.scoreCalibration?.caps?.[0]?.reason ||
+                analysis.setupQuality ||
+                'NO_PUBLISHABLE_SETUP';
+              incrementReason(scanFunnel.rejectedByReason, rejectionReason);
               recordSignal(analysis, {
                 source: `${journalSource}_rejected`,
                 decisionStatus: 'REJECTED',
-                rejectionReason: analysis.noTradeReason ||
-                  analysis.executionBlockers?.[0] ||
-                  analysis.guardReason ||
-                  analysis.marketRegime?.executionPolicy?.hardBlockers?.[0] ||
-                  analysis.marketRegime?.executionPolicy?.softBlockers?.[0] ||
-                  analysis.scoreCalibration?.caps?.[0]?.reason ||
-                  analysis.setupQuality ||
-                  'NO_PUBLISHABLE_SETUP'
+                rejectionReason
               });
             }
             broadcastScan('SCAN_UPDATE', {
@@ -897,7 +1232,16 @@ export async function runRotatingScanner(options = {}) {
               detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.`
             }, 'scans');
           }
+          }
+          scanFunnel.deepCompleted++;
         } catch (err) {
+          if (err?.code === 'SCANNER_REQUIRED_DATA_UNAVAILABLE') {
+            scanFunnel.requiredDataFailures++;
+            incrementReason(scanFunnel.rejectedByReason, 'REQUIRED_5M_15M_DATA_UNAVAILABLE');
+          } else {
+            scanFunnel.deepErrors++;
+            incrementReason(scanFunnel.rejectedByReason, err?.code || 'DEEP_ANALYSIS_ERROR');
+          }
           logger.error(`⚠️ [SCAN-V2] Erro na análise profunda de ${finalist.asset.base}: ${err.message}`);
         } finally {
           deepAnalyzed++;
@@ -926,6 +1270,22 @@ export async function runRotatingScanner(options = {}) {
         }
       }));
 
+      const fast5mReachedExecutor = executionDecisions.some(decision => (
+        decision.status === 'EXECUTED' || decision.status === 'EXECUTOR_REJECTED'
+      ));
+      if (fast5mReachedExecutor && shouldShortCircuitForFast5mExecution({
+        marketType,
+        shouldExecuteNexus,
+        isBotActive,
+        mode: autoscan5mMode,
+        executableSignals
+      })) {
+        scanFunnel.fast5mExecutionShortCircuit = true;
+        scanFunnel.deepSkippedAfterFast5mApproval = Math.max(0, passedStage1.length - deepAnalyzed);
+        logger.info(`[SCAN-V2] Contrato FAST_5M aprovado. Encerrando analise profunda ${scanFunnel.deepSkippedAfterFast5mApproval} finalistas antes para preservar a zona de entrada.`);
+        break;
+      }
+
       // Atraso de 300ms entre os lotes para imunidade contra o WAF da Binance
       if (i + chunkSize < passedStage1.length) {
         await new Promise(resolve => setTimeout(resolve, 300));
@@ -935,17 +1295,74 @@ export async function runRotatingScanner(options = {}) {
 
     // 6. Ranking e Execução Nexus
     const riskConfig = riskGuard.getConfig();
+    scanFunnel.scorePolicy = {
+      fast5mMinScore: getAutoscan5mMinScore(),
+      fast5mExecutionMode: 'SCOUT',
+      structural15mRoute: 'RADAR_5M_TRIGGER',
+      legacyEliteMinScore: Number(riskConfig.MIN_SCORE_ENTRY || 85),
+      legacyEliteOperational: false,
+      executorRevalidationRequired: true
+    };
     const ranked = rankAssets(executableSignals);
     const legacyElite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
     const autoSignalExecution = getAutoSignalExecutableContracts(ranked, marketType, new Date().toISOString());
     // Fonte oficial para execucao: sinais publicados/prontos pela aba Sinais Automaticos.
     // O executor ainda faz a revalidacao final de preco, stop, TP, idade e risco antes da Binance.
-    const elite = autoSignalExecution.contracts.map(contract => contract.signal);
+    const autoSignalCandidates = autoSignalExecution.contracts.map(contract => contract.signal);
+    const executionRouting = partitionAutoscanExecutionCandidates(autoSignalCandidates, marketType);
+    const deferredFuturesSignals = executionRouting.deferToRadar;
+    // A structural 15m thesis continues through Radar. Only a clean, aligned
+    // FAST_5M contract may request immediate Futures execution.
+    const elite = executionRouting.executeNow.filter(signal => {
+      const direction = String(signal.rawSignal || signal.direction || '').toUpperCase();
+      return !immediateExecutionAttemptKeys.has(`${signal.symbol}:${direction}:${signal.autoscanRoute}`);
+    });
 
-    const botStatus = await Settings.findOne({ key: 'bot_active' });
-    const isBotActive = botStatus && botStatus.value === true;
+    if (shouldExecuteNexus && deferredFuturesSignals.length > 0) {
+      for (const signal of deferredFuturesSignals) {
+        scanFunnel.deferredToRadar++;
+        let radarHandoff = signal.radarHandoff;
+        if (radarHandoff?.tracked !== true) {
+          scanFunnel.radarHandoffAttempted++;
+          radarHandoff = await radarService.addToRadar(signal);
+          signal.radarHandoff = radarHandoff;
+          if (radarHandoff?.tracked === true) {
+            scanFunnel.radarTracked++;
+          } else {
+            scanFunnel.radarRejected++;
+            incrementReason(
+              scanFunnel.radarRejectedByReason,
+              radarHandoff?.reason || 'RADAR_HANDOFF_NOT_CONFIRMED'
+            );
+          }
+        }
+        if (radarHandoff?.tracked === true) {
+          scanFunnel.deferredRadarTracked++;
+        } else {
+          scanFunnel.deferredRadarRejected++;
+        }
+        executionDecisions.push(buildExecutionDecisionEvent('DEFERRED_TO_RADAR_5M_TRIGGER', signal, {
+          reason: radarHandoff?.tracked === true
+            ? 'Tese 15m persistida; aguardando gatilho em candle 5m fechado no Radar.'
+            : `Tese 15m nao foi persistida no Radar: ${radarHandoff?.reason || 'motivo desconhecido'}.`,
+          radarHandoff
+        }));
+        recordSignal(signal, {
+          source: `${journalSource}_deferred_to_radar`,
+          decisionStatus: radarHandoff?.tracked === true ? 'WATCHING' : 'EXECUTION_BLOCKED',
+          rejectionReason: radarHandoff?.tracked === true ? null : radarHandoff?.reason,
+          executionOutcome: radarHandoff?.tracked === true
+            ? 'DEFERRED_TO_RADAR_5M_TRIGGER'
+            : 'RADAR_HANDOFF_FAILED',
+          executionReason: radarHandoff?.tracked === true
+            ? 'Tese 15m persistida; aguardando confirmacao 5m do Radar.'
+            : `Handoff para o Radar falhou: ${radarHandoff?.reason || 'motivo desconhecido'}.`
+        });
+      }
+      logger.info(`[NEXUS] Handoff 15m->Radar: ${scanFunnel.deferredRadarTracked}/${deferredFuturesSignals.length} teses persistidas para gatilho 5m.`);
+    }
 
-    if (executableSignals.length > 0 && elite.length === 0) {
+    if (executableSignals.length > 0 && elite.length === 0 && deferredFuturesSignals.length === 0) {
       logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum passou no contrato dos Sinais Automaticos para execucao.`);
       for (const signal of executableSignals) {
         executionDecisions.push(buildExecutionDecisionEvent('AUTO_SIGNAL_CONTRACT_BLOCKED', signal, {
@@ -1096,6 +1513,9 @@ export async function runRotatingScanner(options = {}) {
                 source: `${journalSource}_executed`,
                 decisionStatus: 'EXECUTED',
                 executionOutcome: 'EXECUTED',
+                orderId: execution.orderId,
+                exchangeSource: execution.exchange || executionSignal.exchangeSource || null,
+                marketType: execution.marketType || executionSignal.marketType || null,
                 executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
                 executionMode: execution.mode || executionSignal.executionMode || 'FULL',
                 positionSizeMultiplier: execution.positionSizeMultiplier ?? executionSignal.positionSizeMultiplier ?? null
@@ -1140,13 +1560,20 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
+    scanFunnel.executable = executableSignals.length;
+    scanFunnel.sentToExecutor = executionDecisions.filter(item => ['EXECUTED', 'EXECUTOR_REJECTED'].includes(item.status)).length;
+    scanFunnel.executed = executionDecisions.filter(item => item.status === 'EXECUTED').length;
+    scanFunnel.executorRejected = executionDecisions.filter(item => item.status === 'EXECUTOR_REJECTED').length;
+
     const detail = `Ciclo concluído. ${publishedSignals.length} setups publicados, ${executableSignals.length} executaveis. Proxima rota em breve.`;
     logger.info(`✅ [SCAN-V2] ${detail}`);
+    logger.info(`[SCAN-FUNNEL] ${marketType}/${journalSource}: ${JSON.stringify(scanFunnel)}`);
 
     const sortedRadarCandidates = [...radarDisplayCandidates]
       .sort((a, b) => rankRadarDisplayCandidate(b) - rankRadarDisplayCandidate(a))
       .slice(0, 12);
     const displayResults = scanResults.length > 0 ? scanResults : sortedRadarCandidates;
+    const feedResults = [...scanResults, ...sortedRadarCandidates];
     const radarOnly = scanResults.length === 0 && displayResults.length > 0;
     const finalDetail = radarOnly
       ? `Ciclo concluido. Nenhuma entrada pronta, ${displayResults.length} ativos em observacao no radar.`
@@ -1165,20 +1592,32 @@ export async function runRotatingScanner(options = {}) {
       radarCandidates: radarDisplayCandidates.length,
       detail: finalDetail,
       results: displayResults,
+      feedResults,
       executableSymbols: summarizeSignals(executableSignals),
       autoExecutableSymbols: summarizeSignals(elite),
       legacyEliteSymbols: summarizeSignals(legacyElite),
       eliteSymbols: summarizeSignals(elite),
       executionDecisions,
+      funnel: scanFunnel,
+      autoscan5m: autoscan5mStats,
       elite
     };
 
+    lastScanError = null;
+    androsMetrics.recordScannerCycle({ market: marketType, mode, result: 'success', durationMs: Date.now() - scannerStartedAt, processed: batch.length, rejectedByReason: universePolicyRejections });
     broadcastScan('SCAN_COMPLETE', result, 'scans');
     return result;
 
   } catch (err) {
-    logger.error(`❌ [SCAN-V2] Erro fatal: ${err.message}`);
-    broadcastScan('SCAN_UPDATE', { status: 'ERRO', detail: err.message || 'Erro interno no Scanner V2.' }, 'scans');
+    androsMetrics.recordScannerCycle({ market: marketType, mode, result: 'error', durationMs: Date.now() - scannerStartedAt, rejectedByReason: universePolicyRejections });
+    lastScanError = err;
+    const aborted = err?.code === 'SCAN_ABORTED';
+    if (aborted) {
+      logger.warn(`[SCAN-V2] ${err.message || 'Varredura abortada.'}`);
+    } else {
+      logger.error(`❌ [SCAN-V2] Erro fatal: ${err.message}`);
+      broadcastScan('SCAN_UPDATE', { status: 'ERRO', detail: err.message || 'Erro interno no Scanner V2.' }, 'scans');
+    }
     throw err;
   } finally {
     if (!isolatedScan) {
@@ -1195,6 +1634,7 @@ function summarizeSignals(signals = []) {
     direction: signal.rawSignal || signal.signal,
     score: signal.confidenceScore,
     stage: signal.signalStage,
+    timeframe: signal.decisionTimeframe || signal.executionTF || signal.timeframe || null,
     stageLabel: translateDecisionReason(signal.signalStage),
     regime: signal.marketRegime?.dominantRegime || null,
     reason: signal.noTradeReason || signal.executionBlockers?.[0] || signal.signalReason || null,
@@ -1247,17 +1687,18 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     logger.info(`⚡ [REAL-TIME SCAN] Buscando dados de mercado frescos para ${symbolFormatted}...`);
     const client = exchange.getClient('binance', marketType);
 
+    const tickerTiming = { requestedAt: Date.now(), receivedAt: null };
     const [ticker, k5m, k15m, k1h, k4h, k1d, k1w, derivatives] = await Promise.all([
-      client.fetchTicker(symbolFormatted),
-      exchange.fetchOHLCV(symbolFormatted, '5m', 50, 'binance', marketType),
-      exchange.fetchOHLCV(symbolFormatted, '15m', 50, 'binance', marketType),
-      exchange.fetchOHLCV(symbolFormatted, '1h', 150, 'binance', marketType),
-      exchange.fetchOHLCV(symbolFormatted, '4h', 150, 'binance', marketType).catch(() => []),
-      exchange.fetchOHLCV(symbolFormatted, '1d', 200, 'binance', marketType).catch(() => []),
+      client.fetchTicker(symbolFormatted).then(value => { tickerTiming.receivedAt = Date.now(); return value; }),
+      exchange.fetchOHLCV(symbolFormatted, '5m', ANALYSIS_FETCH_LIMITS['5m'], 'binance', marketType),
+      exchange.fetchOHLCV(symbolFormatted, '15m', ANALYSIS_FETCH_LIMITS['15m'], 'binance', marketType),
+      exchange.fetchOHLCV(symbolFormatted, '1h', ANALYSIS_FETCH_LIMITS['1h'], 'binance', marketType),
+      exchange.fetchOHLCV(symbolFormatted, '4h', ANALYSIS_FETCH_LIMITS['4h'], 'binance', marketType).catch(() => []),
+      exchange.fetchOHLCV(symbolFormatted, '1d', ANALYSIS_FETCH_LIMITS['1d'], 'binance', marketType).catch(() => []),
       exchange.fetchOHLCV(symbolFormatted, '1w', 52, 'binance', marketType).catch(() => []),
-      exchange.fetchDerivatives(symbolFormatted, 'binance', marketType).catch(() => (
-        { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-      ))
+      exchange.fetchDerivatives(symbolFormatted, 'binance', marketType)
+        .then(markDerivativesAvailable)
+        .catch(() => buildUnavailableDerivatives())
     ]);
 
     if (!k1h || k1h.length < 20 || !k15m || k15m.length < 20) {
@@ -1272,11 +1713,7 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     }
 
     const analysisData = {
-      ticker: {
-        lastPrice: ticker.last,
-        priceChangePercent: ticker.percentage,
-        quoteVolume: ticker.quoteVolume || ticker.baseVolume || 0
-      },
+      ticker: { ...normalizeTickerVolume(ticker, symbolFormatted, tickerTiming), lastPrice: ticker.last, priceChangePercent: ticker.percentage },
       klines5m: k5m,
       klines15m: k15m,
       klines1h: k1h,
@@ -1287,7 +1724,9 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     };
 
     // 4. Executar a analise unificada (analyzeAsset)
-    const targetTimeframe = timeframe === '15m' ? '15m' : 'multi';
+    const targetTimeframe = requiresFuturesRadarTrigger(marketType)
+      ? FUTURES_ANALYSIS_TIMEFRAME
+      : (timeframe === '15m' ? '15m' : 'multi');
     const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, 'binance', marketType, targetTimeframe, {
       skipAI: true,
       source: 'websocket_realtime_scan',
@@ -1298,7 +1737,7 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     await radarService.addToRadar(analysis);
 
     const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-    const shouldPublishSetup = ['SETUP', 'ENTRY', 'EXECUTABLE'].includes(analysis.signalStage) && analysis.rawSignal !== 'NO_TRADE';
+    const shouldPublishSetup = shouldPublishScannerSetup(analysis);
     const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
     if (shouldPublishSetup) {
@@ -1319,6 +1758,16 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
 
       // 6. Execucao pelo Nexus
       if (shouldQueueForNexus) {
+        if (requiresFuturesRadarTrigger(marketType)) {
+          recordSignal(analysis, {
+            source: 'realtime_scan_deferred_to_radar',
+            decisionStatus: 'WATCHING',
+            executionOutcome: 'DEFERRED_TO_RADAR_5M_TRIGGER',
+            executionReason: 'Tese 15m congelada; aguardando confirmacao 5m do Radar.'
+          });
+          logger.info(`[REAL-TIME SCAN] Tese Futures ${analysis.symbol} encaminhada ao gatilho Radar 5m.`);
+          return analysis;
+        }
         if (isBotActive) {
           const riskConfig = riskGuard.getConfig();
           const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
@@ -1403,6 +1852,9 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
                 source: 'realtime_scan_executed',
                 decisionStatus: 'EXECUTED',
                 executionOutcome: 'EXECUTED',
+                orderId: execution.orderId,
+                exchangeSource: execution.exchange || executionSignal.exchangeSource || null,
+                marketType: execution.marketType || executionSignal.marketType || null,
                 executionReason: 'Ordem aceita via scan real-time.',
                 executionMode: 'FULL'
               });

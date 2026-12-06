@@ -25,7 +25,7 @@ const baseValidationMap = {
   },
   longScenario: {
     ...baseScenario,
-    direction: 'LONG',
+    direction: 'LONG' as const,
     title: 'LONG condicional',
     breakoutLevel: 102,
   },

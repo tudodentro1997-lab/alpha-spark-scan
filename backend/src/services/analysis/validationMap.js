@@ -8,6 +8,7 @@ import {
   SCENARIO_SCORE_THRESHOLDS
 } from './validationMapScoring.js';
 import { getOfficialMultiTFTrend } from './mtfAdapter.js';
+import { inspectCandleSeries } from './candleIntegrity.js';
 
 export const VALIDATION_MAP_STATUS = Object.freeze({
   NO_TRADE: 'NO_TRADE',
@@ -66,15 +67,47 @@ export const DECISION_LANGUAGE_BLOCKLIST = Object.freeze([
 
 function asNumber(...values) {
   for (const value of values) {
+    if (typeof value !== 'number' && typeof value !== 'string') continue;
+    if (typeof value === 'string' && !value.trim()) continue;
     const numeric = Number(value);
     if (Number.isFinite(numeric)) return numeric;
   }
   return null;
 }
 
+export function buildValidationMapVolumeData(closedCandles = []) {
+  const sample = Array.isArray(closedCandles) ? closedCandles.slice(-20) : [];
+  const volumes = sample.map(candle => asNumber(candle?.volume));
+  const currentVolume = volumes.at(-1) ?? null;
+  const valid = sample.length === 20 && volumes.every(volume => volume !== null && volume >= 0);
+  const avgVolume = valid ? volumes.reduce((sum, volume) => sum + volume, 0) / 20 : null;
+  return {
+    currentVolume: currentVolume !== null && currentVolume >= 0 ? currentVolume : null,
+    avgVolume: Number.isFinite(avgVolume) ? avgVolume : null,
+    source: 'closed-candles-volume20',
+    sampleSize: sample.length
+  };
+}
+
+function normalizeAntiRepaintVerdict(marketData, params) {
+  const ledger = marketData.antiRepaintLedger;
+  const verdict = ledger?.verdict;
+  if (!verdict || typeof verdict !== 'object') return 'UNKNOWN';
+  const row = ledger.timeframes?.[params.timeframe];
+  const asOfTime = asNumber(ledger.asOfTime);
+  if (ledger.executionTF !== params.timeframe || !row?.usable || asOfTime === null) return 'UNSAFE';
+  // Recheck integrity when consuming the execution candles, not just a CLEAN label.
+  const traditional = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(String(marketData.marketType || marketData.assetClass || '').toLowerCase());
+  const integrity = inspectCandleSeries(params.candles, params.timeframe, asOfTime, { requireContinuity: !traditional, requireVolume: !traditional });
+  if (!integrity.executionSafe || integrity.count !== row.closedCandles
+    || integrity.lastCloseTime !== row.lastClosedCloseTime) return 'UNSAFE';
+  return verdict.lookaheadProtected === true && verdict.repaintRisk === 'low'
+    && (!Object.hasOwn(verdict, 'verdict') || verdict.verdict === 'CLEAN') ? 'CLEAN' : 'UNSAFE';
+}
+
 function formatPrice(value) {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return 'N/A';
+  const numeric = asNumber(value);
+  if (numeric === null) return 'N/A';
   if (Math.abs(numeric) >= 1000) return numeric.toFixed(2);
   if (Math.abs(numeric) >= 1) return numeric.toFixed(4);
   return numeric.toPrecision(6);
@@ -302,7 +335,7 @@ function normalizeVolumeData(marketDataOrVolume = {}) {
     average,
     currentVolume: current,
     avgVolume: average,
-    source: marketDataOrVolume.volumeData ? 'detectDerivativesAndVolume/raw-volumeData' : 'volumeState'
+    source: source.source || (marketDataOrVolume.volumeData ? 'raw-volumeData' : 'volumeState')
   };
 }
 
@@ -359,8 +392,9 @@ function classifyVolumeState(volumeState = {}) {
   const normalized = normalizeVolumeData(volumeState);
   const current = normalized.current;
   const average = normalized.average;
-  if (current === null || average === null || average <= 0) return 'UNKNOWN';
+  if (current === null || current < 0 || average === null || average <= 0) return 'UNKNOWN';
   const ratio = current / average;
+  if (!Number.isFinite(ratio)) return 'UNKNOWN';
   if (ratio >= 1.5) return 'STRONG';
   if (ratio >= 0.9) return 'NORMAL';
   if (ratio >= VALIDATION_MAP_CONSTANTS.VOLUME_DEAD_RATIO) return 'WEAK';
@@ -522,6 +556,7 @@ function buildShortReasons(input, score) {
 
 function buildWarnings(input, score) {
   const warnings = [...(score?.warnings || [])];
+  if (classifyVolumeState(input) === 'UNKNOWN') warnings.push('Volume indisponivel; confirmacao de volume ainda nao demonstrada.');
   if (classifyVolumeState(input) === 'WEAK') warnings.push('Volume abaixo do ideal; exigir confirmacao no candle fechado.');
   if (score?.quality === SCENARIO_QUALITY.WEAK) warnings.push('Cenario fraco; usar apenas como observacao ate novas confirmacoes.');
   return warnings;
@@ -764,6 +799,7 @@ function listIndicatorsUsed(marketData = {}) {
 
 function buildContextNotes(marketData = {}) {
   const notes = [];
+  if (classifyVolumeState(marketData) === 'UNKNOWN') notes.push('Volume atual ou media indisponivel; nao representa volume confirmado.');
   if (Array.isArray(marketData.zoneMap?.zones) && marketData.zoneMap.zones.length > 0) {
     notes.push(`${marketData.zoneMap.zones.length} zonas oficiais consideradas no mapa de validacao.`);
   }
@@ -807,18 +843,28 @@ export function generateValidationMap(params = {}) {
   }
 
   const candles = Array.isArray(params.candles) ? params.candles : [];
-  const marketData = params.marketData || {};
+  const inputMarketData = params.marketData || {};
+  const officialTrend = getOfficialMultiTFTrend(
+    inputMarketData.multiTimeframeComposite || inputMarketData.mtfComposite,
+    inputMarketData.trend || {}
+  );
+  const marketData = { ...inputMarketData, trend: officialTrend };
   const atr = asNumber(marketData.atr);
   const currentPrice = asNumber(params.currentPrice);
 
-  const antiRepaintVerdict = marketData.antiRepaintVerdict || marketData.antiRepaintLedger?.verdict;
-  if (antiRepaintVerdict && antiRepaintVerdict.verdict !== 'CLEAN') {
+  const antiRepaintVerdict = normalizeAntiRepaintVerdict(marketData, params);
+  if (antiRepaintVerdict !== 'CLEAN') {
     return noTrade({
       params,
       message: 'Dados de candle nao confirmados (anti-repaint).',
-      reason: `antiRepaintVerdict: ${antiRepaintVerdict.verdict}`,
+      reason: `antiRepaintVerdict: ${antiRepaintVerdict}`,
       extra: { antiRepaintVerdict }
     });
+  }
+
+  if (currentPrice === null || currentPrice <= 0 || atr === null || atr <= 0) {
+    return noTrade({ params, message: WAIT_LANGUAGE_TEMPLATES.insufficientData(),
+      reason: 'preco ou ATR ausente, invalido ou nao positivo' });
   }
 
   const insufficientData =
@@ -852,11 +898,6 @@ export function generateValidationMap(params = {}) {
       extra: { structureQuality }
     });
   }
-
-  const officialTrend = getOfficialMultiTFTrend(
-    marketData.multiTimeframeComposite || marketData.mtfComposite,
-    marketData.trend || {}
-  );
 
   const baseScenarioInput = {
     currentPrice,

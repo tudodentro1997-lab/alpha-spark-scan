@@ -14,7 +14,7 @@ export interface TechnicalAnalysis {
     macd?: string;
     ema9?: number | string;
     ema21?: number | string;
-    [key: string]: any;
+    [key: string]: string | number;
   };
   supportResistance: string[];
   summary: string;
@@ -27,7 +27,7 @@ export interface FundamentalAnalysis {
     profitMargin?: string | number;
     debtToEquity?: string | number;
     roe?: string | number;
-    [key: string]: any;
+    [key: string]: string | number;
   };
 }
 
@@ -72,6 +72,10 @@ export interface RiskAnalysis {
   liquidityRisk: string;
   regulatoryRisk: string;
 }
+
+export type IntelligenceBlock = Partial<TechnicalAnalysis & FundamentalAnalysis & DividendAnalysis
+  & MacroSectorAnalysis & FlowAnalysis & CatalystAnalysis & ValuationAnalysis & RiskAnalysis>
+  & { score?: number; bias?: string };
 
 export interface MarketIntelligenceAnalysis {
   symbol: string;
@@ -155,4 +159,3 @@ export function getVisibleAnalysisBlocks(marketType: MarketType): string[] {
       return [];
   }
 }
-

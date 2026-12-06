@@ -88,6 +88,7 @@ const fmtPct = (value?: number) => (
 );
 const fmtR = (value?: number) => (typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(2)}R` : '--');
 const verdictLabel = (value?: string) => {
+  if (value === 'INDETERMINADO') return 'Resultado nao comprovado';
   if (value === 'LUCRO') return 'Lucro';
   if (value === 'PREJUIZO') return 'Prejuizo';
   return 'Neutro';

@@ -74,6 +74,7 @@ interface TimeframeData {
   ema: { ema21: number; ema50: number; ema200: number };
   volume: string;
   volumeRatio: number;
+  atr?: number;
   structure: string;
   structureDetails: string;
   support: number;
@@ -215,12 +216,12 @@ function closedCandles(candles: NormalizedCandle[], timeframe: CompassTimeframe)
 }
 
 function formatPrice(value?: number | null) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "N/A";
+  if (typeof value !== "number" || !Number.isFinite(value)) return "Indisponível";
   return `$${value >= 1000 ? Math.round(value).toLocaleString("pt-BR") : value.toFixed(4)}`;
 }
 
 function percent(value?: number | null) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+  if (typeof value !== "number" || !Number.isFinite(value)) return "Indisponível";
   return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 }
 
@@ -319,7 +320,7 @@ function nearestAbove(values: Array<number | undefined | null>, price: number) {
     .sort((a, b) => a - b)[0];
 }
 
-export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
+export const BTCMacroCompass = ({ vitals }: { vitals?: { price?: number; longShortRatio?: number; openInterest?: number; fundingRate?: number } }) => {
   const [data, setData] = useState<CompassData | null>(null);
   const [timeframe, setTimeframe] = useState<CompassTimeframe>("4h");
   const [loading, setLoading] = useState(true);
@@ -336,7 +337,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     let alive = true;
 
     const loadCompass = async (force = false) => {
-      const cached = readFreshCache<any>(COMPASS_CACHE_KEY);
+      const cached = readFreshCache<CompassData & { success?: boolean }>(COMPASS_CACHE_KEY);
       if (!force && cached?.success) {
         setData(cached);
         setLoading(false);
@@ -389,6 +390,14 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   const analysisCandles = useMemo(() => closedCandles(candles, timeframe), [candles, timeframe]);
   const levels = useMemo(() => getLevelData(analysisCandles), [analysisCandles]);
   const pattern = useMemo(() => inferPattern(analysisCandles, selectedStatus, Number(selectedData?.strength || 0)), [analysisCandles, selectedStatus, selectedData?.strength]);
+  const strengthValue = Number(data?.summary?.strength);
+  const strengthLabel = !Number.isFinite(strengthValue)
+    ? "Indisponível"
+    : strengthValue >= 70
+      ? "Alta"
+      : strengthValue >= 40
+        ? "Moderada"
+        : "Baixa";
   
   const lastPrice = candles[candles.length - 1]?.close || vitals?.price || data?.timeframes?.daily?.lastClose || 0;
 
@@ -423,7 +432,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     return (
       <div className="glass-premium p-8 flex flex-col items-center justify-center min-h-[420px]">
         <Compass className="animate-spin text-primary/40 mb-4" size={40} />
-        <span className="text-[10px] uppercase font-black tracking-widest text-[#8B9CAD]">Calibrando BTC Compass...</span>
+        <span className="text-[10px] uppercase font-black tracking-widest text-[#8B9CAD]">Atualizando a leitura do Bitcoin...</span>
       </div>
     );
   }
@@ -439,7 +448,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
             </div>
             <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight">Leitura visual e estrutural do Bitcoin</h2>
             <p className="mt-2 text-xs text-[#8B9CAD] max-w-2xl">
-              Leitura por timeframe com estrutura, EMAs, RSI, MACD, volume relativo, região de interesse, confirmação e invalidação calculados apenas com candles fechados.
+              Leitura por timeframe com estrutura, EMAs, RSI, MACD, volume relativo, região de interesse, confirmação e invalidação calculados apenas com candles fechados. A confluência é qualitativa e não representa probabilidade de retorno.
             </p>
           </div>
 
@@ -457,8 +466,8 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
               <strong className={cn("text-sm font-black uppercase", tone.text)}>{tone.label}</strong>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              <span className="block text-[9px] font-black text-[#8B9CAD] uppercase tracking-widest">Forca</span>
-              <strong className={cn("text-sm font-black tabular-nums", tone.text)}>{Math.round(data?.summary?.strength || 0)}%</strong>
+              <span className="block text-[9px] font-black text-[#8B9CAD] uppercase tracking-widest">Confluência</span>
+              <strong className={cn("text-sm font-black", tone.text)}>{strengthLabel}</strong>
             </div>
           </div>
         </div>
@@ -519,11 +528,10 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
               <p className="mt-2 text-sm text-[#8B9CAD] leading-relaxed">{projection.explanation}</p>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 xl:min-w-[560px]">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 xl:min-w-[460px]">
               <ProjectionMetric label="Região de interesse" value={selectedReading?.interestZone ? `${formatPrice(selectedReading.interestZone.low)} - ${formatPrice(selectedReading.interestZone.high)}` : `${formatPrice(levels.support)} - ${formatPrice(levels.resistance)}`} tone="text-sky-300" />
               <ProjectionMetric label="Alvo condicional" value={formatPrice(projection.target)} tone={projection.direction === "SHORT" ? "text-rose-400" : projection.direction === "LONG" ? "text-emerald-400" : "text-amber-300"} />
               <ProjectionMetric label="Invalidação" value={formatPrice(projection.invalidation)} tone="text-white" />
-              <ProjectionMetric label="Força técnica" value={`${projection.confidence}%`} tone={selectedTone.text} />
             </div>
           </div>
 
@@ -544,7 +552,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
                 <Target size={15} className="mt-0.5 text-primary shrink-0" />
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1">O que precisa acontecer</p>
-                  <p className="text-xs text-white/80 leading-relaxed">{selectedReading?.action || projection.confirmation}</p>
+                  <p className="text-xs text-white/80 leading-relaxed">{selectedReading?.action || 'Aguarde confirmação na leitura oficial antes de decidir.'}</p>
                 </div>
               </div>
             </div>
@@ -606,30 +614,23 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
                   ? "BTC fraco aumenta risco geral e pode travar compras em altcoins."
                   : "BTC lateral pode deixar altcoins seletivas, com maior risco de falso rompimento.")}
             </p>
-            <div className="space-y-2 text-[11px] text-[#8B9CAD]">
-              <div className="flex items-center justify-between gap-3">
-                <span>Prob. alta</span>
-                <strong className="text-emerald-400">{data?.scenario?.probability?.bullish ?? data?.summary?.bullScore ?? 0}%</strong>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span>Prob. baixa</span>
-                <strong className="text-rose-400">{data?.scenario?.probability?.bearish ?? data?.summary?.bearScore ?? 0}%</strong>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span>Contexto neutro</span>
-                <strong className="text-amber-300">{data?.scenario?.probability?.neutral ?? 0}%</strong>
-              </div>
+            <div className="rounded-lg border border-white/10 bg-black/20 p-3 text-[11px] text-[#8B9CAD]">
+              <span className="block text-[9px] font-black uppercase tracking-widest text-[#8B9CAD]/70">Viés do cenário</span>
+              <strong className={cn("mt-1 block", status === "BULLISH" ? "text-emerald-400" : status === "BEARISH" ? "text-rose-400" : "text-amber-300")}>
+                {status === "BULLISH" ? "Comprador" : status === "BEARISH" ? "Vendedor" : "Neutro"}
+              </strong>
+              <p className="mt-1 leading-relaxed">Classificação técnica baseada nos indicadores; não é probabilidade nem previsão de retorno.</p>
             </div>
           </div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 md:grid-cols-5 gap-3">
           {[
-            { label: "L/S Ratio", value: vitals?.longShortRatio ? vitals.longShortRatio.toFixed(2) : "N/A", color: "text-emerald-400" },
-            { label: "Open Interest", value: vitals?.openInterest ? `$${(vitals.openInterest / 1e9).toFixed(1)}B` : "N/A", color: "text-sky-300" },
-            { label: "Funding", value: vitals?.fundingRate ? `${(vitals.fundingRate * 100).toFixed(4)}%` : "N/A", color: "text-amber-300" },
-            { label: `RSI ${timeframeLabel(timeframe)}`, value: selectedData?.rsi ? selectedData.rsi.toFixed(1) : "N/A", color: "text-white" },
-            { label: `Estrutura ${timeframeLabel(timeframe)}`, value: selectedData?.structure || "N/A", color: selectedTone.text },
+            { label: "Razão de contas compradas/vendidas", value: typeof vitals?.longShortRatio === "number" ? vitals.longShortRatio.toFixed(2) : "Indisponível", color: "text-emerald-400" },
+            { label: "Contratos em aberto (BTC)", value: typeof vitals?.openInterest === "number" ? vitals.openInterest.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : "Indisponível", color: "text-sky-300" },
+            { label: "Funding", value: typeof vitals?.fundingRate === "number" ? `${(vitals.fundingRate * 100).toFixed(4)}%` : "Indisponível", color: "text-amber-300" },
+            { label: `RSI ${timeframeLabel(timeframe)}`, value: typeof selectedData?.rsi === "number" ? selectedData.rsi.toFixed(1) : "Indisponível", color: "text-white" },
+            { label: `Estrutura ${timeframeLabel(timeframe)}`, value: selectedData?.structure || "Indisponível", color: selectedTone.text },
           ].map((item) => (
             <div key={item.label} className="rounded-xl border border-white/10 bg-black/25 p-3">
               <span className="block text-[8px] font-black uppercase tracking-widest text-[#8B9CAD]">{item.label}</span>
@@ -637,6 +638,9 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
             </div>
           ))}
         </div>
+        <p className="mt-3 text-[10px] leading-relaxed text-[#8B9CAD]/65">
+          Funding e razão de contas descrevem dados observados na fonte; não confirmam direção nem probabilidade de liquidação.
+        </p>
       </div>
     </section>
   );

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectWatcherQueue } from '../services/scanner/radarQueuePolicy.js';
+import {
+  hasActionableRadarThesis,
+  isStaleUnqualifiedRadarEntry,
+  selectWatcherQueue
+} from '../services/scanner/radarQueuePolicy.js';
 
 const policy = {
   isPriority: entry => entry.priority === true,
@@ -44,4 +48,37 @@ test('watcher queue does not displace the only priority entry when capacity is t
   ], 1, policy);
 
   assert.deepStrictEqual(selected.map(entry => entry._id), ['priority']);
+});
+
+test('Radar identifies a confirmation thesis without requiring an executable plan', () => {
+  assert.equal(hasActionableRadarThesis({
+    signal: 'LONG',
+    keyLevel: 101,
+    invalidation: 98
+  }), true);
+  assert.equal(hasActionableRadarThesis({
+    signal: 'LONG',
+    executionPlan: {
+      entryPrice: 100,
+      takeProfit: 104
+    }
+  }), false);
+});
+
+test('Radar recycles only old passive entries without actionable levels', () => {
+  const now = Date.parse('2026-08-11T08:00:00.000Z');
+  const stale = {
+    createdAt: '2026-08-11T05:00:00.000Z',
+    executionMode: 'WATCH',
+    watcherState: 'WATCHING',
+    qualityStage: 'OBSERVAR',
+    qualityScore: 0,
+    keyLevel: null,
+    invalidation: null
+  };
+
+  assert.equal(isStaleUnqualifiedRadarEntry(stale, now), true);
+  assert.equal(isStaleUnqualifiedRadarEntry({ ...stale, createdAt: '2026-08-11T07:30:00.000Z' }, now), false);
+  assert.equal(isStaleUnqualifiedRadarEntry({ ...stale, keyLevel: 101, invalidation: 98 }, now), false);
+  assert.equal(isStaleUnqualifiedRadarEntry({ ...stale, executionMode: 'SCOUT' }, now), false);
 });

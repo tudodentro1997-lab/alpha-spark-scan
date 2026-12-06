@@ -40,7 +40,8 @@ export const createCheckoutSession = async (req, res) => {
       return sendError(res, new Error('Produto não configurado no Stripe. Rode o setupStripe.js'), 500);
     }
 
-    const url = await stripeService.createCheckoutSession(user.uid, user.email, priceId, mode);
+    const subject = user.userId ? `user:${user.userId}` : user.uid;
+    const url = await stripeService.createCheckoutSession(subject, user.email, priceId, mode);
     sendSuccess(res, { url });
   } catch (error) {
     sendError(res, error, 400);
@@ -56,7 +57,8 @@ export const webhook = async (req, res) => {
     await stripeService.handleWebhook(req.body, signature);
     res.json({ received: true });
   } catch (err) {
-    res.status(400).send(`Webhook Error: ${err.message}`);
+    const invalid = err.type === 'StripeSignatureVerificationError' || err.statusCode === 400;
+    res.status(invalid ? 400 : 503).json({ received: false, error: invalid ? 'INVALID_PAYMENT_EVENT' : 'PAYMENT_PROCESSING_UNAVAILABLE' });
   }
 };
 

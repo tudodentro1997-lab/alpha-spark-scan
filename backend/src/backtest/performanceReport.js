@@ -11,6 +11,23 @@ function money(value) {
   return `${num(value).toFixed(2)} USDT`;
 }
 
+export const MIN_VALIDATED_SAMPLE = 100;
+
+export function getValidationStatus(closedTrades = 0, hasOutOfSampleValidation = false) {
+  const sample = Math.max(0, Number(closedTrades) || 0);
+  if (sample < MIN_VALIDATED_SAMPLE) return 'INSUFFICIENT_SAMPLE';
+  if (sample < 300 || !hasOutOfSampleValidation) return 'EXPERIMENTAL';
+  return 'VALIDATED';
+}
+
+export function getReplayEvidenceVerdict(summary = {}, label = 'modo selecionado') {
+  const trades = Math.max(0, Number(summary.trades) || 0);
+  if (trades < MIN_VALIDATED_SAMPLE) {
+    return `INSUFFICIENT_SAMPLE: ${label} fechou ${trades}/${MIN_VALIDATED_SAMPLE} trades. O resultado serve apenas como diagnostico e nao prova edge.`;
+  }
+  return null;
+}
+
 function groupBy(items, keyFn) {
   const map = new Map();
   for (const item of items) {
@@ -44,6 +61,7 @@ export function summarizeTrades(trades = [], equityCurve = [], initialCapital = 
     profitFactor: grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0,
     expectancy: trades.length ? pnl / trades.length : 0,
     maxDrawdownPct: maxDrawdown,
+    maxRealizedDrawdownPct: calcMaxDrawdown(equityCurve.map(point => ({ ...point, equity: point.realizedEquity ?? point.equity })), initialCapital),
     avgWin: wins.length ? grossProfit / wins.length : 0,
     avgLoss: losses.length ? grossLoss / losses.length : 0,
     avgR: trades.length ? trades.reduce((sum, trade) => sum + num(trade.resultR), 0) / trades.length : 0,
@@ -134,6 +152,7 @@ export function buildMarkdownReport(result = {}) {
     lines.push(`## Resultado geral - ${mode.label}`);
     lines.push('');
     addSummary(lines, mode.summary, mode.costs);
+    addOrderMetrics(lines, mode.orderMetrics);
     if (mode.auditTrailSummary) {
       lines.push('');
       lines.push(`### Auditoria de replay`);
@@ -264,6 +283,19 @@ function addSummary(lines, summary, costs = {}) {
   lines.push(`- Slippage estimado: ${money(costs.slippage)}`);
 }
 
+function addOrderMetrics(lines, metrics = null) {
+  if (!metrics || !Number.isFinite(Number(metrics.submitted))) return;
+  lines.push('');
+  lines.push(`### Preenchimento de entrada`);
+  lines.push('');
+  lines.push(`- Ordens pendentes submetidas: ${metrics.submitted}`);
+  lines.push(`- Ordens preenchidas: ${metrics.filled}`);
+  lines.push(`- Taxa de preenchimento: ${metrics.fillRatePct == null ? 'N/A' : pct(metrics.fillRatePct)}`);
+  lines.push(`- Expiradas sem preenchimento: ${metrics.expired}`);
+  lines.push(`- Invalidadas antes do preenchimento: ${metrics.invalidatedBeforeFill}`);
+  lines.push(`- Entrada/saida ambigua no mesmo candle: ${metrics.ambiguous}`);
+}
+
 function calcMaxDrawdown(equityCurve = [], initialCapital = 100) {
   let peak = initialCapital;
   let maxDd = 0;
@@ -302,10 +334,9 @@ function summarizeBySetupInternal(trades = []) {
 }
 
 function setupObservation(setup, row) {
-  if (row.trades < 3) return 'Amostra pequena.';
-  if (row.profitFactor >= 1.4 && row.winRate >= 45) return 'Edge promissor.';
+  if (row.trades < MIN_VALIDATED_SAMPLE) return `Amostra insuficiente (${row.trades}/${MIN_VALIDATED_SAMPLE}).`;
   if (row.profitFactor < 1) return 'Destruiu edge.';
-  return 'Neutro/misto.';
+  return 'Experimental; exige validacao fora da amostra.';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -317,10 +348,17 @@ export function buildAuditMarkdownReport(result = {}, auditData = {}) {
   const comparisons = auditData.comparisons || [];
   const aggregate = auditData.aggregate || {};
   const errorClassification = auditData.errorClassification || {};
+  const bestModeSummary = [...(result.modes || [])]
+    .sort((a, b) => num(b.summary?.finalCapital) - num(a.summary?.finalCapital))[0]?.summary || {};
+  const validationStatus = getValidationStatus(
+    bestModeSummary.trades,
+    auditData.hasOutOfSampleValidation === true
+  );
 
   lines.push(`# 🧠 AUDITORIA DE PODER DE ANÁLISE — Nexus`);
   lines.push('');
   lines.push(`> Gerado em ${result.generatedAt || new Date().toISOString()}`);
+  lines.push(`> Validation status: **${validationStatus}** (${bestModeSummary.trades || 0} trades fechados; minimo diagnostico=${MIN_VALIDATED_SAMPLE}).`);
   lines.push(`> Janela: ${result.window?.startIso || '?'} até ${result.window?.endIso || '?'}`);
   lines.push(`> Símbolos: ${(result.symbols || []).map(s => s.symbol).join(', ')}`);
   lines.push(`> Motor: analyzeAsset() unificado v4 — ambos os modos usam o mesmo engine.`);
@@ -345,13 +383,17 @@ export function buildAuditMarkdownReport(result = {}, auditData = {}) {
   lines.push('');
   lines.push(`| Métrica | Nexus (multi) | Manual (1h) | Vencedor |`);
   lines.push(`| ------- | ------------: | ----------: | -------- |`);
-  lines.push(`| Acertos (direção correta) | ${aggregate.nexusCorrectCount || 0} (${aggregate.nexusAccuracy || '0.0'}%) | ${aggregate.manualCorrectCount || 0} (${aggregate.manualAccuracy || '0.0'}%) | **${aggregate.winner || '?'}** |`);
+  lines.push(`| Sinais LONG/SHORT avaliados | ${aggregate.nexusDirectionalCount || 0} | ${aggregate.manualDirectionalCount || 0} | - |`);
+  lines.push(`| Acertos LONG/SHORT | ${aggregate.nexusDirectionalCorrectCount || 0} (${aggregate.nexusDirectionalAccuracy || 'N/A'}%) | ${aggregate.manualDirectionalCorrectCount || 0} (${aggregate.manualDirectionalAccuracy || 'N/A'}%) | **${aggregate.winner || '?'}** |`);
+  lines.push(`| NO_TRADE sem movimento de 1 ATR | ${aggregate.nexusNoTradeCorrectCount || 0}/${aggregate.nexusNoTradeCount || 0} (${aggregate.nexusNoTradeQuietRate || 'N/A'}%) | ${aggregate.manualNoTradeCorrectCount || 0}/${aggregate.manualNoTradeCount || 0} (${aggregate.manualNoTradeQuietRate || 'N/A'}%) | - |`);
+  lines.push(`| Pares com LONG/SHORT dos dois lados | ${aggregate.directionalComparisonCount || 0} | - | - |`);
   lines.push(`| Concordância entre modos | ${aggregate.agreements || 0}/${aggregate.total || 0} (${aggregate.agreementPct || '0.0'}%) | - | - |`);
   lines.push(`| Divergências críticas | ${aggregate.criticalDivergences || 0} | - | - |`);
   lines.push(`| Nexus acertou e Manual errou | ${aggregate.nexusBetterCount || 0} | - | - |`);
   lines.push(`| Manual acertou e Nexus errou | - | ${aggregate.manualBetterCount || 0} | - |`);
   lines.push(`| Ambos acertaram | ${aggregate.bothCorrect || 0} | - | - |`);
   lines.push(`| Ambos erraram | ${aggregate.bothWrong || 0} | - | - |`);
+  lines.push(`> Acertos LONG/SHORT possuem denominadores independentes. Quando eles diferem, o relatorio nao declara vencedor entre Nexus e Manual.`);
   lines.push('');
 
   // ─── Section 3: Divergence Breakdown ───
@@ -496,7 +538,7 @@ function build15Answers(result, auditData, aggregate) {
   return [
     {
       question: 'O Nexus realmente sabe ler mercado?',
-      answer: s.trades >= 10
+      answer: s.trades >= MIN_VALIDATED_SAMPLE
         ? `Baseado em ${s.trades} trades reais sem lookahead: Win Rate ${num(s.winRate).toFixed(1)}%, Profit Factor ${numOrInf(s.profitFactor)}, Retorno ${num(s.returnPct).toFixed(2)}%. ${s.profitFactor >= 1.15 ? 'O motor demonstra capacidade de leitura acima do aleatório.' : 'O motor ainda não provou edge estatístico consistente.'}`
         : `Amostra insuficiente (${s.trades || 0} trades). Impossível concluir.`
     },
@@ -506,11 +548,11 @@ function build15Answers(result, auditData, aggregate) {
     },
     {
       question: 'Ele erra a direção do mercado?',
-      answer: `Erros de direção (DIRECTION_ERROR): Nexus ${(auditData.errorClassification?.byType?.DIRECTION_ERROR?.nexus || 0)}, Manual ${(auditData.errorClassification?.byType?.DIRECTION_ERROR?.manual || 0)}. ${aggregate.nexusAccuracy && aggregate.manualAccuracy ? `Taxa de acerto direcional: Nexus ${aggregate.nexusAccuracy}%, Manual ${aggregate.manualAccuracy}%.` : ''}`
+      answer: `Erros de direção (DIRECTION_ERROR): Nexus ${(auditData.errorClassification?.byType?.DIRECTION_ERROR?.nexus || 0)}, Manual ${(auditData.errorClassification?.byType?.DIRECTION_ERROR?.manual || 0)}. ${aggregate.nexusDirectionalAccuracy && aggregate.manualDirectionalAccuracy ? `Taxa de acerto direcional LONG/SHORT: Nexus ${aggregate.nexusDirectionalAccuracy}%, Manual ${aggregate.manualDirectionalAccuracy}%.` : 'Sem amostra direcional suficiente.'}`
     },
     {
       question: 'O score reflete a realidade do trade?',
-      answer: nc.highScoreWinRate != null
+      answer: nc.highScoreWinRate != null && (num(nc.highScoreCount) + num(nc.lowScoreCount)) >= MIN_VALIDATED_SAMPLE
         ? `Score ≥75 acertou ${nc.highScoreWinRate.toFixed(1)}% das vezes. Score 50-74 acertou ${(nc.lowScoreWinRate || 0).toFixed(1)}%. ${nc.highScoreWinRate > (nc.lowScoreWinRate || 0) + 5 ? 'O score tem correlação real com resultado — scores altos realmente filtram melhor.' : 'A correlação é fraca — score alto não garante acerto significativamente maior.'}`
         : 'Dados insuficientes para avaliar correlação score vs resultado.'
     },
@@ -551,11 +593,15 @@ function build15Answers(result, auditData, aggregate) {
     },
     {
       question: 'O sistema perde oportunidades boas por excesso de filtros?',
-      answer: `${rejStats.missedOpportunities || 0} trades bloqueados teriam sido lucrativos (${rejStats.missedPct || '0.0'}% dos bloqueios). ${(rejStats.missedOpportunities || 0) > (rejStats.correctBlocks || 0) ? '⚠️ O sistema está CONSERVADOR DEMAIS — perde mais oportunidades boas do que evita perdas.' : '✅ A maioria dos bloqueios foi correta — preservação de capital funciona.'}`
+      answer: (num(rejStats.correctBlocks) + num(rejStats.missedOpportunities)) >= MIN_VALIDATED_SAMPLE
+        ? `${rejStats.missedOpportunities || 0} trades bloqueados teriam sido lucrativos (${rejStats.missedPct || '0.0'}% dos bloqueios avaliados). ${(rejStats.missedOpportunities || 0) > (rejStats.correctBlocks || 0) ? 'O sistema pode estar conservador demais.' : 'Os bloqueios avaliados evitaram mais perdas do que oportunidades.'}`
+        : `AMOSTRA INSUFICIENTE: apenas ${num(rejStats.correctBlocks) + num(rejStats.missedOpportunities)} bloqueios possuem desfecho; ${rejStats.unresolved || 0} continuam sem resolução.`
     },
     {
       question: 'O drawdown máximo é aceitável para 100 USDT?',
-      answer: `Max drawdown: ${num(s.maxDrawdownPct).toFixed(2)}%. ${s.maxDrawdownPct <= 8 ? '✅ Aceitável (≤8%).' : s.maxDrawdownPct <= 15 ? '⚠️ Moderado (8-15%). Precisa monitorar.' : '🚨 Alto (>15%). Risco de ruína com capital pequeno.'}`
+      answer: s.trades >= MIN_VALIDATED_SAMPLE
+        ? `Max drawdown observado: ${num(s.maxDrawdownPct).toFixed(2)}% em ${s.trades} trades fechados. Deve ser revalidado fora da amostra antes de definir risco real.`
+        : `Max drawdown observado: ${num(s.maxDrawdownPct).toFixed(2)}%, mas a amostra de ${s.trades || 0} trades é insuficiente para classificá-lo como aceitável.`
     },
     {
       question: 'O sistema funciona em todas as moedas ou só em BTC?',
@@ -563,14 +609,14 @@ function build15Answers(result, auditData, aggregate) {
         const bySymbol = bestMode?.bySymbol || [];
         const profitable = bySymbol.filter(r => r.pnl > 0);
         const negative = bySymbol.filter(r => r.pnl <= 0);
-        return `Moedas lucrativas: ${profitable.map(r => `${r.key}(+${num(r.pnl).toFixed(2)})`).join(', ') || 'nenhuma'}. Moedas negativas: ${negative.map(r => `${r.key}(${num(r.pnl).toFixed(2)})`).join(', ') || 'nenhuma'}. ${profitable.length >= 4 ? '✅ Edge distribuído.' : '⚠️ Edge concentrado em poucos ativos.'}`;
+        return s.trades >= MIN_VALIDATED_SAMPLE
+          ? `Moedas lucrativas: ${profitable.map(r => `${r.key}(+${num(r.pnl).toFixed(2)})`).join(', ') || 'nenhuma'}. Moedas negativas: ${negative.map(r => `${r.key}(${num(r.pnl).toFixed(2)})`).join(', ') || 'nenhuma'}. A estabilidade ainda deve ser confirmada por ativo e período.`
+          : `AMOSTRA INSUFICIENTE (${s.trades || 0} trades) para concluir se o resultado é distribuído entre ativos.`;
       })()
     },
     {
       question: 'O sistema está pronto para operar real?',
-      answer: s.trades >= 10 && s.profitFactor >= 1.2 && s.maxDrawdownPct <= 12 && s.winRate >= 40
-        ? `Os números sugerem potencial, mas 30 dias de backtest sem lookahead NÃO são suficientes. É necessário: (1) Forward test de 30 dias em paper trading, (2) Validação com capital real mínimo (10 USDT), (3) Monitoramento humano ativo.`
-        : `**NÃO.** ${s.profitFactor < 1 ? 'Profit Factor < 1 = sistema perde dinheiro.' : s.trades < 10 ? 'Amostra insuficiente.' : s.maxDrawdownPct > 12 ? 'Drawdown muito alto.' : 'Win rate muito baixo.'} Precisa de ajustes antes de qualquer operação real.`
+      answer: `**NÃO APROVADO PARA OPERAÇÃO REAL POR ESTE RELATÓRIO.** Status ${getValidationStatus(s.trades, auditData.hasOutOfSampleValidation === true)} com ${s.trades || 0} trades fechados. Backtest isolado não autoriza capital real; ainda exige validação cronológica fora da amostra e shadow/forward test.`
     }
   ];
 }
@@ -581,45 +627,27 @@ function buildAuditVerdict(result, auditData, aggregate) {
   const s = bestMode?.summary || {};
   const lines = [];
 
-  // Grades
-  const grades = {
-    direcao: aggregate.evaluated > 0 ? Math.min(100, Math.round(num(aggregate.nexusAccuracy) * 1.0)) : 0,
-    score: aggregate.nexusScoreCorrelation?.highScoreWinRate != null
-      ? Math.round(Math.min(100, aggregate.nexusScoreCorrelation.highScoreWinRate * 1.1))
-      : 0,
-    timing: s.trades > 0 ? Math.round(Math.min(100, s.winRate * 1.2)) : 0,
-    risco: s.maxDrawdownPct <= 5 ? 95 : s.maxDrawdownPct <= 10 ? 80 : s.maxDrawdownPct <= 15 ? 60 : 30,
-    slTp: (() => {
-      const total = (auditData.slTpStats?.nexusStructuralSL || 0) + (auditData.slTpStats?.nexusMathSL || 0);
-      return total > 0 ? Math.round((auditData.slTpStats?.nexusStructuralSL || 0) / total * 100) : 50;
-    })(),
-    manipulacao: 70, // Base — adjusted by rejection analysis
-    rentabilidade: s.profitFactor >= 1.5 ? 90 : s.profitFactor >= 1.2 ? 75 : s.profitFactor >= 1.0 ? 55 : 30
-  };
+  const validationStatus = getValidationStatus(s.trades, auditData.hasOutOfSampleValidation === true);
+  const directionalSample = num(aggregate.nexusDirectionalCount);
+  const scoreSample = num(aggregate.nexusScoreCorrelation?.highScoreCount) + num(aggregate.nexusScoreCorrelation?.lowScoreCount);
 
-  const overall = Math.round(Object.values(grades).reduce((s, v) => s + v, 0) / Object.keys(grades).length);
-
-  lines.push(`### Notas por Dimensão`);
+  lines.push(`### Evidências observadas`);
   lines.push('');
-  lines.push(`| Dimensão | Nota | Observação |`);
-  lines.push(`| -------- | ---: | ---------- |`);
-  lines.push(`| Acerto Direcional | ${grades.direcao}/100 | ${grades.direcao >= 55 ? 'Acima do aleatório' : 'Próximo do aleatório'} |`);
-  lines.push(`| Correlação Score | ${grades.score}/100 | ${grades.score >= 60 ? 'Score tem valor preditivo' : 'Score fraco como preditor'} |`);
-  lines.push(`| Timing de Entrada | ${grades.timing}/100 | ${grades.timing >= 50 ? 'Entradas no momento certo' : 'Timing precisa melhorar'} |`);
-  lines.push(`| Gestão de Risco | ${grades.risco}/100 | DD max ${num(s.maxDrawdownPct).toFixed(1)}% |`);
-  lines.push(`| SL/TP Estrutural | ${grades.slTp}/100 | ${grades.slTp >= 60 ? 'Maioria estrutural' : 'Muitos SL/TP matemáticos'} |`);
-  lines.push(`| Detecção de Manipulação | ${grades.manipulacao}/100 | Motor SMC presente e ativo |`);
-  lines.push(`| Rentabilidade | ${grades.rentabilidade}/100 | PF ${numOrInf(s.profitFactor)}, retorno ${num(s.returnPct).toFixed(2)}% |`);
-  lines.push(`| **NOTA GERAL** | **${overall}/100** | ${overall >= 70 ? '✅ Sistema promissor' : overall >= 50 ? '⚠️ Sistema mediano' : '🚨 Sistema precisa de ajustes significativos'} |`);
+  lines.push(`| Dimensão | Amostra | Resultado descritivo |`);
+  lines.push(`| -------- | ------: | -------------------- |`);
+  lines.push(`| Trades fechados | ${s.trades || 0} | WR ${num(s.winRate).toFixed(2)}%, PF ${numOrInf(s.profitFactor)}, retorno ${num(s.returnPct).toFixed(2)}% |`);
+  lines.push(`| Direção LONG/SHORT | ${directionalSample} | Acurácia ${aggregate.nexusDirectionalAccuracy ?? 'N/A'}% |`);
+  lines.push(`| Correlação de score | ${scoreSample} | High ${aggregate.nexusScoreCorrelation?.highScoreWinRate ?? 'N/A'}%, mid ${aggregate.nexusScoreCorrelation?.lowScoreWinRate ?? 'N/A'}% |`);
+  lines.push(`| Drawdown observado | ${s.trades || 0} | ${num(s.maxDrawdownPct).toFixed(2)}% |`);
   lines.push('');
-
-  // Text verdict
-  if (overall >= 70) {
-    lines.push(`**O Nexus demonstra capacidade de leitura de mercado acima do aleatório.** O motor combina SMC, regime detection, multi-timeframe e gestão de risco de forma coesa. Não é perfeito — nenhum sistema é — mas os dados indicam edge real quando os filtros estão calibrados. Recomendação: forward test antes de capital real.`);
-  } else if (overall >= 50) {
-    lines.push(`**O Nexus tem a arquitetura certa mas precisa de calibração.** O motor é sofisticado (SMC lifecycle, regime engine, family caps), mas os resultados numéricos não comprovam edge consistente. Os filtros podem estar conservadores demais ou os alvos curtos demais. Recomendação: ajustar parâmetros e rodar novo teste.`);
+  lines.push(`**Validation status: ${validationStatus}.**`);
+  lines.push('');
+  if (validationStatus === 'INSUFFICIENT_SAMPLE') {
+    lines.push(`Não há amostra suficiente para atribuir notas, declarar edge, calibrar thresholds ou aprovar operação real. O relatório permanece diagnóstico.`);
+  } else if (validationStatus === 'EXPERIMENTAL') {
+    lines.push(`Os resultados são experimentais. Exigem estabilidade entre ativos e regimes, período fora da amostra e forward test antes de qualquer promoção operacional.`);
   } else {
-    lines.push(`**O Nexus não provou edge no período testado.** Isso não significa que o motor é ruim — pode ser o período, os parâmetros, ou a falta de dados live (CVD, orderbook). Mas com os dados disponíveis, não há evidência suficiente para confiar em operação automática.`);
+    lines.push(`A quantidade e a validação fora da amostra atendem ao critério mínimo do relatório, mas a liberação operacional continua dependendo dos contratos de risco e de autorização humana.`);
   }
 
   return lines.join('\n');

@@ -1,7 +1,8 @@
 import express from 'express';
 import * as authController from '../controllers/authController.js';
-import { authLimiter } from '../middlewares/rateLimiter.js';
+import { authLimiter, authIngressLimiter, isDedicatedAuthRoute } from '../middlewares/rateLimiter.js';
 import { requireAuth } from '../middlewares/auth.js';
+import { requireDatabase } from '../middlewares/database.js';
 import { validateBody } from '../middlewares/validateBody.js';
 import {
   loginSchema,
@@ -16,6 +17,10 @@ import {
 } from '../middlewares/inputSchemas.js';
 
 const router = express.Router();
+router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+
+router.use(requireDatabase);
+router.use((req, res, next) => isDedicatedAuthRoute(req) ? authIngressLimiter(req, res, next) : next());
 
 router.post('/register', authLimiter, validateBody(registerSchema), authController.register);
 router.post('/login', authLimiter, validateBody(loginSchema), authController.login);
@@ -31,5 +36,6 @@ router.get('/wallet', requireAuth, authController.getWallet);
 router.post('/me/auto-signals/toggle', requireAuth, validateBody(toggleSchema), authController.toggleAutoSignals);
 router.post('/me/alpha-radar/toggle', requireAuth, validateBody(toggleSchema), authController.toggleAlphaRadar);
 router.post('/me/active-segment', requireAuth, validateBody(activeSegmentSchema), authController.updateActiveSegment);
+router.post('/refresh', authController.refreshToken);
 
 export default router;

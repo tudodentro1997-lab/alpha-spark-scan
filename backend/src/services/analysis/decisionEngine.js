@@ -398,8 +398,9 @@ function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, 
     liveMomentum
   });
 
+  const strongDirectionalScore = selectedScore >= 70 && edgeDelta >= 8;
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) blockers.push('HARD_CHOP_REGIME');
-  if (rawScore < 5.0 && !scoutableDirectionalContext) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
+  if (rawScore < 5.0 && !scoutableDirectionalContext && !strongDirectionalScore) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
   if ((stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') && !liveMomentum) {
     blockers.push(rawScore >= 7.5 ? 'RANGE_PREMOVEMENT_NO_EXECUTION' : 'RANGING_STRUCTURE');
   }

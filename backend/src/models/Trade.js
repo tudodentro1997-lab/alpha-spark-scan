@@ -36,6 +36,12 @@ const tradeSchema = new mongoose.Schema({
   autoManage: { type: Boolean, default: true },
   orderId: { type: String },
   clientOrderId: { type: String },
+  journalSignalId: { type: String },
+  opportunityId: { type: String },
+  snapshotId: { type: String },
+  thesisId: { type: String },
+  planId: { type: String },
+  executionTF: { type: String },
   orderState: {
     type: String,
     enum: [
@@ -44,6 +50,7 @@ const tradeSchema = new mongoose.Schema({
       'ENTRY_FILLED',
       'PROTECTION_PLACED',
       'PROTECTED',
+      'PROTECTED_WITH_TP_PENDING',
       'PROTECTED_VIRTUAL',
       'PARTIALLY_CLOSED',
       'CLOSING',
@@ -91,6 +98,9 @@ const tradeSchema = new mongoose.Schema({
 tradeSchema.index({ status: 1, mode: 1, symbol: 1 });
 tradeSchema.index({ marketType: 1, status: 1, mode: 1, symbol: 1 });
 tradeSchema.index({ clientOrderId: 1 }, { sparse: true });
+tradeSchema.index({ orderId: 1 }, { sparse: true });
+tradeSchema.index({ journalSignalId: 1 }, { sparse: true });
+tradeSchema.index({ opportunityId: 1, status: 1 }, { sparse: true });
 tradeSchema.index({ executionLockKey: 1 }, { sparse: true });
 tradeSchema.index({ userId: 1, status: 1, mode: 1, symbol: 1 });
 

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getFixedCycleAssets } from '../services/scanner/fixedCycleAssets.js';
 
-test('scanner fixed cycle assets includes BTC and ETH for futures cycles', () => {
+test('scanner fixed cycle assets keeps traditional gold out of crypto futures cycles', () => {
   const fixed = getFixedCycleAssets([
     { source: 'binance', base: 'SOL', symbol: 'SOL/USDT:USDT' },
     { source: 'binance', base: 'BTC', symbol: 'BTC/USDT:USDT' },
     { source: 'binance', base: 'ETH', symbol: 'ETH/USDT:USDT' },
+    { source: 'binance', base: 'XAU', symbol: 'XAU/USDT:USDT' },
   ], 'futures');
 
   assert.deepEqual(fixed.map(asset => asset.base), ['BTC', 'ETH']);

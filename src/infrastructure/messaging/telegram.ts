@@ -1,4 +1,3 @@
-// @ts-nocheck
 // ============================================================
 // MÓDULO 9 — TELEGRAM ALERTS
 // src/infrastructure/messaging/telegram.ts
@@ -7,11 +6,33 @@
 // Inclui anti-spam: não reenvia o mesmo símbolo por 4 horas.
 // ============================================================
 
-import TelegramBot from "node-telegram-bot-api"
-import { ScanResult } from "../../domain/Asset"
+import type { ScanResult } from "../../domain/Asset"
 
-const bot = new TelegramBot(process.env.TELEGRAM_TOKEN!)
-const CHAT_ID = process.env.CHAT_ID!
+// Legacy server-only adapter. The disabled legacy scanner remains disabled.
+async function sendMessage(text: string): Promise<void> {
+  if (typeof window !== 'undefined' || typeof process === 'undefined') {
+    throw new Error('Legacy Telegram is server-only')
+  }
+  const token = process.env.TELEGRAM_TOKEN
+  const chatId = process.env.CHAT_ID
+  if (!token || !chatId) throw new Error('Legacy Telegram is not configured')
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
+      signal: AbortSignal.timeout(10000),
+      redirect: 'error',
+    })
+    const payload: unknown = await response.json()
+    if (!response.ok || !payload || typeof payload !== 'object' || !('ok' in payload) || payload.ok !== true) {
+      throw new Error('Message not accepted')
+    }
+  } catch {
+    // Provider errors may contain the token in the request URL.
+    throw new Error('Legacy Telegram delivery failed')
+  }
+}
 
 // ---- Anti-spam: cooldown por símbolo ----
 const recentAlerts = new Map<string, number>()
@@ -74,7 +95,7 @@ export async function sendAlert(result: ScanResult): Promise<void> {
   const message = formatAlert(result)
 
   try {
-    await bot.sendMessage(CHAT_ID, message, { parse_mode: "Markdown" })
+    await sendMessage(message)
     recentAlerts.set(symbol, Date.now())
     console.log(`[telegram] Alerta enviado: ${symbol} (score ${result.confluenceScore})`)
   } catch (err) {
@@ -99,7 +120,7 @@ export async function sendScanSummary(results: ScanResult[], total: number): Pro
   })
 
   try {
-    await bot.sendMessage(CHAT_ID, lines.join("\n"), { parse_mode: "Markdown" })
+    await sendMessage(lines.join("\n"))
   } catch (err) {
     console.error(`[telegram] Erro ao enviar resumo:`, err)
   }
@@ -109,7 +130,7 @@ export async function sendScanSummary(results: ScanResult[], total: number): Pro
 
 export async function sendTelegramMessage(text: string): Promise<void> {
   try {
-    await bot.sendMessage(CHAT_ID, text, { parse_mode: "Markdown" })
+    await sendMessage(text)
   } catch (err) {
     console.error(`[telegram] Erro ao enviar mensagem genérica:`, err)
   }

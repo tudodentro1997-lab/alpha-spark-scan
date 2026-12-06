@@ -4,6 +4,7 @@ import { authFetch } from "@/lib/exchange-hub-api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
 
 type DevControlStatus = {
   enabled: boolean;
@@ -59,7 +60,7 @@ export function DevLocalControlPanel() {
       if (!response.ok || !json.success) throw new Error(json.message || json.error || "Falha ao consultar status local.");
       setStatus(json.data);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Falha ao consultar controle local.");
+      toast.error(getUserFacingErrorMessage(error, "Não foi possível consultar o controle local."));
     } finally {
       setLoading(false);
     }
@@ -82,7 +83,7 @@ export function DevLocalControlPanel() {
       toast.success(json.event?.detail || "Acao iniciada.");
       window.setTimeout(() => void loadStatus(), 1200);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Falha ao executar acao local.");
+      toast.error(getUserFacingErrorMessage(error, "Não foi possível executar a ação local."));
     } finally {
       setRunningAction(null);
     }

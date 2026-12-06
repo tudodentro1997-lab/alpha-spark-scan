@@ -1,5 +1,6 @@
 import { Kline } from '../engines/utils';
-import { getApiBaseUrl } from '../lib/exchange-hub-api';
+import type { ProviderCandle } from '../lib/exchange-payload-types';
+import { authFetch, getApiBaseUrl } from '../lib/exchange-hub-api';
 
 export type FeedMarket = 'spot' | 'futures';
 export type FeedConnectionStatus = 'connecting' | 'connected' | 'offline';
@@ -20,9 +21,9 @@ export class DataFeed {
       const url = `${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${interval}&limit=${limit}&market=${market}`;
       const response = await fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
       const json = await response.json();
-      const raw = json.data || [];
+      const raw: ProviderCandle[] = json.data || [];
 
-      return raw.map((d: any) => ({
+      return raw.map((d) => ({
         time: d.openTime,
         open: d.open,
         high: d.high,
@@ -41,7 +42,7 @@ export class DataFeed {
     if (market !== 'futures') return null;
     try {
       const formatted = symbol.replace('/', '-').toUpperCase();
-      const response = await fetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=futures`, {
+      const response = await authFetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=futures`, {
         headers: { 'Bypass-Tunnel-Reminder': 'true' }
       });
       const json = await response.json();

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
+import type { PluginListenerHandle } from '@capacitor/core';
 
 // Detecta se estamos rodando dentro do Capacitor (app nativo)
 const isCapacitor = () =>
-  typeof (window as any).Capacitor !== "undefined" &&
-  (window as any).Capacitor.isNativePlatform?.();
+  typeof window.Capacitor !== "undefined" &&
+  window.Capacitor.isNativePlatform?.();
 
 const isAndroid = () =>
-  isCapacitor() && (window as any).Capacitor?.getPlatform?.() === "android";
+  isCapacitor() && window.Capacitor?.getPlatform?.() === "android";
 
 interface CapacitorState {
   isNative: boolean;
@@ -19,7 +20,7 @@ export function useCapacitor(): CapacitorState {
   const [state, setState] = useState<CapacitorState>({
     isNative: isCapacitor(),
     isAndroid: isAndroid(),
-    platform: (window as any).Capacitor?.getPlatform?.() ?? "web",
+    platform: window.Capacitor?.getPlatform?.() ?? "web",
     isOnline: navigator.onLine,
   });
 
@@ -27,7 +28,7 @@ export function useCapacitor(): CapacitorState {
     if (!isCapacitor()) return;
 
     // Monitor de rede via Capacitor Network plugin
-    let networkListener: any = null;
+    let networkListener: PluginListenerHandle | null = null;
 
     const setupNetworkListener = async () => {
       try {

@@ -17,6 +17,7 @@ export interface NewsItem {
   sourceName: string;
   url: string;
   publishedAt: string;
+  publishedAtEstimated?: boolean;
   sentiment: Sentiment;
   impactScore: number;        // 0-10
   impactCategory: string;
@@ -65,12 +66,19 @@ const API_BASE = getApiBaseUrl();
  * Fetches processed news from our own backend proxy.
  * This resolves CORS/Rate limit issues by offloading the fetch to the server.
  */
-export async function fetchAllNews(): Promise<NewsItem[]> {
-  try {
+export interface NewsStatus { status: 'ok' | 'partial' | 'failed' | 'unknown'; failedSources: string[]; lastSuccessfulCollectionAt: string | null }
+async function fetchNewsStrict(): Promise<{ items: NewsItem[]; status: NewsStatus }> {
     const res = await fetch(`${API_BASE}/market/news`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    return json.success ? json.data : [];
+    if (!json.success || !Array.isArray(json.data)) throw new Error('Resposta de notícias inválida');
+    const raw = json.meta || {};
+    return { items: json.data, status: { status: ['ok', 'partial', 'failed'].includes(raw.status) ? raw.status : 'unknown', failedSources: Array.isArray(raw.failedSources) ? raw.failedSources.filter((v: unknown) => typeof v === 'string') : [], lastSuccessfulCollectionAt: typeof raw.lastSuccessfulCollectionAt === 'string' ? raw.lastSuccessfulCollectionAt : null } };
+}
+
+export async function fetchAllNews(): Promise<NewsItem[]> {
+  try {
+    return (await fetchNewsStrict()).items;
   } catch (e) {
     console.error("Failed to fetch news from backend:", e);
     return [];
@@ -79,23 +87,27 @@ export async function fetchAllNews(): Promise<NewsItem[]> {
 
 // ---------- Auto-refresh ----------
 
-let refreshInterval: ReturnType<typeof setInterval> | null = null;
-
 /**
  * Periodically polls the backend for news updates.
  */
-export function startNewsMonitor(callback: (news: NewsItem[]) => void, intervalMs = 60_000) {
-  // Initial fetch
-  fetchAllNews().then(callback);
-
-  // Periodic refresh
-  refreshInterval = setInterval(async () => {
-    const news = await fetchAllNews();
-    callback(news);
-  }, intervalMs);
-
+export function startNewsMonitor(callback: (news: NewsItem[], status: NewsStatus) => void, intervalMs = 60_000, onError?: () => void) {
+  let active = true;
+  let pending = false;
+  const refresh = async () => {
+    if (!active || pending || document.hidden) return;
+    pending = true;
+    try { const result = await fetchNewsStrict(); if (active) callback(result.items, result.status); }
+    catch { if (active) onError?.(); }
+    finally { pending = false; }
+  };
+  void refresh();
+  const timer = setInterval(() => void refresh(), intervalMs);
+  const onVisibility = () => { if (!document.hidden) void refresh(); };
+  document.addEventListener('visibilitychange', onVisibility);
   return () => {
-    if (refreshInterval) clearInterval(refreshInterval);
+    active = false;
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
   };
 }
 

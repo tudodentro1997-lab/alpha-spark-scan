@@ -131,11 +131,9 @@ export function BTCCompassChart({
   const startY = yPrice(lastClose);
 
   // Mapear os pontos de projeção técnica gerados pelo motor
-  const projectionPathStr = useMemo(() => {
-    return projection.points.map((p) => {
+  const projectionPathStr = projection.points.map((p) => {
       return `${x(p.index)},${yPrice(p.price)}`;
     }).join(" ");
-  }, [projection.points, chartCandles.length]);
 
   // Largura das barras dos candles
   const bodyWidth = Math.max(3, Math.min(10, xStep * 0.58));

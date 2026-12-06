@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, Clock3, RefreshCw, ShieldCheck, Target, TrendingDown, TrendingUp, Sparkles, Lock, Loader2 } from "lucide-react";
-import { fetchAutoSignalFeed, type AutoSignalFeed as AutoSignalFeedData, type AutoSignalFeedItem } from "@/lib/exchange-hub-api";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Clock3, History, RefreshCw, ShieldCheck, SlidersHorizontal, Target, TrendingDown, TrendingUp, Sparkles, Lock, Loader2, Radar } from "lucide-react";
+import { fetchAutoSignalFeed, fetchNexusRadarDetection, type AutoSignalFeed as AutoSignalFeedData, type AutoSignalFeedItem } from "@/lib/exchange-hub-api";
+import { AuxiliaryOpinion } from './AuxiliaryOpinion';
 import { formatAssetPrice } from "@/lib/price-format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { authApi } from "@/lib/auth-api";
 import { useToast } from "@/hooks/use-toast";
+import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { AndrosSignalCard, type SignalPresentationMode } from "@/components/andros-signal/SignalExperience";
+import { ExperimentalPlanDiagnostic } from './ExperimentalPlanDiagnostic';
+import { getUserFacingDecisionReason, getUserFacingErrorMessage, getUserFacingSetupLabel, getUserFacingStageLabel } from "@/lib/public-messages";
 
 interface AutoSignalFeedProps {
   market: "spot" | "futures" | "forex" | "stock" | "commodity";
@@ -14,6 +19,8 @@ interface AutoSignalFeedProps {
   isAuthenticated: boolean;
   onAnalyzeAsset?: (symbol: string) => void;
 }
+
+type SignalFeedTab = "active" | "watching" | "history";
 
 function formatElapsed(date?: string | null) {
   if (!date) return "Aguardando primeiro ciclo";
@@ -43,16 +50,26 @@ function formatCountdown(date?: string | null) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function formatLeadTime(seconds?: number) {
+  const totalMinutes = Math.max(0, Math.floor(Number(seconds || 0) / 60));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}min`;
+  return `${minutes} min`;
+}
+
 function SignalLevel({ label, value, tone, market }: { label: string; value: number | null; tone: string; market?: string }) {
   const formatted = React.useMemo(() => {
-    if (value === null) return "N/D";
+    if (value === null) return "Indisponível";
     if (market === 'forex') {
       return `$${value.toFixed(5)}`;
     }
     if (market === 'stock') {
       return `$${value.toFixed(2)}`;
     }
-    return formatAssetPrice(value, { currency: true, empty: "N/D" });
+    return formatAssetPrice(value, { currency: true, empty: "Indisponível" });
   }, [value, market]);
 
   return (
@@ -67,10 +84,10 @@ function SignalLevel({ label, value, tone, market }: { label: string; value: num
 
 function SignalRangeLevel({ label, low, high, fallback, tone, market }: { label: string; low?: number | null; high?: number | null; fallback: number | null; tone: string; market?: string }) {
   const formatValue = React.useCallback((value: number | null | undefined) => {
-    if (!value) return "N/D";
+    if (!value) return "Indisponível";
     if (market === 'forex') return `$${value.toFixed(5)}`;
     if (market === 'stock') return `$${value.toFixed(2)}`;
-    return formatAssetPrice(value, { currency: true, empty: "N/D" });
+    return formatAssetPrice(value, { currency: true, empty: "Indisponível" });
   }, [market]);
 
   const formatted = React.useMemo(() => {
@@ -92,16 +109,27 @@ function SignalRangeLevel({ label, low, high, fallback, tone, market }: { label:
   );
 }
 
-function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onUnlock }: { signal: AutoSignalFeedItem & { isLocked?: boolean }; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void; onUnlock?: (signalId: string) => void }) {
+function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onUnlock, onViewNexusDetection }: { signal: AutoSignalFeedItem & { isLocked?: boolean }; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void; onUnlock?: (signalId: string) => void; onViewNexusDetection?: (detectionId: string, symbol: string) => void }) {
   const [unlocking, setUnlocking] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
   const isLong = signal.direction === "LONG";
   const hasCompletePlan = Number(signal.entry) > 0 && Number(signal.stopLoss) > 0 && Number(signal.takeProfit1) > 0;
   const readyStage = ["ENTRY", "EXECUTABLE"].includes(String(signal.stage || "").toUpperCase());
   const isReadySignal = !watching && signal.readyToTrade === true && readyStage;
-  const isActionable = isReadySignal && hasCompletePlan;
+  const isExecutionBlocked = signal.executionBlocked === true || (signal.executionBlockers || []).length > 0;
+  const isActionable = isReadySignal && hasCompletePlan && !isExecutionBlocked;
   const isTraditional = ["forex", "commodity"].includes(signal.market || "");
   const tradeDirectionLabel = isLong ? "COMPRA" : (isTraditional || (isAdmin && signal.market === "futures") ? "VENDA / SHORT" : "VENDA / PROTEÇÃO");
-  const directionLabel = watching ? "AGUARDAR" : isActionable ? tradeDirectionLabel : "AGUARDAR GATILHO";
+  const directionLabel = watching ? "AGUARDAR" : isActionable ? tradeDirectionLabel : "AGUARDAR CONFIRMACAO";
   const directionTone = watching || !isActionable
     ? "border-amber-400/35 bg-amber-400/10 text-amber-300"
     : isLong
@@ -109,6 +137,8 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
     : "border-rose-400/35 bg-rose-400/10 text-rose-300";
   const statusText = watching
     ? "Plano condicional: nao entrar antes da confirmacao."
+    : isExecutionBlocked
+      ? `Oportunidade em observação: ${getUserFacingDecisionReason(signal.blockedReasonText || signal.blockedReason, "aguardando confirmação do mercado")}`
     : isActionable
       ? "Sinal acionavel: entrada, stop, alvo e validade do ciclo definidos."
       : "Ainda nao e sinal acionavel: aguarde gatilho completo antes de operar.";
@@ -133,7 +163,6 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
     if (m === 'commodity') return 'border-pink-500/20 bg-pink-500/10 text-pink-300';
     return 'border-white/10 bg-white/5 text-white/50';
   })();
-
   if (signal.isLocked) {
     return (
       <article className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#080B12]/90 p-4 shadow-[0_12px_35px_rgba(0,0,0,0.28)]">
@@ -154,14 +183,12 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
                 {isReadySignal ? "ENTRADA PRONTA" : watching ? "SETUP EM OBSERVACAO" : "AGUARDAR GATILHO"}
               </span>
             </div>
-            <p className="mt-1 text-[10px] font-bold text-white/45">
-              {signal.timeframe} · Score {signal.score}/100
-            </p>
+            <p className="mt-1 text-[10px] font-bold text-white/45">{signal.timeframe}</p>
           </div>
           <div className="text-right">
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/20 bg-amber-400/[0.04] px-3 py-2 text-[10px] font-black uppercase text-amber-300">
               <Lock size={12} className="text-amber-400" />
-              BLOQUEADO
+              DETALHES PROTEGIDOS
             </span>
             <span className="mt-1.5 block text-[9px] font-bold text-white/35">
               Detectado às {formatSignalTime(signal.lastSeenAt || signal.publishedAt || signal.detectedAt)}
@@ -177,9 +204,9 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
               <Lock size={16} className="text-[#D6B66C]" />
             </div>
             
-            <h4 className="text-xs font-black uppercase tracking-wider text-white">CONEXÃO INSTITUCIONAL PROTEGIDA</h4>
+            <h4 className="text-xs font-black uppercase tracking-wider text-white">Detalhes do plano protegidos</h4>
             <p className="mt-1 text-[10px] text-white/50 max-w-xs leading-normal">
-              Desbloqueie este sinal de alta precisão por 10 créditos Nexus.
+              Consulte a entrada, o stop, os alvos e a explicação deste sinal por 10 créditos Nexus. Isso não garante resultado.
             </p>
             
             <Button
@@ -222,11 +249,12 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
             <h4 className="text-lg font-black text-white tracking-tight">{signal.symbol}</h4>
             <span className={cn("rounded border px-1.5 py-0.5 text-[8px] font-black uppercase", marketBadgeTone)}>{marketLabel}</span>
             <span className="rounded border border-sky-400/20 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-black uppercase text-sky-300">AI</span>
-            <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8px] font-black uppercase text-white/50">{signal.stage}</span>
+            <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8px] font-black uppercase text-white/50">{getUserFacingStageLabel(signal.stage)}</span>
           </div>
           <p className="mt-1 text-[10px] font-bold text-white/45">
-            {signal.setup} · {signal.timeframe} · Score {signal.score}/100{watching ? ` · Viés ${tradeDirectionLabel}` : ""}
+            {getUserFacingSetupLabel(signal.setup)} · {signal.timeframe}{watching ? ` · Direção em observação: ${isLong ? "compra" : "venda"}` : ""}
           </p>
+          {isAdmin && <p className="mt-1 text-[9px] text-white/35">Pontuação técnica interna: {signal.score}/100; não representa probabilidade.</p>}
         </div>
         <div className="text-right">
           <span className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[10px] font-black uppercase", directionTone)}>
@@ -247,56 +275,105 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <SignalRangeLevel label={watching ? "Zona planejada" : "Zona de entrada"} low={signal.entryLow || signal.entryRange?.low} high={signal.entryHigh || signal.entryRange?.high} fallback={signal.entry} tone="text-sky-300" market={signal.market} />
-        <SignalLevel label="Stop loss" value={signal.stopLoss} tone="text-rose-300" market={signal.market} />
-        <SignalLevel label="TP1" value={signal.takeProfit1} tone="text-emerald-300" market={signal.market} />
-        <SignalLevel label="TP2" value={signal.takeProfit2} tone="text-emerald-300" market={signal.market} />
-      </div>
+       {/* Níveis operacionais - Sempre visíveis */}
+       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+         <SignalRangeLevel label={watching ? "Zona planejada" : "Zona de entrada"} low={signal.entryLow || signal.entryRange?.low} high={signal.entryHigh || signal.entryRange?.high} fallback={signal.entry} tone="text-sky-300" market={signal.market} />
+         <SignalLevel label="Stop loss" value={signal.stopLoss} tone="text-rose-300" market={signal.market} />
+         <SignalLevel label="TP1" value={signal.takeProfit1} tone="text-emerald-300" market={signal.market} />
+         <SignalLevel label="TP2" value={signal.takeProfit2} tone="text-emerald-300" market={signal.market} />
+       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-        <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
-          <div className="flex items-start gap-2">
-            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
-            <div>
-              <span className="block text-[8px] font-black uppercase tracking-widest text-white/35">Invalidação</span>
-              <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-white/65">{signal.invalidation}</p>
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.025] px-4 py-3 sm:block sm:min-w-[108px] sm:text-right">
-          <span className="text-[8px] font-black uppercase tracking-widest text-white/35">R:R no TP1</span>
-          <strong className="block text-sm font-black text-primary">{signal.riskReward ? `1:${signal.riskReward.toFixed(2)}` : "N/D"}</strong>
-        </div>
-      </div>
+       {/* Detalhes expansíveis no mobile ou sempre visíveis no desktop */}
+       {(!isMobile || isExpanded) ? (
+         <div className="space-y-3 mt-3 animate-in fade-in duration-200">
+           {signal.nexusMatch?.matched && (
+             <div className="rounded-xl border border-cyan-300/25 bg-cyan-400/[0.06] p-3">
+               <div className="flex items-center gap-2 text-cyan-100">
+                 <Radar size={14} className="text-cyan-300" />
+                 <span className="text-[9px] font-black uppercase tracking-widest">Detectado antecipadamente pelo Nexus Radar</span>
+               </div>
+               <p className="mt-2 text-[11px] font-bold text-white/80">O Nexus identificou este movimento {formatLeadTime(signal.nexusMatch.leadTimeSeconds)} antes.</p>
+               <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-white/60 sm:grid-cols-3">
+                 <span>Preco Nexus <strong className="block text-cyan-100">{formatAssetPrice(signal.nexusMatch.detectedPrice, { currency: true })}</strong></span>
+                 <span>Preco confirmado <strong className="block text-cyan-100">{formatAssetPrice(signal.nexusMatch.confirmedPrice, { currency: true })}</strong></span>
+                 <span>{signal.nexusMatch.movementType === 'ADVERSE' ? 'Movimento contrario' : 'Movimento ate confirmar'} <strong className={cn("block", signal.nexusMatch.movementType === 'ADVERSE' ? 'text-rose-300' : 'text-emerald-300')}>{signal.nexusMatch.movementPercent >= 0 ? '+' : ''}{signal.nexusMatch.movementPercent.toFixed(2)}%</strong></span>
+               </div>
+               {isAdmin && <p className="mt-2 text-[9px] text-white/45">Pontuação técnica interna: {signal.nexusMatch.initialScore}/100 · Período: {signal.nexusMatch.timeframe}</p>}
+               {onViewNexusDetection && <button type="button" onClick={() => onViewNexusDetection(signal.nexusMatch!.nexusDetectionId, signal.symbol)} className="mt-3 text-[10px] font-black uppercase tracking-widest text-cyan-200 hover:text-white">Ver deteccao original</button>}
+             </div>
+           )}
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="rounded-xl border border-amber-400/15 bg-amber-400/[0.045] p-3">
-          <span className="block text-[8px] font-black uppercase tracking-widest text-amber-200/80">Trade so fica bom se</span>
-          <p className="mt-1 text-[10px] leading-relaxed text-white/60">
-            {isActionable ? "Preco respeitar a zona de entrada e o stop continuar tecnicamente valido." : "O gatilho confirmar e o plano sair com entrada, stop e alvo completos."}
-          </p>
-        </div>
-        <div className="rounded-xl border border-rose-400/15 bg-rose-400/[0.045] p-3">
-          <span className="block text-[8px] font-black uppercase tracking-widest text-rose-200/80">Nao operar se</span>
-          <p className="mt-1 text-[10px] leading-relaxed text-white/60">
-            {hasCompletePlan ? "Preco ja passou da zona ideal, perdeu a invalidacao ou o sinal expirou." : "Faltar entrada, stop, alvo ou validade objetiva do sinal."}
-          </p>
-        </div>
-      </div>
+           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+             <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
+               <div className="flex items-start gap-2">
+                 <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
+                 <div>
+                   <span className="block text-[8px] font-black uppercase tracking-widest text-white/35">Invalidação</span>
+                   <p className="mt-1 text-[10px] leading-relaxed text-white/65">{signal.invalidation}</p>
+                 </div>
+               </div>
+             </div>
+             <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.025] px-4 py-3 sm:block sm:min-w-[108px] sm:text-right">
+               <span className="text-[8px] font-black uppercase tracking-widest text-white/35">Relação risco/retorno no primeiro alvo</span>
+               <strong className="block text-sm font-black text-primary">{signal.riskReward ? `1:${signal.riskReward.toFixed(2)}` : "Indisponível"}</strong>
+             </div>
+           </div>
 
-      <div className="mt-3 flex items-center justify-between gap-3 border-t border-white/5 pt-3">
-        <p className="line-clamp-1 text-[9px] text-white/40">{signal.reason}</p>
-        {onAnalyzeAsset ? (
-          <button
-            type="button"
-            onClick={() => onAnalyzeAsset(signal.symbol)}
-            className="shrink-0 text-xs font-black uppercase tracking-widest text-primary transition hover:text-primary/75 px-3.5 py-2 bg-white/5 border border-white/10 rounded-lg active:scale-95 duration-75"
-          >
-            Analisar gráfico
-          </button>
-        ) : null}
-      </div>
+           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+             <div className="rounded-xl border border-amber-400/15 bg-amber-400/[0.045] p-3">
+               <span className="block text-[8px] font-black uppercase tracking-widest text-amber-200/80">Trade so fica bom se</span>
+               <p className="mt-1 text-[10px] leading-relaxed text-white/60">
+                 {isActionable ? "Preço respeitar a zona de entrada e o stop continuar tecnicamente válido." : isExecutionBlocked ? "O motivo de espera ser resolvido e a confirmação prevista aparecer." : "O gatilho confirmar e o plano ter entrada, stop e alvo definidos."}
+               </p>
+             </div>
+             <div className="rounded-xl border border-rose-400/15 bg-rose-400/[0.045] p-3">
+               <span className="block text-[8px] font-black uppercase tracking-widest text-rose-200/80">Nao operar se</span>
+               <p className="mt-1 text-[10px] leading-relaxed text-white/60">
+                 {hasCompletePlan ? "Preco ja passou da zona ideal, perdeu a invalidacao ou o sinal expirou." : "Faltar entrada, stop, alvo ou validade objetiva do sinal."}
+               </p>
+             </div>
+           </div>
+
+           <AuxiliaryOpinion opinion={signal.auxiliaryOpinion} snapshotId={signal.indicatorSnapshotId} />
+           {signal.reason && (
+             <div className="rounded-xl border border-white/5 bg-white/[0.01] p-3 text-[10px] text-white/50 leading-relaxed">
+               <span className="block text-[8px] font-black uppercase tracking-widest text-white/35 mb-1">Justificativa Técnica</span>
+               {getUserFacingDecisionReason(signal.reason, "A leitura ainda precisa de confirmação.")}
+             </div>
+           )}
+
+           {isMobile && (
+             <button 
+               type="button" 
+               onClick={() => setIsExpanded(false)}
+               className="w-full py-2.5 text-[9px] font-black uppercase tracking-widest text-white/35 hover:text-white/60 bg-white/5 border border-white/10 rounded-xl transition-all min-h-[44px]"
+             >
+               Recolher detalhes ×
+             </button>
+           )}
+         </div>
+       ) : (
+         <button 
+           type="button" 
+           onClick={() => setIsExpanded(true)}
+           className="w-full mt-3 py-2.5 text-[9px] font-black uppercase tracking-widest text-[#9CA3D4] hover:text-white bg-white/[0.03] border border-white/10 hover:bg-white/[0.06] rounded-xl transition-all min-h-[44px]"
+         >
+           Ver Justificativa e Invalidação (+detalhes)
+         </button>
+       )}
+
+       <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/5 pt-3">
+         <p className="line-clamp-1 text-[9px] text-white/40">Frequência: {signal.timeframe} · Atualização automática</p>
+         {onAnalyzeAsset && (
+           <button
+             type="button"
+             onClick={() => onAnalyzeAsset(signal.symbol)}
+             className="shrink-0 text-xs font-black uppercase tracking-widest text-primary transition hover:text-primary/75 px-3.5 py-2 bg-white/5 border border-white/10 rounded-lg active:scale-95 duration-75 min-h-[40px] flex items-center justify-center"
+           >
+             Analisar gráfico
+           </button>
+         )}
+       </div>
     </article>
   );
 }
@@ -305,12 +382,15 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   const { user, refreshProfile } = useAuth();
   const { toast } = useToast();
   const [feed, setFeed] = useState<AutoSignalFeedData | null>(null);
+  const requestSequence = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [, setClockTick] = useState(0);
+  const [feedTab, setFeedTab] = useState<SignalFeedTab>("active");
+  const [presentationMode, setPresentationMode] = useLocalStorage<SignalPresentationMode>("andros_signal_presentation_mode_v1", "SIMPLE");
 
-  const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com";
+  const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@andros.app";
   const isAdminUser = isAdmin || user?.email === adminEmail;
   const isEnabled = Boolean(user?.autoSignalsEnabled);
   const effectiveMarket = ['forex', 'stock', 'commodity', 'futures', 'all', 'todos'].includes(market)
@@ -321,15 +401,18 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   const loadFeed = async (showLoading = false) => {
     if (!isAuthenticated) return;
     if (!isEnabled) return;
+    const requestId = ++requestSequence.current;
     if (showLoading) setLoading(true);
     try {
       const next = await fetchAutoSignalFeed(effectiveMarket, "safe");
+      if (requestId !== requestSequence.current) return;
       setFeed(next);
       setError(null);
-    } catch (loadError: any) {
-      setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os sinais automáticos.");
+    } catch (loadError: unknown) {
+      if (requestId !== requestSequence.current) return;
+      setError(getUserFacingErrorMessage(loadError, "Não foi possível carregar os sinais automáticos agora. Tente novamente."));
     } finally {
-      if (showLoading) setLoading(false);
+      if (showLoading && requestId === requestSequence.current) setLoading(false);
     }
   };
 
@@ -349,11 +432,11 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
       } else {
         setFeed(null);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         variant: "destructive",
         title: "Erro de Ativação",
-        description: err.message || "Não foi possível alterar o estado dos sinais."
+        description: getUserFacingErrorMessage(err, "Não foi possível alterar os sinais agora. Tente novamente.")
       });
     } finally {
       setToggling(false);
@@ -369,12 +452,26 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
       });
       await refreshProfile();
       await loadFeed(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         variant: "destructive",
         title: "Erro ao liberar sinal",
-        description: err.message || "Não foi possível descontar os créditos."
+        description: getUserFacingErrorMessage(err, "Não foi possível liberar este sinal agora. Confira seu saldo e tente novamente.")
       });
+    }
+  };
+
+  const handleViewNexusDetection = async (detectionId: string, symbol: string) => {
+    try {
+      const original = await fetchNexusRadarDetection(detectionId);
+      const detection = original?.detection;
+      toast({
+        title: `Deteccao original do Nexus - ${detection?.symbol || symbol}`,
+        description: `Detectada às ${formatSignalTime(detection?.detectedAt)} no período ${detection?.timeframe || 'não informado'}. Abrindo a análise do ativo.`
+      });
+      onAnalyzeAsset?.(detection?.symbol || symbol);
+    } catch (viewError: unknown) {
+      toast({ variant: 'destructive', title: 'Não foi possível abrir a detecção', description: getUserFacingErrorMessage(viewError, 'Tente novamente em instantes.') });
     }
   };
 
@@ -383,7 +480,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
     setFeed(null); // Clear feed state immediately upon market switch
     void loadFeed(true);
     const poll = window.setInterval(() => void loadFeed(false), 60_000);
-    return () => window.clearInterval(poll);
+    return () => { requestSequence.current++; window.clearInterval(poll); };
   }, [effectiveMarket, isAuthenticated, isEnabled]);
 
   useEffect(() => {
@@ -391,9 +488,25 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
     return () => window.clearInterval(timer);
   }, []);
 
-  const signals = useMemo(() => feed?.signals || [], [feed?.signals]);
+  const snapshotTime = feed?.generatedAt ? Date.parse(feed.generatedAt) : NaN;
+  const snapshotFresh = Number.isFinite(snapshotTime) && Date.now() >= snapshotTime && Date.now() - snapshotTime <= 45 * 60_000;
+  const feedUnavailable = !!error || !feed || feed.status !== 'ACTIVE' || !snapshotFresh || feed.market !== effectiveMarket;
+  const signals = (feed?.signals || []).map(item => {
+    const durations: Record<string, number> = { '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+    const duration = durations[String(item.timeframe || item.analysisTimeframe || '').toLowerCase()];
+    const observed = Date.parse(item.lastSeenAt || '');
+    const currentCandle = duration && Number.isFinite(observed) && Date.now() >= observed && Date.now() < (Math.floor(observed / duration) + 1) * duration;
+    const sourceFresh = typeof item.technicalValidUntil === 'number' && Number.isFinite(item.technicalValidUntil) && Date.now() <= item.technicalValidUntil;
+    return feedUnavailable || !currentCandle || !sourceFresh ? { ...item, readyToTrade: false, revalidationRequired: true } : item;
+  });
   const watchlist = useMemo(() => feed?.watchlist || [], [feed?.watchlist]);
-  const feedIsStale = feed?.status === "STALE";
+  const tierCounts = feed?.tierCounts || {
+    elite: signals.filter(item => item.signalTier === "ELITE").length,
+    highConfidence: signals.filter(item => item.signalTier === "HIGH_CONFIDENCE").length,
+    aggressiveRadar: [...signals, ...watchlist].filter(item => item.signalTier === "AGGRESSIVE_RADAR").length,
+  };
+  const feedIsStale = feedUnavailable;
+  const currentItems = feedTab === "active" ? signals : feedTab === "watching" ? watchlist : (feed?.history || []);
 
   if (!isAuthenticated) {
     return (
@@ -407,17 +520,15 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
 
   if (isFreePlan) {
     return (
-      <section className="relative overflow-hidden rounded-3xl border border-[#4F46E5]/20 bg-[#080C14]/90 p-6 md:p-8 text-center shadow-[0_20px_50px_rgba(0,0,0,0.3)]">
-        <div className="absolute inset-0 bg-gradient-to-b from-[#4F46E5]/5 via-transparent to-cyan-500/5 pointer-events-none" />
-        
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#4F46E5]/30 bg-[#4F46E5]/10 shadow-[0_0_15px_rgba(79,70,229,0.3)] mb-4">
-          <Lock size={26} className="text-[#00D1FF]" />
+      <section className="andros-auto-upgrade">
+        <div className="andros-auto-upgrade-icon">
+          <Lock size={22} />
         </div>
 
-        <h3 className="text-lg md:text-xl font-black uppercase tracking-[0.2em] text-white">
+        <h3 className="text-lg md:text-xl font-black text-white">
           Sinais Automáticos
         </h3>
-        <p className="mt-2 text-xs text-white/50 max-w-sm mx-auto leading-relaxed">
+        <p className="mt-2 max-w-sm mx-auto text-xs leading-relaxed text-white/55">
           Recurso exclusivo para assinantes dos planos <strong>PLUS</strong> e <strong>PRO</strong>. Acompanhe setups e oportunidades em tempo real 24/7 sem precisar manter a tela aberta.
         </p>
 
@@ -425,7 +536,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
           <Button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))}
-            className="w-full max-w-xs bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] hover:opacity-90 font-black text-white text-xs uppercase tracking-widest h-11 rounded-xl shadow-[0_4px_20px_rgba(79,70,229,0.3)] transition-all hover:scale-[1.02]"
+            className="andros-auto-upgrade-button"
           >
             Fazer Upgrade Agora
           </Button>
@@ -435,196 +546,118 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   }
 
   return (
-    <section className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-2xl border border-primary/15 bg-gradient-to-r from-primary/[0.06] via-white/[0.025] to-cyan-400/[0.05] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary/25 bg-primary/10">
-            <Activity size={19} className="text-primary" />
-          </div>
+    <section className="space-y-3">
+      <div className="andros-auto-panel">
+      <div className="andros-auto-header">
+        <div className="andros-auto-title">
+          <span className="andros-auto-title-icon"><Activity size={20} /></span>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-black uppercase tracking-[0.18em] text-white">Sinais automáticos</h3>
-              <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[8px] font-black uppercase tracking-widest text-primary">Autoscan 15 min</span>
-            </div>
-            <p className="mt-1 text-[10px] text-white/45">
-              Entradas prontas e setups em observação ficam separados. Última leitura: {formatElapsed(feed?.generatedAt)}
-              {feed ? ` · ${feed.analyzed || 0} priorizados de ${feed.universe || feed.analyzed || 0} monitorados em ${effectiveMarket === "futures" ? "Futuros" : "Spot"}.` : "."}
-            </p>
+            <h2>Sinais Automáticos</h2>
+            <p>Setups e contexto por ciclo.</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {isEnabled && (
-            <button
-              onClick={() => handleToggle(false)}
-              disabled={toggling}
-              className="mr-2 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 h-10 text-[10px] font-black uppercase tracking-wider text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
-            >
-              {toggling ? (
-                <Loader2 size={12} className="animate-spin" />
-              ) : (
-                <div className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10B981] animate-pulse" />
-              )}
-              Desligar Sinais
-            </button>
-          )}
-
-          {isEnabled && (
-            <>
-              <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-right">
-                <span className="block text-[8px] font-black uppercase tracking-widest text-white/35">{feedIsStale ? "Atualização" : "Próximo ciclo"}</span>
-                <strong className={cn("flex items-center gap-1.5 text-xs font-black", feedIsStale ? "text-amber-300" : "text-white")}><Clock3 size={12} className={feedIsStale ? "text-amber-300" : "text-primary"} /> {feedIsStale ? "ATRASADA" : formatCountdown(feed?.nextRunAt)}</strong>
+        <div className="andros-auto-controls">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isEnabled}
+            aria-label={isEnabled ? "Desativar sinais automáticos" : "Ativar sinais automáticos"}
+            onClick={() => handleToggle(!isEnabled)}
+            disabled={toggling}
+            className={cn("relative inline-flex h-9 w-[62px] items-center rounded-full border px-1 transition-colors disabled:opacity-60", isEnabled ? "border-[#E8BC58]/70 bg-[#E8BC58]/25" : "border-white/15 bg-white/5")}
+          >
+            <span className={cn("absolute left-1 grid h-7 w-7 place-items-center rounded-full transition-transform", isEnabled ? "translate-x-7 bg-[#FFDA82] text-[#17120a]" : "bg-[#58606b] text-white")}>
+              {toggling ? <Loader2 size={13} className="animate-spin" /> : isEnabled ? <CheckCircle2 size={14} /> : <span className="h-1.5 w-1.5 rounded-full bg-white/70" />}
+            </span>
+          </button>
+          <details className="andros-auto-config">
+            <summary aria-label="Configurações dos sinais automáticos" title="Configurações dos sinais automáticos"><SlidersHorizontal size={16} /></summary>
+            <div className="andros-auto-config-menu">
+              <span className="andros-auto-config-label">Modo de apresentação</span>
+              <div className="inline-flex min-h-10 w-full rounded-xl border border-white/10 bg-black/20 p-1" role="group" aria-label="Modo de apresentação dos sinais">
+                {(["SIMPLE", "PRO"] as SignalPresentationMode[]).map((mode) => (
+                  <button key={mode} type="button" aria-pressed={presentationMode === mode} onClick={() => setPresentationMode(mode)} className={cn("min-h-8 flex-1 rounded-lg px-3 text-[9px] font-black uppercase tracking-widest transition", presentationMode === mode ? "bg-[#E8BC58] text-[#15120b]" : "text-white/55 hover:text-white")}>
+                    {mode === "SIMPLE" ? "Simples" : "Pro"}
+                  </button>
+                ))}
               </div>
-              <Button type="button" variant="outline" onClick={() => void loadFeed(true)} disabled={loading} className="h-10 w-10 rounded-xl border-white/10 p-0 text-white/60 hover:text-white">
-                <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-              </Button>
-            </>
-          )}
+              {isEnabled && <div className="andros-auto-config-cycle">
+                <div className="min-w-0">
+                  <span>{feedIsStale ? "Última atualização" : "Próximo ciclo"}</span>
+                  <strong className={feedIsStale ? "is-stale" : ""}><Clock3 size={12} /> {feedIsStale ? formatElapsed(feed?.generatedAt) : formatCountdown(feed?.nextRunAt)}</strong>
+                </div>
+                <Button type="button" variant="outline" aria-label="Atualizar sinais" title="Atualizar sinais" onClick={() => void loadFeed(true)} disabled={loading} className="h-9 w-9 rounded-lg border-white/10 p-0 text-white/65 hover:text-white">
+                  <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+                </Button>
+              </div>}
+            </div>
+          </details>
         </div>
       </div>
 
+      <div className="andros-auto-counts" aria-label="Resumo do monitoramento">
+        <div className="andros-auto-count"><span>Ciclo</span><strong>{isEnabled && feed ? `${feed.intervalMinutes} min` : "—"}</strong></div>
+        <div className="andros-auto-count"><span>Monitorados</span><strong>{isEnabled && feed ? feed.universe : "—"}</strong></div>
+        <div className="andros-auto-count"><span>Prioritários</span><strong>{isEnabled && feed ? tierCounts.elite + tierCounts.highConfidence : "—"}</strong></div>
+      </div>
+
       {!isEnabled ? (
-        <div className="relative overflow-hidden rounded-3xl border border-primary/20 bg-[#080C14]/90 p-6 md:p-8 text-center shadow-[0_20px_50px_rgba(0,0,0,0.3)]">
-          <div className="absolute inset-0 bg-gradient-to-b from-primary/5 via-transparent to-cyan-500/5 pointer-events-none" />
-          
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 shadow-[0_0_15px_rgba(79,70,229,0.3)] mb-4">
-            <Sparkles size={26} className="text-primary animate-pulse" />
-          </div>
-
-          <h3 className="text-lg md:text-xl font-black uppercase tracking-[0.2em] text-white">
-            Sinais Automáticos
-          </h3>
-          <p className="mt-2 text-xs text-white/50 max-w-md mx-auto leading-relaxed">
-            Monitore setups e oportunidades em tempo real 24/7 sem precisar manter a tela aberta. Nosso robô varre os principais ativos de mercado continuamente.
-          </p>
-
-          <div className="mt-6 max-w-sm mx-auto rounded-2xl border border-white/5 bg-white/[0.02] p-4 text-left space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 shrink-0 text-[10px] font-bold">
-                ✓
-              </div>
-              <span className="text-[11px] font-bold text-white/80">Varredura contínua a cada 15 minutos</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 shrink-0 text-[10px] font-bold">
-                ✓
-              </div>
-              <span className="text-[11px] font-bold text-white/80">Quality Gate estrito (score mínimo e estrutura)</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 shrink-0 text-[10px] font-bold">
-                ✓
-              </div>
-              <span className="text-[11px] font-bold text-white/80">Planos de Trade completos (Entrada, SL, TPs)</span>
-            </div>
-          </div>
-
-          <div className="mt-4 max-w-sm mx-auto rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] p-4 text-left space-y-2">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={16} />
-              <div>
-                <h4 className="text-xs font-black uppercase text-amber-300">Acesso ao Feed & Rigor</h4>
-                <p className="mt-1 text-[10.5px] leading-relaxed text-amber-200/80">
-                  A visualização do feed é **gratuita** para assinantes PLUS e PRO. A liberação detalhada de cada sinal/setup custa **10 créditos Nexus**. A varredura é altamente rigorosa.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6 flex flex-col items-center justify-center gap-3">
-            <div className="text-center">
-              <span className="block text-[9px] font-black uppercase tracking-widest text-white/40">Custo de liberação</span>
-              <strong className="text-lg font-black text-[#D6B66C]">10 Nexus Credits <span className="text-xs font-normal text-white/60">/ sinal</span></strong>
-            </div>
-
-            <div className="text-center text-[11px] text-white/50">
-              Seu saldo atual: <strong className="text-white font-bold">{user?.creditBalance ?? 0} créditos</strong>
-            </div>
-
-            <Button
-              type="button"
-              disabled={toggling}
-              onClick={() => handleToggle(true)}
-              className="mt-2 w-full max-w-xs bg-gradient-to-r from-primary to-cyan-500 hover:opacity-90 font-black text-white text-xs uppercase tracking-widest h-11 rounded-xl shadow-[0_4px_20px_rgba(79,70,229,0.3)] transition-all hover:scale-[1.02]"
-            >
-              {toggling ? <Loader2 className="h-4 w-4 animate-spin" /> : "Ligar Sinais Automáticos"}
-            </Button>
-
-            <p className="mt-3 text-[9px] text-white/30 max-w-xs leading-normal">
-              Ative o feed para iniciar o monitoramento. Nenhum crédito é cobrado para manter o scanner ativo.
-            </p>
-          </div>
+        <div className="andros-auto-disabled rounded-xl border border-white/10 bg-black/20 p-4">
+          <p className="max-w-xl text-xs leading-relaxed text-white/60">O monitoramento periódico está desligado nesta conta. A ativação consulta o serviço existente e não inicia uma varredura sob demanda.</p>
+          {!isAdminUser && <p className="mt-2 text-[10px] text-white/45">A liberação dos detalhes de cada sinal pode consumir 10 créditos Nexus. Seu saldo: {user?.creditBalance ?? 0}.</p>}
+          <Button type="button" disabled={toggling} onClick={() => handleToggle(true)} className="mt-3 h-10 rounded-lg bg-[#E8BC58] px-4 text-xs font-bold text-[#17120a] hover:bg-[#FFDA82]">
+            {toggling ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Ativar sinais automáticos
+          </Button>
         </div>
       ) : (
         <>
-          <div className="rounded-2xl border border-amber-500/15 bg-amber-500/[0.04] p-3">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={14} />
-              <p className="text-[10.5px] leading-relaxed text-amber-200/80">
-                <strong>Varredura ativa:</strong> entradas prontas podem ser enviadas ao Nexus. Setups em observacao nao sao executados na Binance ate virarem ENTRY ou EXECUTABLE.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-emerald-400/15 bg-emerald-400/[0.045] p-3">
-              <span className="block text-[8px] font-black uppercase tracking-widest text-emerald-200/60">Entradas prontas</span>
-              <strong className="mt-1 block text-2xl font-black text-emerald-200">{signals.length}</strong>
-              <p className="mt-1 text-[10px] leading-relaxed text-emerald-100/55">Somente estes itens podem seguir para revalidacao e execucao Nexus.</p>
-            </div>
-            <div className="rounded-2xl border border-amber-400/15 bg-amber-400/[0.045] p-3">
-              <span className="block text-[8px] font-black uppercase tracking-widest text-amber-200/60">Setups observados</span>
-              <strong className="mt-1 block text-2xl font-black text-amber-200">{watchlist.length}</strong>
-              <p className="mt-1 text-[10px] leading-relaxed text-amber-100/55">Teses monitoradas. Nao sao ordem e nao devem ser chamadas de sinal executavel.</p>
-            </div>
-          </div>
-
-          {error ? (
-            <div className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-xs text-rose-200">{error}</div>
-          ) : loading && !feed ? (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center text-xs font-bold text-white/40">Carregando último ciclo do Autoscan...</div>
-          ) : feedIsStale ? (
-            <div className="rounded-2xl border border-amber-400/20 bg-amber-400/[0.04] p-7 text-center">
-              <AlertTriangle className="mx-auto text-amber-300/70" size={30} />
-              <h4 className="mt-3 text-sm font-black text-white">Autoscan aguardando nova leitura</h4>
-              <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
-                O último ciclo de {effectiveMarket === "futures" ? "Futuros" : "Spot"} ficou desatualizado. Nenhum sinal antigo será mostrado como oportunidade atual.
-              </p>
-            </div>
-          ) : signals.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-7 text-center">
-              <Target className="mx-auto text-white/20" size={30} />
-              <h4 className="mt-3 text-sm font-black text-white">Nenhuma entrada pronta neste ciclo</h4>
-              <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
-                O Autoscan encontrou {watchlist.length} setup{watchlist.length === 1 ? "" : "s"} em observacao, mas nenhum virou entrada executavel para o Nexus neste ciclo.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-              {signals.map(signal => (
-                <AutoSignalCard key={signal.id} signal={signal} isAdmin={isAdmin} onAnalyzeAsset={onAnalyzeAsset} onUnlock={handleUnlockSignal} />
-              ))}
+          {feed?.status && feed.status !== "ACTIVE" && feed.status !== "NO_SIGNALS" && (
+            <div className={cn("andros-auto-status mb-3 flex items-start gap-2 rounded-lg border p-3 text-xs", feed.status === "DATABASE_WRITE_FAILED" || feed.status === "SCANNER_FAILED" ? "border-rose-400/25 bg-rose-400/[0.06] text-rose-100" : "border-amber-400/25 bg-amber-400/[0.06] text-amber-100")} role="status">
+              <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+              <span>{feed.status === "DATABASE_WRITE_FAILED" ? "Registro do ciclo incompleto; os dados podem estar desatualizados." : feed.status === "SCANNER_FAILED" ? "A última varredura falhou; resultados anteriores não devem ser tratados como atuais." : feed.status === "DATA_IDENTITY_MISMATCH" ? "A identidade dos dados não corresponde ao mercado solicitado." : "A leitura está atrasada. Confirme os dados antes de agir."}</span>
             </div>
           )}
+          {error && <div role="alert" className="andros-auto-status mb-3 rounded-lg border border-rose-400/25 bg-rose-400/[0.06] p-3 text-xs text-rose-100">{error}</div>}
 
-          {!feedIsStale && watchlist.length > 0 ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3 px-1">
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-amber-200">Em observação</h4>
-                  <p className="mt-1 text-[10px] text-white/40">Plano técnico existente, mas ainda sem gatilho liberado. Não entrar antes da confirmação.</p>
-                </div>
-                <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black text-amber-200">{watchlist.length} setup{watchlist.length === 1 ? "" : "s"}</span>
-              </div>
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                {watchlist.map(signal => (
-                  <AutoSignalCard key={`watch:${signal.id}`} signal={signal} isAdmin={isAdmin} watching onAnalyzeAsset={onAnalyzeAsset} onUnlock={handleUnlockSignal} />
-                ))}
-              </div>
+          {presentationMode === "PRO" && <details className="andros-tier-details">
+            <summary>Qualidade e classificação técnica <ChevronDown size={15} /></summary>
+            <div className="andros-tier-grid">
+              <div className="andros-tier-item"><span>Planos completos</span><strong>{tierCounts.elite}</strong></div>
+              <div className="andros-tier-item"><span>Confluência técnica alta</span><strong>{tierCounts.highConfidence}</strong></div>
+              <div className="andros-tier-item"><span>Em observação</span><strong>{tierCounts.aggressiveRadar}</strong></div>
             </div>
-          ) : null}
+            <p className="mt-2 text-[10px] text-white/45">Classificações técnicas do feed; não representam probabilidade de lucro.</p>
+          </details>}
         </>
       )}
+      </div>
+
+      {isEnabled && <div className="andros-auto-tabs-wrap">
+        <div className="andros-signal-tabs" role="tablist" aria-label="Categorias de sinais">
+          <button id="signals-tab-active" type="button" role="tab" aria-controls="signals-panel" aria-selected={feedTab === "active"} className="andros-signal-filter" onClick={() => setFeedTab("active")}>Sinais Ativos<span className="andros-signal-filter-count">{signals.length}</span></button>
+          <button id="signals-tab-watching" type="button" role="tab" aria-controls="signals-panel" aria-selected={feedTab === "watching"} className="andros-signal-filter" onClick={() => setFeedTab("watching")}>Em Observação<span className="andros-signal-filter-count">{watchlist.length}</span></button>
+          <button id="signals-tab-history" type="button" role="tab" aria-controls="signals-panel" aria-selected={feedTab === "history"} className="andros-signal-filter" onClick={() => setFeedTab("history")}>Histórico<span className="andros-signal-filter-count">{feed?.history?.length || 0}</span></button>
+        </div>
+        <div id="signals-panel" aria-labelledby={`signals-tab-${feedTab}`} className="andros-auto-results" role="tabpanel">
+          {!isEnabled ? (
+            <div className="andros-signal-empty"><strong>Monitoramento desligado</strong><p>Ative os sinais automáticos para consultar as leituras periódicas desta conta.</p></div>
+          ) : feedTab === "history" && !currentItems.length ? (
+            <div className="andros-signal-empty"><History className="mx-auto mb-2 text-white/35" size={22} /><strong>Sem histórico recente</strong><p>Leituras não revalidadas aparecem aqui como histórico, não como operações encerradas.</p></div>
+          ) : error ? null : loading && !feed ? (
+            <div className="andros-signal-empty" role="status"><strong>Carregando último ciclo</strong><p>Aguardando a resposta do feed autorizado.</p></div>
+          ) : currentItems.length ? (
+            currentItems.map(signal => <div key={`${feedTab}:${signal.id}`} className="space-y-2">
+              <AndrosSignalCard signal={signal} isAdmin={isAdmin} userId={user?.id} watching={feedTab !== "active"} mode={presentationMode} compact={presentationMode === "SIMPLE"} onAnalyzeAsset={onAnalyzeAsset} onUnlock={handleUnlockSignal} onViewNexusDetection={handleViewNexusDetection} />
+              {isAdminUser && <ExperimentalPlanDiagnostic value={signal.experimentalPlanDiagnostic} />}
+            </div>)
+          ) : feedTab === "active" ? (
+            <div className="andros-signal-empty"><Target className="mx-auto mb-2 text-white/30" size={24} /><strong>Nenhuma entrada validada neste ciclo.</strong><p>{watchlist.length ? `Existem ${watchlist.length} setup${watchlist.length === 1 ? "" : "s"} em observação, mas ainda não passaram pelas confirmações necessárias.` : "Nenhum sinal ativo foi publicado na leitura atual."}</p></div>
+          ) : (
+            <div className="andros-signal-empty"><ShieldCheck className="mx-auto mb-2 text-white/30" size={24} /><strong>Nenhum setup em observação.</strong><p>Novos estados condicionais aparecerão aqui quando forem fornecidos pelo feed real.</p></div>
+          )}
+        </div>
+      </div>}
 
       {isEnabled && !isAdminUser && user?.plano?.toLowerCase() !== 'pro' && (
         <div 
@@ -633,12 +666,12 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
         >
           <p className="text-xs font-black uppercase tracking-wider text-white flex items-center justify-center gap-2">
             <Sparkles size={14} className="text-primary animate-pulse" />
-            PARA MAIS SINAIS ASSINAR PRO PARA USAR ALPHA RADAR
+            PARA MAIS SINAIS, ASSINE O PRO E USE O ANDROS RADAR
           </p>
         </div>
       )}
 
-      <p className="px-1 text-[9px] leading-relaxed text-white/30">
+      <p className="andros-auto-disclaimer px-1 text-[9px] leading-relaxed text-white/30">
         Conteúdo informativo. Confirme o candle fechado e dimensione o risco antes de operar. No Spot, sinais de venda indicam proteção, saída ou espera; não representam short automático.
       </p>
     </section>

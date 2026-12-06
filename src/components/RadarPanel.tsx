@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ExperimentalPlanDiagnostic } from './ExperimentalPlanDiagnostic';
 import {
   Activity,
   AlertTriangle,
@@ -24,13 +25,17 @@ import {
   Zap,
 } from 'lucide-react';
 import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
-import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
+import { getUserFacingDecisionReason, getUserFacingErrorMessage, getUserFacingSetupLabel, getUserFacingStageLabel } from '@/lib/public-messages';
 import { cn } from '@/lib/utils';
 import { formatAssetPrice } from '@/lib/price-format';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
 import { authApi } from '@/lib/auth-api';
+import { WhaleRadarFeed } from './WhaleRadarFeed';
+import { RadarOverview } from './RadarOverview';
+import { RadarAdminSummary } from './RadarAdminSummary';
+import { DisclaimerBanner } from './DisclaimerBanner';
 
 type Direction = 'LONG' | 'SHORT' | 'NO_TRADE';
 type ExecutionMode = 'WATCH' | 'SCOUT' | 'FULL';
@@ -69,6 +74,50 @@ interface OpportunityQuality {
 
 interface RadarAsset {
   _id: string;
+  exchange?: string;
+  opportunityId?: string | null;
+  stageObservation?: {
+    status?: string; stage?: string | null; opportunityId?: string; decisionAt?: number; validUntil?: number;
+    operational?: boolean; executionPermission?: string; technicalConfirmation?: string; entryCondition?: string;
+    snapshotHash?: string; identity?: { exchange?: string; marketType?: string; symbol?: string };
+  } | null;
+  initialThesis?: { snapshotId?: string | null; direction?: string | null; priceSource?: string; priceAsOf?: number | null; priceTimeframe?: string | null } | null;
+  triggerObservation?: {
+    status?: string; opportunityId?: string; detectionSnapshotId?: string; movementSnapshotId?: string;
+    identity?: { exchange?: string; marketType?: string; symbol?: string };
+    direction?: string; triggerTimeframe?: string; triggerClosedAt?: number; validUntil?: number;
+    mode?: string; operational?: boolean; entryStatus?: string;
+    quote?: {
+      status?: string; opportunityId?: string; detectionSnapshotId?: string; movementSnapshotId?: string;
+      identity?: { exchange?: string; marketType?: string; symbol?: string };
+      bid?: number; ask?: number; eventAt?: number; receivedAt?: number; validUntil?: number;
+      operational?: boolean; entryStatus?: string;
+    } | null;
+    planDiagnostic?: {
+      status?: string; opportunityId?: string; detectionSnapshotId?: string; movementSnapshotId?: string;
+      identity?: { exchange?: string; marketType?: string; symbol?: string }; direction?: string; mode?: string;
+      quoteEventAt?: number; validUntil?: number; ask?: number; plannedEntry?: number; stop?: number; target?: number;
+      entryZone?: { bottom?: number; top?: number }; riskRewardAtAsk?: number; operational?: boolean;
+      entryStatus?: string; feesIncluded?: boolean; slippageIncluded?: boolean;
+    } | null;
+  } | null;
+  movementObservation?: {
+    opportunityId?: string | null;
+    detectionSnapshotId?: string | null;
+    snapshotId?: string | null;
+    identity?: { exchange?: string; marketType?: string; symbol?: string; timeframe?: string };
+    status?: string;
+    operational?: boolean;
+    confirmation?: string;
+    entryStatus?: string;
+    lastClosedPrice?: number;
+    baselinePriceAsOf?: number;
+    baselinePriceTimeframe?: string;
+    lastClosedAt?: number;
+    validUntil?: number;
+    priceChangePct?: number;
+  } | null;
+  marketType?: 'spot' | 'futures';
   symbol: string;
   base: string;
   signal: Direction;
@@ -172,13 +221,12 @@ interface NexusAgentOutput {
 }
 
 interface PreMovementGuide {
+  title: string;
   statusLabel: string;
   directionLabel: string;
   thesis: string;
   confirmation: string;
   invalidation: string;
-  confidence: number;
-  agents: string[];
   warnings: string[];
 }
 
@@ -266,8 +314,9 @@ interface TradeGuidance {
 }
 
 interface RadarPanelProps {
-  onAnalyzeAsset?: (symbol: string, options?: { source?: 'radar'; timeframe?: string }) => void;
+  onAnalyzeAsset?: (symbol: string, options?: { source?: 'radar'; timeframe?: string; marketType?: 'spot' | 'futures' }) => void;
   maxCoins?: number;
+  active?: boolean;
 }
 
 type RouteKey = 'TREND' | 'REVERSAL' | 'BREAKOUT' | 'SQUEEZE' | 'RANGE' | 'UNKNOWN';
@@ -278,8 +327,8 @@ const RADAR_TABS: Array<{
   label: string;
   description: string;
 }> = [
-  { key: 'LONG', label: 'Melhores Long', description: 'Teses compradoras ordenadas por timing e qualidade.' },
-  { key: 'SHORT', label: 'Melhores Short', description: 'Teses vendedoras ordenadas por timing e qualidade.' },
+  { key: 'LONG', label: 'Compras em observação', description: 'Teses compradoras acompanhadas pelo Radar.' },
+  { key: 'SHORT', label: 'Vendas em observação', description: 'Teses vendedoras acompanhadas pelo Radar.' },
   { key: 'VOLUME', label: 'Maior volume', description: 'Ativos mais negociados em 24h. Volume alto, sozinho, nao confirma entrada.' },
   { key: 'TREND', label: 'Tendencia forte', description: 'Ativos cuja estrutura foi classificada como continuacao de tendencia.' },
 ];
@@ -313,7 +362,7 @@ const ROUTE_VIEW: Record<RouteKey, {
     color: 'cyan',
   },
   SQUEEZE: {
-    title: 'Compressão antes da explosão',
+    title: 'Compressão em observação',
     initialTitle: 'Compressão detectada',
     explanation: 'O preço está apertado em uma faixa. Ainda não é entrada, mas pode nascer um movimento rápido ao romper.',
     watchFor: 'expansão, rompimento da faixa e volume entrando na direção da saída',
@@ -335,15 +384,15 @@ const ROUTE_VIEW: Record<RouteKey, {
   },
 };
 
-export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
-  const { user, refreshProfile } = useAuth();
+export const RadarPanel = ({ onAnalyzeAsset, maxCoins, active = true }: RadarPanelProps) => {
+  const { user, refreshProfile, isAdmin } = useAuth();
   const isEnabled = Boolean(user?.alphaRadarEnabled);
   const [toggling, setToggling] = useState(false);
   const [radarAssets, setRadarAssets] = useState<RadarAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [diagnostics, setDiagnostics] = useState<any>(null);
+  const [diagnostics, setDiagnostics] = useState<import('@/lib/radar-context-types').RadarDiagnostics>(null);
   const [activeTab, setActiveTab] = useState<RadarTabKey>('LONG');
 
   const handleToggle = useCallback(async (enable: boolean) => {
@@ -358,8 +407,8 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
         setRadarAssets([]);
         setLastUpdated(null);
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Erro ao alterar estado do Radar.');
+    } catch (err: unknown) {
+      toast.error(getUserFacingErrorMessage(err, 'Não foi possível alterar o Radar agora. Tente novamente.'));
     } finally {
       setToggling(false);
     }
@@ -384,12 +433,15 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
           headers: { 'Bypass-Tunnel-Reminder': 'true' },
         });
         if (diagRes.ok) setDiagnostics(await diagRes.json());
+        else setDiagnostics(null);
       } catch {
+        setDiagnostics(null);
         // O diagnostico e auxiliar; o Radar segue utilizavel sem ele.
       }
     } catch (err) {
       console.error('Erro ao buscar radar:', err);
-      setError(err instanceof Error ? err.message : 'Erro ao buscar Nexus Radar.');
+      setDiagnostics(null);
+      setError(getUserFacingErrorMessage(err, 'Não foi possível carregar o Radar agora. Tente novamente em instantes.'));
     } finally {
       setIsLoading(false);
     }
@@ -425,7 +477,10 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
     if (symbol && onAnalyzeAsset) {
       onAnalyzeAsset(symbol, {
         source: 'radar',
-        timeframe: asset.timeframe || '1h'
+        timeframe: asset.timeframe || '1h',
+        // Preserve the Radar identity when opening the manual view. Without
+        // this, a Futures card could be re-analysed as Spot from the page tab.
+        marketType: asset.marketType === 'spot' ? 'spot' : 'futures'
       });
     }
   }, [onAnalyzeAsset]);
@@ -445,6 +500,8 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
   // ── Tela de ativação (sem early return — hooks já foram todos chamados) ───
   if (!isEnabled) {
     return (
+      <div>
+      <div className="grid grid-cols-1 gap-2 min-[621px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"><RadarOverview diagnostics={null} /></div>
       <div style={{ padding: '48px 16px', fontFamily: "'Inter', sans-serif" }}>
         <div style={{ maxWidth: '520px', margin: '0 auto', textAlign: 'center' }}>
           {/* Concentric Rotating Radar Animation */}
@@ -537,18 +594,18 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
 
           <h2 style={{ margin: '0 0 10px', fontSize: '20px', fontWeight: 900, color: '#f1f5f9' }}>ANDROS Radar</h2>
           <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#94a3b8', lineHeight: 1.7 }}>
-            Monitoramento inteligente do mercado em tempo real — o Radar varre dezenas de ativos e entrega as teses mais relevantes antes que o movimento aconteça.
+            Acompanhe possíveis movimentos do mercado e veja quando houver confirmação para revisar um plano. Uma leitura do Radar não garante entrada nem resultado.
           </p>
           <p style={{ margin: '0 0 28px', fontSize: '12px', color: '#475569', lineHeight: 1.7 }}>
-            ⚡ Atenção: A varredura busca antecipar movimentos gráficos e encontrar mais ativos no começo da tendência, porém com maior risco envolvido. A ativação é gratuita.
+            ⚠️ Teses iniciais podem mudar ou ser invalidadas. Confira o preço, o stop e o risco antes de decidir. A ativação é gratuita.
           </p>
 
           {/* Cards de benefícios */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '28px', textAlign: 'left' }}>
             {[
-              { icon: <Zap size={14} />, label: 'Scouts em foco', desc: 'Teses prontas para entrar' },
-              { icon: <Waves size={14} />, label: 'Pré-explosão', desc: 'Compressões monitoradas' },
-              { icon: <Sparkles size={14} />, label: 'Sinais fortes', desc: 'Stop e alvo definidos' },
+              { icon: <Zap size={14} />, label: 'Teses em foco', desc: 'Oportunidades em observação' },
+              { icon: <Waves size={14} />, label: 'Compressão', desc: 'Aguardando confirmação' },
+              { icon: <Sparkles size={14} />, label: 'Planos', desc: 'Entrada, stop e alvo para revisar' },
             ].map((b) => (
               <div key={b.label} style={{ padding: '12px', background: 'rgba(6,182,212,0.06)', border: '1px solid rgba(6,182,212,0.18)', borderRadius: '12px' }}>
                 <div style={{ color: '#22d3ee', marginBottom: '6px' }}>{b.icon}</div>
@@ -574,13 +631,14 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             }}
           >
             {toggling ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Power size={18} />}
-            {toggling ? 'Ativando...' : 'Ligar ANDROS Radar'}
+            {toggling ? 'Ativando...' : 'Habilitar Radar'}
           </button>
 
           <p style={{ marginTop: '14px', fontSize: '11px', color: '#334155' }}>
             Desative quando quiser · Ativação gratuita
           </p>
         </div>
+      </div>
       </div>
     );
   }
@@ -596,8 +654,13 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
 
 
   return (
-    <div className="space-y-7">
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-2 min-[621px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <RadarOverview diagnostics={diagnostics} showRisk={Boolean(isAdmin)} />
+        {isAdmin && <RadarAdminSummary active={active} />}
+      </div>
+      <DisclaimerBanner />
+      <div id="radar-monitoramento" className="overflow-hidden rounded-lg border border-border bg-card">
         <div className="flex flex-col gap-5 border-b border-border p-5 md:flex-row md:items-center md:justify-between md:p-7">
           <div className="flex items-start gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-background">
@@ -605,14 +668,14 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-black text-white">ANDROS Radar</h2>
+                <h2 className="text-base font-semibold text-white">Monitoramento de teses</h2>
                 <span className="flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[9px] font-black text-primary">
                   <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                  ATIVO
+                  HABILITADO
                 </span>
               </div>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                Teses que a ANDROS está acompanhando antes da ordem. Compressão, movimento nascendo e gatilho pronto ficam em destaque para não passar despercebidos.
+                Teses em formação e confirmações recentes para você revisar. Nenhuma leitura garante uma entrada ou um resultado.
               </p>
             </div>
           </div>
@@ -647,15 +710,17 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
           </div>
         </div>
         <div className="grid grid-cols-3 divide-x divide-white/10">
-          <RadarSummaryMetric label="Pre-explosao" value={summary.preExplosion} helper="compressao ativa" tone="cyan" />
-          <RadarSummaryMetric label="Scout em foco" value={summary.scouts} helper="candidatos ou prontos" tone="amber" />
-          <RadarSummaryMetric label="Sinais fortes" value={summary.executable} helper="alvo e stop prontos" tone="green" />
+          <RadarSummaryMetric label="Compressões" value={summary.preExplosion} helper="aguardando saída da faixa" tone="cyan" />
+          <RadarSummaryMetric label="Teses em formação" value={summary.scouts} helper="em acompanhamento" tone="amber" />
+          <RadarSummaryMetric label="Planos para revisar" value={summary.executable} helper="com entrada, stop e alvo" tone="green" />
         </div>
       </div>
 
+      <WhaleRadarFeed />
+
       {Array.isArray(diagnostics?.recentWindow?.regimeMetrics) && diagnostics.recentWindow.regimeMetrics.length > 0 && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          {diagnostics.recentWindow.regimeMetrics.slice(0, 5).map((regime: any) => (
+          {diagnostics.recentWindow.regimeMetrics.slice(0, 5).map((regime) => (
             <div key={regime.regime} className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
               <p className="text-[9px] font-black uppercase tracking-widest text-white/35">{regime.label || regime.regime}</p>
               <p className="mt-1 text-lg font-black text-white">{regime.signals || 0}</p>
@@ -822,6 +887,22 @@ function RadarOpportunityCard({
   onAnalyze: (asset: RadarAsset) => void;
   onCancel: (symbol: string) => void;
 }) {
+  const [, refreshExpiredObservation] = useState(0);
+  useEffect(() => {
+    const timers = [asset.movementObservation?.validUntil, asset.triggerObservation?.validUntil, asset.triggerObservation?.quote?.validUntil, asset.stageObservation?.validUntil]
+      .filter((expiry): expiry is number => typeof expiry === 'number' && Number.isFinite(expiry) && expiry > Date.now())
+      .map(expiry => window.setTimeout(() => refreshExpiredObservation(value => value + 1), Math.min(expiry - Date.now() + 1, 2_147_483_647)));
+    const refreshOnReturn = () => refreshExpiredObservation(value => value + 1);
+    if (timers.length) {
+      document.addEventListener('visibilitychange', refreshOnReturn);
+      window.addEventListener('focus', refreshOnReturn);
+    }
+    return () => {
+      timers.forEach(timer => window.clearTimeout(timer));
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+      window.removeEventListener('focus', refreshOnReturn);
+    };
+  }, [asset.movementObservation?.validUntil, asset.triggerObservation?.validUntil, asset.triggerObservation?.quote?.validUntil, asset.stageObservation?.validUntil]);
   const presentation = getRadarPresentation(asset);
   const {
     checks,
@@ -836,23 +917,24 @@ function RadarOpportunityCard({
     quality,
     qualityAction,
     qualityLabel,
-    qualityScore,
     routeScore,
     state,
     timingPresentation,
   } = presentation;
   const direction = getRadarDirection(asset);
   const isLong = direction === 'LONG';
-  const currentPrice = plan?.levels?.currentPrice ?? asset.lastObservedPrice;
+  const currentPrice = movement?.lastClosedPrice;
   const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
   const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
-  const score = clampScore(routeScore);
   const cardTone = getCardTone(presentation);
   const status = getAttentionStatus(presentation);
   const stages = buildProgressStages(state);
   const reasons = getWaitingReasons(asset, plan);
   const tradeGuidance = buildTradeGuidance(asset, presentation, reasons);
   const preMovementGuide = buildPreMovementGuide(asset, presentation);
+  const triggerObservation = getTechnicalTriggerObservation(asset, movement);
+  const quoteObservation = triggerObservation ? getRadarQuoteObservation(asset, triggerObservation) : null;
+  const planDiagnostic = triggerObservation && quoteObservation ? getRadarPlanDiagnostic(asset, triggerObservation, quoteObservation) : null;
 
   return (
     <article
@@ -874,6 +956,7 @@ function RadarOpportunityCard({
     >
       <div className={cn('h-1 w-full', cardTone.bar)} />
       <div className="p-4 md:p-5">
+        <ExperimentalPlanDiagnostic value={(asset as unknown as { experimentalPlanDiagnostic?: unknown }).experimentalPlanDiagnostic} />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className={cn('flex h-11 w-11 items-center justify-center rounded-lg border', isLong ? 'border-success/30 bg-success/10 text-success' : 'border-destructive/30 bg-destructive/10 text-destructive')}>
@@ -908,6 +991,7 @@ function RadarOpportunityCard({
             <div className="flex items-start gap-2">
               <Target size={14} className="mt-0.5 shrink-0" />
               <div>
+                <p className="text-[10px] opacity-80">Timing da entrada · horizonte específico não informado</p>
                 <p className="text-[9px] font-black uppercase tracking-widest">{timingPresentation.label}</p>
                 <p className="mt-1 text-[10px] leading-relaxed opacity-80">
                   {timingPresentation.nextAction || nextAction}
@@ -917,13 +1001,18 @@ function RadarOpportunityCard({
           </div>
         )}
 
+        <div className="mt-3 text-[11px] leading-relaxed text-white/60" role="status">
+          <span className="font-semibold text-white/80">Estágio observacional: </span>
+          {getObservationalStageLabel(asset)}. Não confirma entrada nem prevê resultado.
+        </div>
+
         {isCurrentSqueeze && (
           <div className="mt-4 flex items-start gap-3 rounded-md border border-cyan-300/25 bg-cyan-300/[0.07] p-3">
             <Waves size={16} className="mt-0.5 shrink-0 text-cyan-300" />
             <div>
-              <p className="text-xs font-black text-cyan-200">Pre-explosao em vigilancia</p>
+              <p className="text-xs font-black text-cyan-200">Cenario de compressao em vigilancia</p>
               <p className="mt-1 text-[11px] leading-relaxed text-white/65">
-                Compressao ativa: ainda nao e entrada. O ponto importante e observar a saida da faixa antes que o movimento acelere.
+                A variacao de preco, por si so, nao confirma rompimento. Confira a estrutura e a ultima analise antes de decidir.
               </p>
             </div>
           </div>
@@ -933,10 +1022,11 @@ function RadarOpportunityCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {isCurrentSqueeze ? <Waves size={14} className="text-cyan-300" /> : isEarlyMove ? <Zap size={14} className="text-amber-300" /> : <Target size={14} className={cardTone.text} />}
+              <span className="text-[10px] text-white/60">Tipo de setup:</span>
               <p className={cn('text-sm font-black', cardTone.text)}>{currentRoute.title}</p>
             </div>
             <span className={cn('rounded-md border px-2 py-1 text-[9px] font-black', stateTone(state))}>
-              {humanizeWatcherState(state)}
+              {getUserFacingStageLabel(state)}
             </span>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-white/60">{currentRoute.explanation}</p>
@@ -945,12 +1035,38 @@ function RadarOpportunityCard({
               <span className="font-bold text-white/65">Tese inicial:</span> {initialRoute.initialTitle}
               {asset.firstDetectedPrice ? ` a ${formatLevel(asset.firstDetectedPrice)}` : ''}
               {asset.firstDetectedAt ? ` em ${formatRadarDetectionTime(asset.firstDetectedAt)}` : ''}
-              {asset.firstDetectedScore ? `, score ${asset.firstDetectedScore}%` : ''}.
+              .
             </p>
           ) : null}
         </div>
 
         <TradeGuidancePanel guidance={tradeGuidance} />
+
+        {triggerObservation && (
+          <div className="mt-4 rounded-md border border-cyan-300/25 bg-cyan-300/[0.07] p-3" role="status">
+            <p className="text-xs font-bold text-cyan-200">Gatilho técnico observado</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-white/70">
+              Fechamento 5m em {formatRadarDetectionTime(new Date(triggerObservation.triggerClosedAt!).toISOString())}.
+              A entrada, o stop e os alvos ainda precisam ser verificados no preço atual. Analise o ativo antes de decidir.
+            </p>
+            <p className="mt-1 text-[10px] leading-relaxed text-white/55">
+              {quoteObservation
+                ? `Oferta de venda observada: ${formatLevel(quoteObservation.ask)} em ${new Date(quoteObservation.eventAt!).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })}. A cotação pode mudar imediatamente.`
+                : 'Cotação indisponível ou vencida; atualize a análise antes de decidir.'}
+            </p>
+            {planDiagnostic && (
+              <p className="mt-1 text-[10px] leading-relaxed text-white/55">
+                RR bruto no ask observado: {planDiagnostic.riskRewardAtAsk!.toFixed(2)}. Sem taxas, slippage ou garantia sobre toques intrabar; não confirma entrada nem risco pessoal.
+              </p>
+            )}
+            {quoteObservation && triggerObservation.planDiagnostic?.status === 'ORIGINAL_TARGET_TOUCHED' && (
+              <p className="mt-1 text-[10px] leading-relaxed text-amber-200">O alvo original foi tocado no preço observado ou em candle fechado posterior à detecção; reavalie a tese.</p>
+            )}
+            {quoteObservation && triggerObservation.planDiagnostic?.status === 'HISTORY_INCOMPLETE' && (
+              <p className="mt-1 text-[10px] leading-relaxed text-amber-200">Histórico insuficiente para verificar o alvo original; entrada não avaliada.</p>
+            )}
+          </div>
+        )}
 
         {preMovementGuide && (
           <PreMovementGuidePanel guide={preMovementGuide} />
@@ -958,30 +1074,19 @@ function RadarOpportunityCard({
 
         <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-4 border-t border-white/10 pt-4">
           <div>
-            <div className="mb-1.5 flex justify-between text-[9px] font-black uppercase tracking-widest text-white/40">
-              <span>Forca desta tese</span>
-              <span className="text-white">{score}%</span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
-              <div className={cn('h-full rounded-full', cardTone.bar)} style={{ width: `${score}%` }} />
-            </div>
-            {presentation.genericScore !== routeScore && (
-              <p className="mt-1.5 text-[9px] font-semibold text-cyan-300/75">
-                Tese {score}% | leitura geral {clampScore(presentation.genericScore)}%
-              </p>
-            )}
-            {quality && (
-              <p className="mt-1.5 text-[9px] font-semibold text-white/50">
-                Qualidade {qualityScore}% | {qualityLabel}
-              </p>
-            )}
+            <p className="mb-1.5 text-[9px] font-black uppercase tracking-widest text-white/40">Próxima confirmação</p>
+            <p className="text-[11px] leading-relaxed text-white/75">{getUserFacingDecisionReason(nextAction, 'Aguardar confirmação do preço e do volume.')}</p>
+            {quality && <p className="mt-1.5 text-[10px] text-white/50">Situação do plano: {getUserFacingDecisionReason(qualityLabel, 'Em avaliação.')}</p>}
           </div>
           {movement && (
             <div className="text-right">
-              <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Desde deteccao</p>
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Desde a detecção</p>
               <p className={cn('mt-1 text-base font-black number-mono', movement.favorable ? 'text-success' : 'text-amber-300')}>
                 {movement.label}
               </p>
+              <p className="mt-1 text-[10px] text-white/50">Fechamento 15m em {formatRadarDetectionTime(new Date(movement.lastClosedAt).toISOString())}; nao confirma entrada.</p>
+              <p className="mt-1 text-[10px] text-white/50">Base: fechamento {movement.baselinePriceTimeframe} em {formatRadarDetectionTime(new Date(movement.baselinePriceAsOf).toISOString())}.</p>
+              <p className="mt-1 text-[10px] text-white/50">Não mostra quanto o preço andou antes da detecção.</p>
             </div>
           )}
         </div>
@@ -1004,7 +1109,7 @@ function RadarOpportunityCard({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[9px] font-black uppercase tracking-widest text-white/45">Qualidade da oportunidade</p>
               <span className={cn('rounded border px-2 py-0.5 text-[9px] font-black', qualityTone(quality.stage))}>
-                {qualityLabel} · {qualityScore}%
+                {getUserFacingDecisionReason(qualityLabel, 'Em avaliação')}
               </span>
             </div>
             <p className="mt-2 text-[10px] leading-relaxed text-white/60">{toUserText(qualityAction)}</p>
@@ -1013,7 +1118,7 @@ function RadarOpportunityCard({
 
         <div className="mt-4 grid grid-cols-2 gap-y-3 border-y border-white/10 py-3 sm:grid-cols-5">
           <RadarDatum label="Detectado em" value={formatLevel(asset.firstDetectedPrice)} />
-          <RadarDatum label="Preco atual" value={formatLevel(currentPrice || asset.firstDetectedPrice)} />
+          <RadarDatum label="Fechamento 15m" value={formatLevel(currentPrice)} />
           <RadarDatum label="Nivel gatilho" value={formatLevel(keyLevel)} />
           <RadarDatum label="Invalidacao" value={formatLevel(invalidation)} />
           <RadarDatum
@@ -1136,9 +1241,9 @@ function PreMovementGuidePanel({ guide }: { guide: PreMovementGuide }) {
         <Eye size={16} className="mt-0.5 shrink-0 text-amber-200" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Radar de pre-movimento</p>
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">{guide.title}</p>
             <span className="rounded border border-amber-200/25 px-2 py-0.5 text-[9px] font-black text-amber-100">
-              {guide.statusLabel} · {guide.confidence}%
+              {guide.statusLabel}
             </span>
           </div>
           <p className="mt-1 text-sm font-black text-white">{guide.directionLabel}</p>
@@ -1153,14 +1258,9 @@ function PreMovementGuidePanel({ guide }: { guide: PreMovementGuide }) {
               <p className="mt-1 text-[10px] leading-relaxed text-white/70">{guide.invalidation}</p>
             </div>
           </div>
-          {guide.agents.length > 0 && (
-            <p className="mt-2 text-[9px] leading-relaxed text-white/40">
-              Agents: {guide.agents.join(', ')}
-            </p>
-          )}
           {guide.warnings.length > 0 && (
             <p className="mt-1 text-[9px] leading-relaxed text-amber-100/65">
-              Ainda pendente: {guide.warnings.join(', ')}
+              Ainda pendente: {guide.warnings.join('; ')}
             </p>
           )}
         </div>
@@ -1178,7 +1278,7 @@ function TradeGuidanceItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-function EmptyRadar({ diagnostics }: { diagnostics: any }) {
+function EmptyRadar({ diagnostics }: { diagnostics: import('@/lib/radar-context-types').RadarDiagnostics }) {
   return (
     <div className="rounded-lg border border-white/10 bg-white/[0.025] p-12 text-center">
       <Target size={25} className="mx-auto text-white/20" />
@@ -1189,10 +1289,10 @@ function EmptyRadar({ diagnostics }: { diagnostics: any }) {
         <div className="mx-auto mt-6 max-w-xl border-t border-white/10 pt-4 text-left">
           <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">Ultimo sinal forte</p>
           <p className="mt-1 text-sm font-black text-white">
-            {diagnostics.lastExecutable.symbol} <span className="text-white/40">{diagnostics.lastExecutable.direction}</span>
+            {diagnostics.lastExecutable.symbol} <span className="text-white/40">{diagnostics.lastExecutable.direction === 'LONG' ? 'Compra' : diagnostics.lastExecutable.direction === 'SHORT' ? 'Venda' : 'Em observação'}</span>
           </p>
           <p className="mt-1 text-[10px] text-white/45">
-            Score {diagnostics.lastExecutable.score} | {formatDiagnosticTime(diagnostics.lastExecutable.timestamp)}
+            {formatDiagnosticTime(diagnostics.lastExecutable.timestamp)}
           </p>
           <p className="mt-3 text-[11px] leading-relaxed text-white/55">
             {toUserText(diagnostics.lastExecutable.executionReasonLabel || diagnostics.lastExecutable.executionReason || diagnostics?.verdict?.message || 'O sinal deixou de estar ativo no Radar.')}
@@ -1263,34 +1363,42 @@ function buildPreMovementGuide(asset: RadarAsset, presentation: ReturnType<typeo
   if (!isPreMovement) return null;
 
   const output = pickPrimaryAgentOutput(shadow);
+  const advancedTiming = presentation.timingPresentation?.tag === 'CONTINUATION_EXTENDED';
   const direction = final.finalDirection || output?.direction || getRadarDirection(asset);
   const triggerPrice = Number(output?.triggerPrice ?? final.entryZone?.midpoint ?? asset.keyLevel ?? presentation.plan?.levels?.keyLevel);
   const invalidationPrice = Number(output?.invalidationPrice ?? output?.stopLoss ?? presentation.plan?.levels?.invalidation ?? asset.invalidation);
   const directionLabel = direction === 'LONG'
-    ? 'Possivel movimento de alta ainda nao confirmado'
+    ? 'Hipotese de alta; confirmacao tecnica pendente'
     : direction === 'SHORT'
-      ? 'Possivel movimento de queda ainda nao confirmado'
+      ? 'Hipotese de queda; confirmacao tecnica pendente'
       : 'Zona de decisao ainda sem direcao confirmada';
-  const statusLabel = final.finalStatus === 'CONFLICT'
-    ? 'Conflito'
+  const statusLabel = advancedTiming
+    ? 'Confirmação técnica pendente'
+    : final.finalStatus === 'CONFLICT'
+    ? 'Leituras divergentes'
     : final.finalStatus === 'WAIT_CONFIRMATION'
       ? 'Aguardando confirmacao'
     : final.finalStatus === 'SCOUT_READY'
-      ? 'Scout pronto'
+      ? 'Gatilho em validação'
     : final.finalStatus === 'SETUP'
-      ? 'Setup inicial'
+      ? 'Padrão em formação'
     : final.finalStatus === 'PRE_MOVEMENT'
-      ? 'Pre-movimento'
+      ? 'Observando'
       : 'Observando';
 
   return {
+    title: 'Confirmação em observação',
     statusLabel,
     directionLabel,
-    thesis: final.winningThesis || output?.reason || 'O Radar encontrou sinais iniciais, mas ainda falta a confirmacao principal do movimento.',
-    confirmation: buildConfirmationText(direction, output, triggerPrice, presentation),
-    invalidation: buildInvalidationText(direction, invalidationPrice, presentation),
-    confidence: clampScore(Number(final.finalConfidence || 0)),
-    agents: final.mergedAgents?.length ? final.mergedAgents : output?.agent ? [output.agent] : [],
+    thesis: advancedTiming
+      ? 'O timing indica continuação esticada; a confirmação técnica permanece separada da condição de entrada.'
+      : 'A fase do movimento e a condição de entrada ainda precisam ser verificadas.',
+    confirmation: advancedTiming
+      ? 'Reavaliar a estrutura e os níveis atuais antes de considerar uma confirmação.'
+      : buildConfirmationText(direction, output, triggerPrice, presentation),
+    invalidation: advancedTiming
+      ? 'Reavaliar a invalidação na análise atual; não presumir que os níveis iniciais continuam válidos.'
+      : buildInvalidationText(direction, invalidationPrice, presentation),
     warnings: [
       ...(final.warnings || []),
       ...(output?.warnings || []),
@@ -1364,7 +1472,7 @@ function humanizeAgentCode(value: string) {
     SIGNAL_COUNTER_HIGHER_TIMEFRAME: 'contra tendencia maior',
     PLAN_INCOMPLETE: 'plano operacional ainda incompleto'
   };
-  return map[code] || code.toLowerCase().replace(/_/g, ' ');
+  return map[code] || getUserFacingDecisionReason(code, '');
 }
 
 function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingPresentation {
@@ -1375,10 +1483,10 @@ function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingP
       const scoutReady = plan?.scoutReady === true || plan?.state === 'SCOUT_READY';
       return {
         ...explicit,
-        label: scoutReady ? 'Scout pronto: entrada pequena' : 'Scout em formacao',
+        label: scoutReady ? 'Confirmação inicial: exposição reduzida' : 'Movimento em formação',
         nextAction: scoutReady
-          ? 'Entrada pequena liberada somente enquanto o micro gatilho permanecer valido.'
-          : 'Ainda nao entrar. O movimento esta nascendo e precisa confirmar o micro gatilho.',
+          ? 'Aguardar a validação da entrada e das condições de risco; a confirmação inicial não autoriza operação.'
+          : 'Aguardar. O movimento ainda precisa de confirmação de curto prazo.',
       };
     }
     return explicit;
@@ -1402,11 +1510,11 @@ function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingP
   if (/EARLY_CONTINUATION_SCOUT/.test(text)) {
     return {
       tag: 'EARLY_CONTINUATION_SCOUT',
-      label: 'Scout em formacao',
+      label: 'Movimento em formação',
       radarTone: 'amber',
       priority: 84,
       shouldHighlight: true,
-      nextAction: 'Ainda nao entrar. O movimento esta nascendo e precisa confirmar o micro gatilho.'
+      nextAction: 'Aguardar. O movimento ainda precisa de confirmação de curto prazo.'
     };
   }
   if (/WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(text)) {
@@ -1496,9 +1604,9 @@ function getAttentionStatus(view: ReturnType<typeof getRadarPresentation>) {
   const timingTag = String(view.timingPresentation?.tag || '').toUpperCase();
   if (timingTag === 'PULLBACK_READY') return { label: 'Pullback pronto', tone: 'border-success/30 bg-success/10 text-success' };
   if (timingTag === 'EARLY_CONTINUATION_SCOUT' && (view.state === 'SCOUT_READY' || view.plan?.scoutReady === true)) {
-    return { label: 'Scout pronto', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+    return { label: 'Confirmação inicial', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   }
-  if (timingTag === 'EARLY_CONTINUATION_SCOUT') return { label: 'Aguardar micro gatilho', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (timingTag === 'EARLY_CONTINUATION_SCOUT') return { label: 'Aguardar confirmação', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (timingTag === 'CONTINUATION_EXTENDED') return { label: 'Esticada', tone: 'border-destructive/30 bg-destructive/10 text-destructive' };
   if (timingTag === 'WAIT_PULLBACK') return { label: 'Esperar pullback', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (timingTag === 'REVERSAL_FORMING') return { label: 'Reversao formando', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
@@ -1506,11 +1614,31 @@ function getAttentionStatus(view: ReturnType<typeof getRadarPresentation>) {
   if (view.qualityStage === 'SETUP_BOM') return { label: 'Setup bom', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
   if (view.qualityStage === 'RISCO_ALTO') return { label: 'Risco alto', tone: 'border-destructive/30 bg-destructive/10 text-destructive' };
   if (view.state === 'READY_TO_EXECUTE') return { label: 'Sinal forte', tone: 'border-success/30 bg-success/10 text-success' };
-  if (view.state === 'SCOUT_READY') return { label: 'Scout pronto', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (view.state === 'SCOUT_READY') return { label: 'Confirmação inicial', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (view.isCurrentSqueeze) return { label: 'Olhar agora', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
-  if (view.isEarlyMove) return { label: 'Movimento nascendo', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
-  if (view.state === 'SCOUT_CANDIDATE') return { label: 'Candidato a scout', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
+  if (view.isEarlyMove) return { label: 'Movimento em observação', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (view.state === 'SCOUT_CANDIDATE') return { label: 'Movimento em observação', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
   return { label: 'Monitorando', tone: 'border-white/10 bg-white/[0.04] text-white/50' };
+}
+
+function getObservationalStageLabel(asset: RadarAsset): string {
+  const observed = asset.stageObservation;
+  const now = Date.now();
+  if (!observed || observed.status !== 'AVAILABLE' || !asset.opportunityId || observed.opportunityId !== asset.opportunityId ||
+      observed.operational !== false || observed.executionPermission !== 'NOT_EVALUATED' ||
+      observed.technicalConfirmation !== 'NOT_EVALUATED' || !['NOT_EVALUATED', 'WAIT_PULLBACK'].includes(observed.entryCondition || '') ||
+      !observed.identity || !asset.exchange || !asset.marketType ||
+      observed.identity.exchange !== asset.exchange || observed.identity.marketType !== asset.marketType || observed.identity.symbol !== asset.symbol ||
+      typeof observed.decisionAt !== 'number' || !Number.isFinite(observed.decisionAt) || observed.decisionAt > now ||
+      typeof observed.validUntil !== 'number' || !Number.isFinite(observed.validUntil) || observed.validUntil <= now ||
+      !/^[a-f0-9]{64}$/.test(observed.snapshotHash || '')) return 'indeterminado';
+  const labels: Record<string, string> = {
+    PREPARATION: 'preparação em observação', STARTED: 'movimento em desenvolvimento',
+    CONTINUATION: 'continuação em observação', EXTENDED_TREND: 'possível movimento esticado',
+    POSSIBLE_EXHAUSTION: 'possível perda de força', REVERSAL_CANDIDATE: 'possível reversão em formação',
+    UNKNOWN: 'indeterminado',
+  };
+  return labels[observed.stage || ''] || 'indeterminado';
 }
 
 function qualityTone(stage?: string) {
@@ -1590,14 +1718,15 @@ function buildTradeGuidance(
   const plan = view.plan;
   const direction = plan?.direction || asset.signal;
   const directionLabel = direction === 'SHORT' ? 'para venda' : direction === 'LONG' ? 'para compra' : 'com direcao confirmada';
-  const routeWatchFor = plan?.route?.watchFor || plan?.checks?.routeWatchFor || view.currentRoute.watchFor;
+  const routeWatchFor = getUserFacingDecisionReason(plan?.route?.watchFor || plan?.checks?.routeWatchFor, view.currentRoute.watchFor);
   const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
   const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
   const entry = plan?.levels?.entry;
   const stopLoss = plan?.levels?.stopLoss;
   const takeProfit1 = plan?.levels?.takeProfit1;
-  const sizeMultiplier = Number(plan?.positionSizeMultiplier ?? asset.positionSizeMultiplier ?? 0);
-  const patternSuffix = plan?.pattern?.name ? ` com ${plan.pattern.name}` : '';
+  const patternSuffix = plan?.pattern?.name
+    ? ` com ${getUserFacingSetupLabel(plan.pattern.name, 'padrão de mercado')}`
+    : '';
   const waitDetails = [
     `Confirmar ${routeWatchFor}.`,
     ...reasons.map((reason) => `${reason}${/[.!?]$/.test(reason) ? '' : '.'}`),
@@ -1609,19 +1738,17 @@ function buildTradeGuidance(
   let nowAction = 'Nao operar agora. Acompanhar ate o gatilho, entrada, stop e alvo ficarem coerentes.';
   let doNotOperate = 'Nao operar se o gatilho nao confirmar, se o preco ficar esticado longe da entrada ou se o risco/retorno ficar fraco.';
   if (view.state === 'READY_TO_EXECUTE' || plan?.readyToExecute === true) {
-    actionLabel = 'Sinal acionavel';
+    actionLabel = 'Plano para revisão';
     actionTone = 'green';
-    verdict = 'Entrada liberada com plano completo';
-    nowAction = 'Operar somente dentro da zona planejada, com stop ativo e tamanho de risco definido.';
+    verdict = 'Plano estruturado para revisão';
+    nowAction = 'Analise o ativo e confirme preço, zona, stop e risco atual antes de decidir. O plano não garante execução.';
     doNotOperate = 'Nao operar se o preco ja passou da zona ideal, se perder a invalidacao ou se o candle fechar contra o setup.';
   } else if (view.state === 'SCOUT_READY' || plan?.scoutReady === true) {
-    actionLabel = sizeMultiplier > 0
-      ? `Scout: ${Math.round(sizeMultiplier * 100)}% max`
-      : 'Scout em observacao';
+    actionLabel = 'Aguardar confirmação';
     actionTone = 'amber';
-    verdict = 'Scout em observacao, nao e sinal cheio';
-    nowAction = 'Aguardar confirmacao do micro gatilho. Se operar scout, tratar como exposicao reduzida e cancelar rapido na invalidacao.';
-    doNotOperate = 'Nao transformar scout em entrada cheia. Nao operar se faltar volume, se o rompimento falhar ou se nao houver stop tecnico claro.';
+    verdict = 'Confirmação inicial; não é uma entrada completa';
+    nowAction = 'Analise o ativo e aguarde confirmação de curto prazo. O cenário reduzido não é uma entrada completa nem garante execução.';
+    doNotOperate = 'Não aumentar a posição antes da confirmação. Evite agir sem volume, se o rompimento falhar ou se não houver stop técnico claro.';
   }
 
   return {
@@ -1655,15 +1782,80 @@ function guidanceActionTone(tone: TradeGuidance['actionTone']) {
 }
 
 function buildMovement(asset: RadarAsset) {
-  const start = Number(asset.firstDetectedPrice || 0);
-  const current = Number(asset.lastObservedPrice || asset.executionPlan?.levels?.currentPrice || asset.data?.executionPlan?.levels?.currentPrice || 0);
-  if (!(start > 0) || !(current > 0)) return null;
-  const percent = ((current - start) / start) * 100;
-  const favorable = asset.signal === 'SHORT' ? percent <= 0 : percent >= 0;
+  const observed = asset.movementObservation;
+  const now = Date.now();
+  if (!observed || observed.operational !== false || observed.confirmation !== 'NOT_EVALUATED' ||
+      observed.entryStatus !== 'NOT_EVALUATED' || !observed.snapshotId || !asset.opportunityId ||
+      observed.opportunityId !== asset.opportunityId || !asset.initialThesis?.snapshotId ||
+      observed.detectionSnapshotId !== asset.initialThesis.snapshotId ||
+      asset.initialThesis.priceSource !== 'CLOSED_ANALYSIS_CANDLE' ||
+      !Number.isFinite(observed.baselinePriceAsOf) || observed.baselinePriceAsOf !== asset.initialThesis.priceAsOf ||
+      !observed.baselinePriceTimeframe || observed.baselinePriceTimeframe !== asset.initialThesis.priceTimeframe ||
+      observed.identity?.timeframe !== '15m' || observed.identity.symbol !== asset.symbol ||
+      observed.identity.marketType !== asset.marketType || observed.identity.exchange !== asset.exchange ||
+      !Number.isFinite(observed.lastClosedAt) || !Number.isFinite(observed.validUntil) ||
+      !Number.isFinite(observed.lastClosedPrice) || !Number.isFinite(observed.priceChangePct) ||
+      observed.lastClosedAt! > now || observed.validUntil! <= now ||
+      observed.validUntil! > observed.lastClosedAt! + 16 * 60_000 || observed.lastClosedPrice! <= 0 ||
+      !['MOVEMENT_FAVORABLE', 'MOVEMENT_ADVERSE', 'MOVEMENT_UNCHANGED'].includes(observed.status || '')) return null;
+  const percent = observed.priceChangePct!;
+  const favorable = observed.status === 'MOVEMENT_FAVORABLE';
   return {
     favorable,
     label: `${percent >= 0 ? '+' : ''}${percent.toFixed(2)}%`,
+    lastClosedPrice: observed.lastClosedPrice,
+    lastClosedAt: observed.lastClosedAt!,
+    baselinePriceAsOf: observed.baselinePriceAsOf!,
+    baselinePriceTimeframe: observed.baselinePriceTimeframe!,
   };
+}
+
+function getTechnicalTriggerObservation(asset: RadarAsset, movement: ReturnType<typeof buildMovement>) {
+  const trigger = asset.triggerObservation;
+  const observed = asset.movementObservation;
+  const now = Date.now();
+  if (asset.marketType !== 'spot' || !movement || !observed || observed.status !== 'MOVEMENT_FAVORABLE' ||
+      !trigger || trigger.status !== 'TECHNICAL_TRIGGER_OBSERVED' || trigger.operational !== false ||
+      trigger.entryStatus !== 'NOT_EVALUATED' || trigger.opportunityId !== asset.opportunityId ||
+      trigger.detectionSnapshotId !== asset.initialThesis?.snapshotId || trigger.movementSnapshotId !== observed.snapshotId ||
+      trigger.direction !== 'LONG' || trigger.direction !== asset.initialThesis?.direction || trigger.identity?.exchange !== asset.exchange ||
+      trigger.identity?.marketType !== asset.marketType || trigger.identity?.symbol !== asset.symbol ||
+      trigger.triggerTimeframe !== '5m' || !['FULL', 'SCOUT'].includes(trigger.mode || '') ||
+      !Number.isFinite(trigger.triggerClosedAt) || !Number.isFinite(trigger.validUntil) ||
+      trigger.triggerClosedAt! > now || trigger.triggerClosedAt! < movement.lastClosedAt || trigger.validUntil! <= now ||
+      trigger.validUntil! > trigger.triggerClosedAt! + 6 * 60_000 || trigger.validUntil! > observed.validUntil!) return null;
+  return trigger;
+}
+
+function getRadarQuoteObservation(asset: RadarAsset, trigger: NonNullable<RadarAsset['triggerObservation']>) {
+  const quote = trigger.quote;
+  const now = Date.now();
+  if (!quote || quote.status !== 'QUOTE_OBSERVED' || quote.operational !== false || quote.entryStatus !== 'NOT_EVALUATED' ||
+      quote.opportunityId !== asset.opportunityId || quote.detectionSnapshotId !== trigger.detectionSnapshotId ||
+      quote.movementSnapshotId !== trigger.movementSnapshotId || quote.identity?.exchange !== asset.exchange ||
+      quote.identity?.marketType !== asset.marketType || quote.identity?.symbol !== asset.symbol ||
+      !Number.isFinite(quote.bid) || !Number.isFinite(quote.ask) || quote.bid! <= 0 || quote.ask! < quote.bid! ||
+      !Number.isFinite(quote.eventAt) || !Number.isFinite(quote.receivedAt) || !Number.isFinite(quote.validUntil) ||
+      quote.eventAt! < trigger.triggerClosedAt! || quote.eventAt! > quote.receivedAt! || quote.receivedAt! > now ||
+      quote.validUntil! <= now || quote.validUntil! > quote.eventAt! + 15_000 ||
+      quote.validUntil! > quote.receivedAt! + 15_000 || quote.validUntil! > trigger.validUntil!) return null;
+  return quote;
+}
+
+function getRadarPlanDiagnostic(asset: RadarAsset, trigger: NonNullable<RadarAsset['triggerObservation']>, quote: NonNullable<NonNullable<RadarAsset['triggerObservation']>['quote']>) {
+  const plan = trigger.planDiagnostic;
+  if (!plan || plan.status !== 'DIAGNOSTIC_AVAILABLE' || plan.operational !== false || plan.entryStatus !== 'NOT_EVALUATED' ||
+      plan.feesIncluded !== false || plan.slippageIncluded !== false || plan.opportunityId !== asset.opportunityId ||
+      plan.detectionSnapshotId !== trigger.detectionSnapshotId || plan.movementSnapshotId !== trigger.movementSnapshotId ||
+      plan.identity?.exchange !== asset.exchange || plan.identity?.marketType !== asset.marketType || plan.identity?.symbol !== asset.symbol ||
+      plan.direction !== 'LONG' || plan.mode !== trigger.mode || plan.quoteEventAt !== quote.eventAt || plan.validUntil !== quote.validUntil ||
+      !Number.isFinite(plan.ask) || plan.ask !== quote.ask || !Number.isFinite(plan.plannedEntry) || !Number.isFinite(plan.stop) ||
+      !Number.isFinite(plan.target) || !Number.isFinite(plan.riskRewardAtAsk) || plan.riskRewardAtAsk! <= 0 ||
+      !Number.isFinite(plan.entryZone?.bottom) || !Number.isFinite(plan.entryZone?.top) ||
+      !(plan.stop! < plan.ask! && plan.ask! < plan.target!) || plan.entryZone!.bottom! > plan.entryZone!.top! ||
+      plan.ask! < plan.entryZone!.bottom! || plan.ask! > plan.entryZone!.top! ||
+      plan.plannedEntry! < plan.entryZone!.bottom! || plan.plannedEntry! > plan.entryZone!.top!) return null;
+  return plan;
 }
 
 function resolveRouteKey(value?: string | RouteKey | null): RouteKey {
@@ -1679,8 +1871,7 @@ function resolveRouteKey(value?: string | RouteKey | null): RouteKey {
 function toUserText(value?: string | null) {
   const text = String(value || '').trim();
   if (!text) return '';
-  if (text.includes('_') || /^[A-Z0-9_\s-]+$/.test(text)) return humanizeDecisionReason(text);
-  return text;
+  return getUserFacingDecisionReason(text, '');
 }
 
 function normalizeRadarPayload(payload: unknown): RadarAsset[] {

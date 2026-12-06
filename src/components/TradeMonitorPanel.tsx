@@ -1,4 +1,3 @@
-// @ts-nocheck
 import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, AlertTriangle, Play, RefreshCw, 
@@ -16,6 +15,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { authFetch, checkHealth, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
+import { startPollingLoop } from '@/lib/polling';
 
 interface IndicatorSnapshot {
   rsi?: number;
@@ -49,6 +49,8 @@ interface SignalItem {
 }
 
 interface MonitorData {
+  rMultiple?: number;
+  currentPrice?: number;
   healthScore?: number;
   previousHealthScore?: number | null;
   state?: string;
@@ -98,6 +100,17 @@ const apiFetch = (path: string, init: RequestInit = {}) => {
   return authFetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
 };
 
+const publicActivityType = (type: string) => ({
+  BUY: 'Abertura',
+  SELL: 'Encerramento',
+  BALANCE: 'Saldo',
+  SCAN: 'Mercado',
+  ERROR: 'Atenção',
+  WARNING: 'Atenção',
+  STATUS: 'Status',
+  INFO: 'Atividade',
+}[String(type || '').toUpperCase()] || 'Atividade');
+
 const waitForApiReady = async (attempts = 12, delayMs = 750) => {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (await checkHealth()) return true;
@@ -106,7 +119,7 @@ const waitForApiReady = async (attempts = 12, delayMs = 750) => {
   return false;
 };
 
-export const TradeMonitorPanel: React.FC = () => {
+export const TradeMonitorPanel: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const [trades, setTrades] = useState<OpenTrade[]>([]);
   const [isRunningCycle, setIsRunningCycle] = useState(false);
   const [lastRunAt, setLastRunAt] = useState<string | null>(null);
@@ -114,10 +127,12 @@ export const TradeMonitorPanel: React.FC = () => {
 
   // General Bot Activity State (Moved from Janela do Bot)
   const [tradingMode, setTradingMode] = useState<'TEST' | 'REAL'>('TEST');
-  const [simBalance, setSimBalance] = useState(100.00);
-  const [simProfit, setSimProfit] = useState(0.00);
-  const [totalProfit, setTotalProfit] = useState(0.00);
-  const [winRate, setWinRate] = useState(0.00);
+  const [simBalance, setSimBalance] = useState<number | null>(null);
+  const [simProfit, setSimProfit] = useState<number | null>(null);
+  const [totalProfit, setTotalProfit] = useState<number | null>(null);
+  const [winRate, setWinRate] = useState<number | null>(null);
+  const [dailyPnlComplete, setDailyPnlComplete] = useState(false);
+  const [unreconciledCount, setUnreconciledCount] = useState<number | null>(null);
   const [reversalTrades, setReversalTrades] = useState(0);
   const [reversalWins, setReversalWins] = useState(0);
   const [reversalWinrate, setReversalWinrate] = useState(0.00);
@@ -125,13 +140,13 @@ export const TradeMonitorPanel: React.FC = () => {
   const [continuationWins, setContinuationWins] = useState(0);
   const [continuationWinrate, setContinuationWinrate] = useState(0.00);
   const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
-  const [botLogs, setBotLogs] = useState<any[]>([]);
-  const [equityData, setEquityData] = useState<any[]>([]);
+  const [botLogs, setBotLogs] = useState<Array<{ timestamp: string; type: string; message: string }>>([]);
+  const [equityData, setEquityData] = useState<Array<{ date: string; equity: number }>>([]);
   const [scanInterval, setScanInterval] = useState(15);
   const [nextRunTime, setNextRunTime] = useState<number | null>(null);
   const [remainingTime, setRemainingTime] = useState<string>("00:00");
   const [botStatus, setBotStatus] = useState<'IDLE' | 'SCANNING'>('IDLE');
-  const [operationDiagnostics, setOperationDiagnostics] = useState<any>(null);
+  const [operationDiagnostics, setOperationDiagnostics] = useState<import('@/lib/radar-context-types').RadarDiagnostics | null>(null);
 
   // Estados para edição manual de SL/TP
   const [editingTrade, setEditingTrade] = useState<OpenTrade | null>(null);
@@ -185,6 +200,7 @@ export const TradeMonitorPanel: React.FC = () => {
     try {
       setIsRefreshing(true);
       const res = await apiFetch('/bot/trade-monitor');
+      if (!res.ok) return false;
       const data = await res.json();
       if (data.success) {
         setTrades(data.trades || []);
@@ -192,8 +208,9 @@ export const TradeMonitorPanel: React.FC = () => {
           setLastRunAt(new Date(data.lastRunAt).toLocaleTimeString());
         }
       }
+      return data.success !== false;
     } catch (err) {
-      console.error('Erro ao buscar dados do TradeMonitorEngine:', err);
+      return false;
     } finally {
       setIsRefreshing(false);
     }
@@ -203,16 +220,19 @@ export const TradeMonitorPanel: React.FC = () => {
     try {
       const savedMode = localStorage.getItem('alpha_bot_mode') as 'TEST' | 'REAL' || 'TEST';
       const logsRes = await apiFetch('/bot/logs');
+      if (!logsRes.ok) { setSimBalance(null); setSimProfit(null); setTotalProfit(null); setWinRate(null); setUnreconciledCount(null); return false; }
       const logsData = await logsRes.json();
       
       if (logsData.success !== false) {
         const currentMode = logsData.mode || savedMode;
         setTradingMode(currentMode);
         if (logsData.logs) setBotLogs(logsData.logs);
-        if (logsData.balance !== undefined) setSimBalance(logsData.balance);
-        if (logsData.profit !== undefined) setSimProfit(logsData.profit);
-        if (logsData.totalProfit !== undefined) setTotalProfit(logsData.totalProfit);
-        if (logsData.winRate !== undefined) setWinRate(logsData.winRate);
+        setSimBalance(typeof logsData.balance === 'number' && Number.isFinite(logsData.balance) ? logsData.balance : null);
+        setSimProfit(typeof logsData.profit === 'number' && Number.isFinite(logsData.profit) ? logsData.profit : null);
+        setTotalProfit(typeof logsData.totalProfit === 'number' && Number.isFinite(logsData.totalProfit) ? logsData.totalProfit : null);
+        setWinRate(typeof logsData.winRate === 'number' && Number.isFinite(logsData.winRate) ? logsData.winRate : null);
+        setDailyPnlComplete(logsData.dailyPnlComplete === true);
+        setUnreconciledCount(Number.isSafeInteger(logsData.unreconciledCount) && logsData.unreconciledCount >= 0 ? logsData.unreconciledCount : null);
         if (logsData.reversalTrades !== undefined) setReversalTrades(logsData.reversalTrades);
         if (logsData.reversalWins !== undefined) setReversalWins(logsData.reversalWins);
         if (logsData.reversalWinrate !== undefined) setReversalWinrate(logsData.reversalWinrate);
@@ -221,11 +241,13 @@ export const TradeMonitorPanel: React.FC = () => {
         if (logsData.continuationWinrate !== undefined) setContinuationWinrate(logsData.continuationWinrate);
 
         const equityRes = await apiFetch(`/bot/equity?mode=${currentMode}`);
+        if (!equityRes.ok) return false;
         const equityDataJson = await equityRes.json();
         if (equityDataJson.success) setEquityData(equityDataJson.data);
-      }
+      } else { setSimBalance(null); setSimProfit(null); setTotalProfit(null); setWinRate(null); setUnreconciledCount(null); }
 
       const schedRes = await apiFetch('/bot/scheduler');
+      if (!schedRes.ok) return false;
       const schedData = await schedRes.json();
       if (schedData.success) {
         setScanInterval(schedData.interval);
@@ -234,40 +256,51 @@ export const TradeMonitorPanel: React.FC = () => {
       }
 
       const diagRes = await apiFetch('/bot/operation-diagnostics?hours=3&sampleLimit=5000');
+      if (!diagRes.ok) return false;
       const diagData = await diagRes.json();
       if (diagData.success) setOperationDiagnostics(diagData);
+      return diagData.success !== false;
     } catch (err) {
-      console.error("Erro ao buscar atividades gerais do Nexus:", err);
+      setSimBalance(null);
+      setSimProfit(null); setTotalProfit(null); setWinRate(null);
+      setUnreconciledCount(null);
+      return false;
     }
   };
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
-    let interval: ReturnType<typeof setInterval> | null = null;
+    let stopPolling: (() => void) | undefined;
+    let nextSummaryAt = 0;
 
-    const refreshAll = () => {
-      if (cancelled) return;
-      fetchMonitorData();
-      fetchGeneralActivity();
+    const refreshAll = async () => {
+      if (cancelled) return false;
+      const monitorOk = await fetchMonitorData();
+      if (!monitorOk || cancelled) return false;
+      if (Date.now() >= nextSummaryAt) {
+        nextSummaryAt = Date.now() + 60000;
+        return await fetchGeneralActivity();
+      }
+      return true;
     };
 
     const startPolling = async () => {
-      const ready = await waitForApiReady();
+      const ready = await waitForApiReady(1);
       if (cancelled) return;
       if (!ready) {
         console.warn('[TradeMonitorPanel] API ainda indisponivel apos health checks; polling mantido em modo tolerante.');
       }
-      refreshAll();
-      interval = setInterval(refreshAll, 10000);
+      stopPolling = startPollingLoop(refreshAll, 10000);
     };
 
     startPolling();
 
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
+      stopPolling?.();
     };
-  }, []);
+  }, [active]);
 
   // Timer para o cronômetro regressivo da próxima varredura geral
   useEffect(() => {
@@ -417,7 +450,7 @@ export const TradeMonitorPanel: React.FC = () => {
   const diagnosticsTopReasons = diagnosticsWindow?.topExecutionBlockers?.length
     ? diagnosticsWindow.topExecutionBlockers
     : diagnosticsWindow?.topRejectionReasons || [];
-  const diagnosticsMaxReasonCount = Math.max(1, ...diagnosticsTopReasons.map((item: any) => Number(item.count || 0)));
+  const diagnosticsMaxReasonCount = Math.max(1, ...diagnosticsTopReasons.map((item) => Number(item.count || 0)));
   const verdictSeverity = operationDiagnostics?.verdict?.severity || 'warning';
   const lastExecutable = operationDiagnostics?.lastExecutable;
   const lastPublished = operationDiagnostics?.lastPublished;
@@ -482,7 +515,7 @@ export const TradeMonitorPanel: React.FC = () => {
         </div>
 
         {/* Componente de Proteção de Risco em Tempo Real */}
-        <RiskGuardPanel />
+        {active && <RiskGuardPanel />}
 
         {/* Gráfico de Evolução do Patrimônio e Grid de Estatísticas */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -490,12 +523,13 @@ export const TradeMonitorPanel: React.FC = () => {
           <div className="lg:col-span-2 p-6 rounded-[2.5rem] bg-black/40 border border-white/5 space-y-4">
             <div className="flex items-center justify-between">
               <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
-                <TrendingUp size={12} className="text-primary" /> Curva de Evolução Patrimonial
+                <TrendingUp size={12} className="text-primary" /> {tradingMode === 'REAL' ? 'Resultados acumulados' : 'Banca simulada estimada'}
               </h4>
               <span className="text-[9px] font-bold text-primary uppercase px-2 py-0.5 rounded bg-primary/10 border border-primary/20">
                 PnL Acumulado ({tradingMode})
               </span>
             </div>
+            <p className="text-[10px] text-white/60">{tradingMode === 'REAL' ? 'Resultado acumulado, não é saldo. ' : 'Simulação com banca inicial fixa. '}Taxas e funding não verificados.</p>
 
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -545,11 +579,11 @@ export const TradeMonitorPanel: React.FC = () => {
                 <TrendingUp size={14} className="text-primary" />
                 <span className="text-[8px] font-black text-white/30 uppercase">Resultado Diário</span>
               </div>
-              <p className={cn("text-2xl font-black number-mono", simProfit >= 0 ? "text-primary" : "text-destructive")}>
-                {simProfit >= 0 ? '+' : ''}{simProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              <p className={cn("text-2xl font-black number-mono", simProfit === null ? "text-white/70" : simProfit >= 0 ? "text-primary" : "text-destructive")}>
+                {simProfit === null ? 'Indisponível' : `${simProfit >= 0 ? '+' : ''}${simProfit.toFixed(1)}`}
               </p>
               <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                {tradingMode === 'REAL' ? 'PnL de Hoje' : 'Lucro Hoje'}
+                {dailyPnlComplete ? 'Resultado registrado hoje; sem manuais' : 'Resultado diário parcial; sem manuais'}
               </p>
             </div>
 
@@ -559,12 +593,13 @@ export const TradeMonitorPanel: React.FC = () => {
                 <CheckCircle2 size={14} className="text-emerald-500" />
                 <span className="text-[8px] font-black text-white/30 uppercase">PnL Total</span>
               </div>
-              <p className={cn("text-2xl font-black number-mono", totalProfit >= 0 ? "text-emerald-500" : "text-destructive")}>
-                {totalProfit >= 0 ? '+' : ''}{totalProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              <p className={cn("text-2xl font-black number-mono", totalProfit === null ? "text-white/70" : totalProfit >= 0 ? "text-emerald-500" : "text-destructive")}>
+                {totalProfit === null ? 'Indisponível' : `${totalProfit >= 0 ? '+' : ''}${totalProfit.toFixed(1)}`}
               </p>
               <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                Resultado Acumulado
+                Sem manuais; taxas e funding não verificados
               </p>
+              {unreconciledCount !== null && unreconciledCount > 0 && <p className="text-[10px] text-white/60">{unreconciledCount} resultado(s) com reconciliação pendente fora do total</p>}
             </div>
 
             {/* 3. Taxa de Acerto (Toggle por Camadas) */}
@@ -589,10 +624,10 @@ export const TradeMonitorPanel: React.FC = () => {
                 </button>
               </div>
               <p className="text-2xl font-black number-mono text-amber-400">
-                {winRate.toFixed(1)}%
+                {winRate === null ? 'Indisponível' : `${winRate.toFixed(1)}%`}
               </p>
               <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                Winrate Operacional
+                Com base no PnL registrado
               </p>
 
               {showLayeredWinrate && (
@@ -654,7 +689,7 @@ export const TradeMonitorPanel: React.FC = () => {
                 <span className="text-[8px] font-black text-white/30 uppercase">Banca Atual</span>
               </div>
               <p className="text-2xl font-black number-mono">
-                ${simBalance.toFixed(2)}
+                {simBalance === null ? 'Indisponível' : `$${simBalance.toFixed(2)}`}
               </p>
               <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
                 {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Banca Simulação'}
@@ -663,32 +698,35 @@ export const TradeMonitorPanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Console de Log Geral & Timer */}
+        {/* Atividade recente & Timer */}
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           <div className="lg:col-span-3 space-y-3">
             <div className="flex items-center justify-between px-2">
               <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
-                <Activity size={12} /> Console de Atividade Global Nexus
+                <Activity size={12} /> Atividade do bot
               </span>
               <div className="flex items-center gap-1.5">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                 <span className="text-[8px] font-bold text-white/20 uppercase tracking-widest">
-                  Stream de Execução
+                  Atualizações recentes
                 </span>
               </div>
             </div>
 
-            <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
+            <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto text-xs space-y-3 custom-scrollbar">
               {botLogs.length > 0 ? (
                 botLogs.map((log, i) => (
-                  <div key={i} className="flex gap-3">
-                    <span className="text-white/20 whitespace-nowrap hidden sm:inline">[{log.timestamp}]</span>
+                  <div key={i} className="flex items-start gap-3 border-b border-white/5 pb-2 last:border-0">
+                    <span className="text-white/30 whitespace-nowrap">{log.timestamp}</span>
                     <span className={cn(
-                      "font-bold",
-                      log.type === 'BUY' ? "text-primary" : 
-                      log.type === 'SELL' ? "text-accent" : 
-                      log.type === 'ERROR' ? "text-destructive" : "text-white/60"
+                      "min-w-20 font-bold",
+                      log.type === 'BUY' ? "text-primary" :
+                      log.type === 'SELL' ? "text-accent" :
+                      log.type === 'ERROR' || log.type === 'WARNING' ? "text-destructive" : "text-white/60"
                     )}>
+                      {publicActivityType(log.type)}
+                    </span>
+                    <span className="text-white/75">
                       {log.message}
                     </span>
                   </div>
@@ -696,9 +734,7 @@ export const TradeMonitorPanel: React.FC = () => {
               ) : (
                 <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-2">
                   <Activity size={24} className="animate-pulse" />
-                  <p className="text-[9px] font-black uppercase tracking-widest">
-                    Aguardando eventos operacionais do sistema...
-                  </p>
+                  <p className="text-xs">Nenhuma atividade recente.</p>
                 </div>
               )}
             </div>
@@ -866,7 +902,7 @@ export const TradeMonitorPanel: React.FC = () => {
               </span>
             </div>
             <div className="space-y-2">
-              {diagnosticsTopReasons.length > 0 ? diagnosticsTopReasons.slice(0, 5).map((item: any) => (
+              {diagnosticsTopReasons.length > 0 ? diagnosticsTopReasons.slice(0, 5).map((item) => (
                 <div key={item.code || item.reason} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-3 text-[10px]">
                     <span className="font-bold text-white/75 truncate">{translateBlocker(item.code || item.reason, item.reason)}</span>
@@ -892,7 +928,7 @@ export const TradeMonitorPanel: React.FC = () => {
                 <ShieldCheck size={13} className="text-amber-400" />
               </div>
               {diagnosticsWindow?.topRegimeHardBlockers?.length > 0 ? (
-                diagnosticsWindow.topRegimeHardBlockers.slice(0, 3).map((item: any) => (
+                diagnosticsWindow.topRegimeHardBlockers.slice(0, 3).map((item) => (
                   <div key={item.code || item.reason} className="flex items-center justify-between text-[10px]">
                     <span className="text-white/65">{translateBlocker(item.code || item.reason, item.reason)}</span>
                     <span className="font-mono text-amber-400">{item.count}</span>
@@ -908,7 +944,7 @@ export const TradeMonitorPanel: React.FC = () => {
                 <span className="text-[9px] font-black uppercase tracking-widest text-white/30">Amostra total</span>
                 <Database size={13} className="text-blue-400" />
               </div>
-              {(diagnosticsSample?.topExecutionBlockers?.length ? diagnosticsSample.topExecutionBlockers : diagnosticsSample?.topRejectionReasons || []).slice(0, 3).map((item: any) => (
+              {(diagnosticsSample?.topExecutionBlockers?.length ? diagnosticsSample.topExecutionBlockers : diagnosticsSample?.topRejectionReasons || []).slice(0, 3).map((item) => (
                 <div key={item.code || item.reason} className="flex items-center justify-between text-[10px] gap-3">
                   <span className="text-white/65 truncate">{translateBlocker(item.code || item.reason, item.reason)}</span>
                   <span className="font-mono text-white/35">{item.count}</span>

@@ -1,8 +1,185 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { fundamentalService } from '../services/fundamentalService.js';
+import axios from 'axios';
 
 describe('fundamentalService safety policy', () => {
+  it('nao transforma GoPlus 429 em seguranca confirmada', async () => {
+    const original = axios.get;
+    try {
+      axios.get = async () => { throw Object.assign(new Error('rate limit'), { response: { status: 429 } }); };
+      assert.equal(await fundamentalService.fetchGoPlusData(1, '0xabc'), null);
+    } finally { axios.get = original; }
+  });
+  it('nao atribui significado a campo de transferibilidade nao documentado', async () => {
+    const original = axios.get;
+    const base = { is_honeypot: '0', cannot_sell_all: '0', buy_tax: '0', sell_tax: '0' };
+    try {
+      axios.get = async () => ({ data: { result: { '0xabc': base } } });
+      assert.equal((await fundamentalService.fetchGoPlusData(1, '0xabc')).riskState, 'UNKNOWN');
+      axios.get = async () => ({ data: { result: { '0xabc': { ...base, is_transferable: '0' } } } });
+      const denied = await fundamentalService.fetchGoPlusData(1, '0xabc');
+      assert.equal(denied.transferable, null);
+      assert.equal(denied.riskState, 'UNKNOWN');
+      axios.get = async () => ({ data: { result: { '0xabc': { ...base, is_transferable: '1' } } } });
+      assert.equal((await fundamentalService.fetchGoPlusData(1, '0xabc')).riskState, 'UNKNOWN');
+    } finally { axios.get = original; }
+  });
+  it('nao converte campos GoPlus malformados em taxa zero', async () => {
+    const original = axios.get;
+    try {
+      for (const value of [[], {}, ' ', false, '0x0']) {
+        axios.get = async () => ({ data: { result: { '0xabc': { is_honeypot: '0', cannot_sell_all: '0', buy_tax: value, sell_tax: '0' } } } });
+        const result = await fundamentalService.fetchGoPlusData(1, '0xabc');
+        assert.equal(result.buyTax, null);
+        assert.equal(result.riskState, 'UNKNOWN');
+      }
+    } finally { axios.get = original; }
+  });
+  it('nao atribui protocolo curado sem ID CoinGecko da fonte ao ativo', () => {
+    const protocols = [
+      { slug: 'aave-v3', name: 'Aave', gecko_id: null, tvl: 1000 },
+      { slug: 'aave', name: 'Aave', gecko_id: 'aave', tvl: 10 },
+    ];
+    assert.equal(fundamentalService.findDefiLlamaProtocol(protocols, { id: 'aave', symbol: 'AAVE' }, {}).slug, 'aave');
+    assert.equal(fundamentalService.findDefiLlamaProtocol(protocols.slice(0, 1), { id: 'aave', symbol: 'AAVE' }, {}), null);
+  });
+  it('nao confirma protocolo somente por nome, simbolo ou dominio iguais', () => {
+    const coin = { id: 'projeto-um', symbol: 'PRJ', name: 'Projeto' };
+    const detail = { links: { homepage: ['https://projeto.example'] } };
+    const protocols = [{ slug: 'outro', name: 'Projeto', symbol: 'PRJ', url: 'https://projeto.example', tvl: 100 }];
+    assert.equal(fundamentalService.findDefiLlamaProtocol(protocols, coin, detail), null);
+  });
+  it('nao remove homonimo da watchlist apenas por compartilhar ticker', () => {
+    const approved = [{ symbol: 'CAT', coinGeckoId: 'cat-one' }];
+    const candidates = [{ symbol: 'CAT', coinGeckoId: 'cat-two', eligibility: 'OBSERVE', score: 60, riskScore: 30, dataConfidenceScore: 80 }];
+    assert.equal(fundamentalService.rankResearchWatchlist(candidates, approved).length, 1);
+  });
+  it('nao melhora ranking quando o risco esta ausente', () => {
+    const known = fundamentalService.calculateHoldRank({ score: 80, riskScore: 10, dataConfidenceScore: 80 });
+    const unknown = fundamentalService.calculateHoldRank({ score: 80, riskScore: null, dataConfidenceScore: 80 });
+    assert.ok(unknown < known);
+  });
+  it('nao associa protocolo curado ou nome vazio a outro ID de mesmo ticker', () => {
+    const protocols = [{ slug: 'aave-v3', name: 'Aave', symbol: 'AAVE', gecko_id: 'aave', tvl: 1000 }];
+    assert.equal(fundamentalService.findDefiLlamaProtocol(protocols, { id: 'fake-aave', symbol: 'AAVE', name: '' }, {}), null);
+    assert.equal(fundamentalService.findDefiLlamaProtocol(protocols, { id: 'aave', symbol: 'AAVE', name: 'Aave' }, {}).slug, 'aave-v3');
+  });
+
+  it('nao associa protocolo por subdominio enganoso ou ID conflitante', () => {
+    const protocols = [{ slug: 'fake', name: 'Outro', symbol: 'OTHER', gecko_id: 'other', url: 'https://project.example.evil.test', tvl: 100 }];
+    const match = fundamentalService.findDefiLlamaProtocol(protocols, { id: 'project', symbol: 'PRJ', name: 'Project' }, { links: { homepage: ['https://project.example'] } });
+    assert.equal(match, null);
+  });
+
+  it('distingue zero real de dados desconhecidos no V2', () => {
+    const result = fundamentalService.buildFundamentalV2({ score: { riskScore: 0, dataConfidenceScore: 80 }, liquidity: { topHoldersConcentracao: 0 }, unlockData: { nextUnlockSupplyPercent: 0 }, tokenomics: { percentCirculating: 0 } });
+    assert.equal(result.metrics.topHolderPct, 0);
+    assert.equal(result.metrics.unlockPressure, 0);
+    assert.equal(result.blocks.tokenomics.evidence.distributionScore, 90);
+    assert.equal(result.blocks.tokenomics.evidence.unlockScore, 90);
+  });
+
+  it('nao permite descoberta com dados insuficientes mesmo com score alto', () => {
+    const profile = fundamentalService.buildDiscoveryProfile({ marketCap: 100_000_000, riskScore: 10, dataConfidenceScore: 90, score: 90, identityStatus: 'confirmed', eligibility: 'INSUFFICIENT_DATA' });
+    assert.equal(profile.eligible, false);
+  });
+
+  it('nao sugere acumulacao quando a tese nao e elegivel', () => {
+    const timing = fundamentalService.buildHoldTiming({ score: { blockers: [] }, holdAssessment: { eligibility: 'NOT_ELIGIBLE' }, change30d: -30, change7d: 0 });
+    assert.notEqual(timing.status, 'ACCUMULATION_WATCH');
+  });
+
+  it('preserva desconhecido no V2 sem confundir concentracao e unlock nulos com zero', () => {
+    const base = { score: { riskScore: 30, dataConfidenceScore: 80 }, tokenomics: { percentCirculating: null }, liquidity: { topHoldersConcentracao: null }, unlockData: { nextUnlockMarketCapPercent: null, nextUnlockSupplyPercent: null } };
+    const result = fundamentalService.buildFundamentalV2(base);
+    assert.equal(result.metrics.topHolderPct, null);
+    assert.equal(result.metrics.unlockPressure, null);
+    assert.equal(result.blocks.tokenomics.evidence.distributionScore, 40);
+    assert.equal(result.blocks.tokenomics.evidence.unlockScore, 35);
+  });
+  it('nao atribui equipe nem privilegios de L1 madura a clone com ticker conhecido', () => {
+    const fake = { simbolo: 'BTC', canonicalIdentity: { status: 'confirmed', coinGeckoId: 'fake-bitcoin' }, missingData: ['goplus_contract_security_unavailable', 'holders_count_unavailable'], setor: [], tokenomics: {} };
+    const audit = fundamentalService.getFreeHeuristicAudit('BTC', 'Fake Bitcoin', [], fake);
+    assert.equal(audit.team.status, 'desconhecido');
+    assert.equal(audit.vesting.risco, 'Desconhecido');
+    const score = fundamentalService.calcFundamentalScore(fake);
+    assert.ok(score.dataConfidenceScore < 100);
+  });
+  it('mantem equipe conhecida apenas quando o ID canonico corresponde', () => {
+    const identity = fundamentalService.buildCanonicalIdentity({ id: 'bitcoin', symbol: 'btc', name: 'Bitcoin' }, { platforms: {} });
+    assert.equal(identity.status, 'confirmed');
+    const audit = fundamentalService.getFreeHeuristicAudit('BTC', 'Bitcoin', [], { canonicalIdentity: identity, tokenomics: {} });
+    assert.deepEqual(audit.team.members, ['Satoshi Nakamoto']);
+  });
+  it('nao converte preco ausente em zero para a carteira', async () => {
+    const original = fundamentalService.fetchJson;
+    fundamentalService.simplePriceCache.clear();
+    fundamentalService.fetchJson = async () => ({ bitcoin: { usd: null, usd_24h_change: null } });
+    try {
+      const prices = await fundamentalService.fetchSimplePrices(['bitcoin']);
+      assert.equal(prices.bitcoin.price, null);
+      assert.equal(prices.bitcoin.change24h, null);
+    } finally { fundamentalService.fetchJson = original; fundamentalService.simplePriceCache.clear(); }
+  });
+  it('nao associa par de ativo nativo por simbolo sem contrato verificado', () => {
+    const identity = { symbol: 'SOL', nativeChain: 'solana', contracts: [] };
+    assert.equal(fundamentalService.isDexPairCanonical({ chainId: 'solana', baseToken: { symbol: 'SOL', address: 'FakeMint' } }, identity), false);
+  });
+  it('nao promove memecoin nem usa V2 nao validado para elegibilidade', () => {
+    const base = { score: { total: 80, riskScore: 30, dataConfidenceScore: 90, blockers: [] }, dataQuality: { level: 'high' }, canonicalIdentity: { status: 'confirmed' } };
+    const weakV2 = { calibrationStatus: 'shadow_unvalidated', verdict: { status: 'WEAK' }, overallScore: 0 };
+    assert.deepEqual(fundamentalService.buildHoldAssessment({ ...base, fundamentalV2: weakV2 }).eligibility,
+      fundamentalService.buildHoldAssessment(base).eligibility);
+    const meme = { ...base, score: { ...base.score, blockers: ['MEMECOIN_HOLD_CAP'] }, fundamentalV2: { calibrationStatus: 'shadow_unvalidated', verdict: { status: 'STRONG_ATTRACTIVE' } } };
+    assert.notEqual(fundamentalService.buildHoldAssessment(meme).eligibility, 'RESEARCH_CANDIDATE');
+  });
+  it('mantem risco GoPlus ausente como desconhecido', async () => {
+    const original = axios.get;
+    axios.get = async () => ({ data: { result: { '0xabc': {} } } });
+    try {
+      const security = await fundamentalService.fetchGoPlusData(1, '0xabc');
+      assert.equal(security.isHoneypot, null);
+      assert.equal(security.isScam, null);
+      assert.equal(security.buyTax, null);
+      assert.equal(security.ownershipRenounced, null);
+      assert.equal(security.top10HolderPercent, null);
+      assert.equal(security.riskState, 'UNKNOWN');
+    } finally { axios.get = original; }
+  });
+  it('nao considera seguro um payload com taxa invalida e preserva alerta conhecido', async () => {
+    const original = axios.get;
+    try {
+      axios.get = async () => ({ data: { result: { '0xabc': { is_honeypot: '0', cannot_sell_all: '0', buy_tax: '-1', sell_tax: '0' } } } });
+      const invalid = await fundamentalService.fetchGoPlusData(1, '0xabc');
+      assert.equal(invalid.buyTax, null);
+      assert.equal(invalid.riskState, 'UNKNOWN');
+      axios.get = async () => ({ data: { result: { '0xabc': { is_honeypot: '1' } } } });
+      const critical = await fundamentalService.fetchGoPlusData(1, '0xabc');
+      assert.equal(critical.isScam, true);
+      assert.equal(critical.riskState, 'KNOWN_RISK');
+    } finally { axios.get = original; }
+  });
+  it('trata GoPlus offline como indisponivel e nao promove contrato com seguranca incompleta', async () => {
+    const original = axios.get;
+    axios.get = async () => { throw Object.assign(new Error('offline'), { code: 'ETIMEDOUT' }); };
+    try {
+      assert.equal(await fundamentalService.fetchGoPlusData(1, '0xabc'), null);
+      const assessment = fundamentalService.buildHoldAssessment({
+        score: { total: 90, riskScore: 10, dataConfidenceScore: 90, blockers: [] },
+        canonicalIdentity: { status: 'confirmed' }, dataQuality: { level: 'high' },
+        missingData: ['goplus_contract_security_unavailable'],
+      });
+      assert.equal(assessment.eligibility, 'INSUFFICIENT_DATA');
+    } finally { axios.get = original; }
+  });
+  it('preserva risco zero no V2 e no perfil de descoberta', () => {
+    const v2 = fundamentalService.buildFundamentalV2({ score: { riskScore: 0, dataConfidenceScore: 100 } });
+    assert.equal(v2.blocks.security.score, 100);
+    assert.notEqual(v2.verdict.status, 'BLOCKED');
+    const profile = fundamentalService.buildDiscoveryProfile({ marketCap: 100_000_000, riskScore: 0, dataConfidenceScore: 100, score: 90, identityStatus: 'confirmed', eligibility: 'OBSERVE' });
+    assert.equal(profile.eligible, true);
+  });
   it('recusa simbolo ambiguo em vez de escolher o primeiro resultado', async () => {
     const originalFetchJson = fundamentalService.fetchJson;
     fundamentalService.coinSearchCache.delete('cat');
@@ -41,6 +218,31 @@ describe('fundamentalService safety policy', () => {
     } finally {
       fundamentalService.fetchCoinDetail = originalFetchCoinDetail;
       fundamentalService.coinSearchCache.delete('simon-s-cat');
+    }
+  });
+
+  it('usa CoinPaprika quando a busca CoinGecko esta indisponivel', async () => {
+    const originalFetchJson = fundamentalService.fetchJson;
+    const originalResolve = fundamentalService.marketDataProvider.resolve;
+    fundamentalService.coinSearchCache.delete('fallbackcoin');
+    fundamentalService.fetchJson = async () => null;
+    fundamentalService.marketDataProvider.resolve = async () => ({
+      id: 'fallbackcoin-coin',
+      symbol: 'fbc',
+      name: 'Fallback Coin',
+      provider: 'coinpaprika',
+      fallbackUsed: true,
+      isEstimated: true,
+    });
+
+    try {
+      const resolved = await fundamentalService.findCoinId('FALLBACKCOIN');
+      assert.equal(resolved.provider, 'coinpaprika');
+      assert.equal(resolved.fallbackUsed, true);
+    } finally {
+      fundamentalService.fetchJson = originalFetchJson;
+      fundamentalService.marketDataProvider.resolve = originalResolve;
+      fundamentalService.coinSearchCache.delete('fallbackcoin');
     }
   });
 
@@ -109,7 +311,7 @@ describe('fundamentalService safety policy', () => {
     });
 
     assert.equal(assessment.eligibility, 'AVOID');
-    assert.match(assessment.recommendation, /tese de hold nao confirmada/i);
+    assert.match(assessment.recommendation, /riscos.*revis[aã]o/i);
     assert.doesNotMatch(assessment.recommendation, /nao elegivel|risco extremo/i);
     assert.equal(assessment.maxPortfolioPct, null);
   });
@@ -188,6 +390,9 @@ describe('fundamentalService safety policy', () => {
         resumo: 'Resumo valido',
         riscos: ['Risco 1', 123, 'Risco 2'],
         oportunidades: ['Oportunidade 1'],
+        porQueComprarAgora: 'Campo removido nao deve ser aceito',
+        potencialUpside: 'Campo removido nao deve ser aceito',
+        projecaoCenario: 'Campo removido nao deve ser aceito',
       },
       team: { status: 'publica' },
     });
@@ -197,10 +402,10 @@ describe('fundamentalService safety policy', () => {
       riscos: ['Risco 1', 'Risco 2'],
       oportunidades: ['Oportunidade 1'],
       utilidadeAtivo: '',
-      porQueComprarAgora: '',
-      potencialUpside: '',
-      projecaoCenario: '',
     });
+    for (const field of ['porQueComprarAgora', 'potencialUpside', 'projecaoCenario', 'team']) {
+      assert.equal(Object.hasOwn(explanation, field), false);
+    }
     assert.equal(fundamentalService.validateAiExplanation({ conclusion: {} }), null);
   });
 
@@ -224,7 +429,7 @@ describe('fundamentalService safety policy', () => {
 
   it('mantem projetos relevantes em watchlist de pesquisa sem promover risco extremo', () => {
     const approved = [
-      { symbol: 'APPROVED', eligibility: 'OBSERVE', score: 70, riskScore: 30, dataConfidenceScore: 80, blockers: [] },
+      { symbol: 'APPROVED', coinGeckoId: 'approved-coin', eligibility: 'OBSERVE', score: 70, riskScore: 30, dataConfidenceScore: 80, blockers: [] },
     ];
     const research = fundamentalService.rankResearchWatchlist([
       ...approved,

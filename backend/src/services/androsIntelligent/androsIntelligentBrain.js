@@ -13,7 +13,11 @@ import {
   classifyAndrosIntelligentEvents,
   classifyAndrosIntelligentStateTransitions
 } from './androsIntelligentEventClassifier.js';
-import { getAndrosMovementThresholds } from './androsIntelligentConfig.js';
+import {
+  ANDROS_HISTORY_VERSIONS,
+  getAndrosMovementThresholds,
+  timeframeToMs
+} from './androsIntelligentConfig.js';
 
 const TF_WEIGHT = { '1m': 1, '5m': 2, '15m': 3, '1h': 4, '4h': 5, '1d': 6 };
 
@@ -87,11 +91,21 @@ export function buildAndrosIntelligentSnapshot({ market, symbol, candlesByTimefr
   }
 
   const primary = timeframes[primaryTimeframe] || timeframes['15m'] || Object.values(timeframes)[0] || {};
+  const primaryCandle = primary?.ohlcv || null;
+  const anchorOpenTime = numberOrNull(primaryCandle?.openTime || primaryCandle?.time);
+  const anchorCloseTime = anchorOpenTime == null ? null : anchorOpenTime + timeframeToMs(primaryTimeframe);
+
   return {
     market,
     symbol,
     timestamp,
+    observedAt: timestamp,
     primaryTimeframe,
+    anchorCandleOpenTime: anchorOpenTime == null ? null : new Date(anchorOpenTime),
+    anchorCandleCloseTime: anchorCloseTime == null ? null : new Date(anchorCloseTime),
+    dataUsedUntil: anchorCloseTime == null ? null : new Date(anchorCloseTime),
+    schemaVersion: ANDROS_HISTORY_VERSIONS.snapshotSchema,
+    indicatorSetVersion: ANDROS_HISTORY_VERSIONS.indicatorSet,
     timeframes,
     liquidity: {
       proxyVolume: primary.volume ?? null,
@@ -177,41 +191,44 @@ export function detectAndrosIntelligentObservations(snapshot, previousSnapshot =
 
 export function evaluateAndrosIntelligentOutcome(observation, futureCandles, options = {}) {
   const candles = Array.isArray(futureCandles) ? futureCandles : [];
-  if (!observation || candles.length < 2) return null;
+  const requestedHorizon = Math.max(2, Number(options.afterCandles || 5));
+  if (!observation || candles.length < requestedHorizon) return null;
   const startPrice = Number(observation.price);
   if (!Number.isFinite(startPrice) || startPrice <= 0) return null;
 
-  const after = candles[Math.min(candles.length - 1, Number(options.afterCandles || 5))];
+  const horizon = candles.slice(0, requestedHorizon);
+  const after = horizon.at(-1);
   const priceAfter = Number(after?.close);
   if (!Number.isFinite(priceAfter)) return null;
 
-  const highs = candles.map(c => Number(c.high)).filter(Number.isFinite);
-  const lows = candles.map(c => Number(c.low)).filter(Number.isFinite);
+  const highs = horizon.map(c => Number(c.high)).filter(Number.isFinite);
+  const lows = horizon.map(c => Number(c.low)).filter(Number.isFinite);
   const maxUpPct = ((Math.max(...highs) - startPrice) / startPrice) * 100;
   const maxDownPct = ((Math.min(...lows) - startPrice) / startPrice) * 100;
   const movePct = ((priceAfter - startPrice) / startPrice) * 100;
   const type = String(observation.eventType || '');
-  const expected = expectedDirectionForEvent(type);
+  const expected = observation.expectedDirection || expectedDirectionForEvent(type);
   const threshold = Number(options.confirmThresholdPct || getAndrosMovementThresholds(observation.market).confirmThresholdPct);
 
-  let confirmed = false;
-  let failed = false;
-  let inconclusive = false;
-  if (expected === 'down') {
-    confirmed = movePct <= -threshold || maxDownPct <= -threshold;
-    failed = movePct >= threshold;
-  } else if (expected === 'up') {
-    confirmed = movePct >= threshold || maxUpPct >= threshold;
-    failed = movePct <= -threshold;
-  } else {
-    inconclusive = Math.abs(movePct) < threshold;
-    confirmed = !inconclusive && type.includes('volatility') && Math.abs(movePct) >= threshold;
+  const directionalResult = resolveDirectionalOutcome({ expected, horizon, startPrice, threshold });
+  let confirmed = directionalResult === 'confirmed';
+  let failed = directionalResult === 'failed';
+  let inconclusive = directionalResult === 'inconclusive';
+  if (expected === 'neutral') {
+    confirmed = type.includes('volatility') && Math.abs(movePct) >= threshold;
+    failed = false;
+    inconclusive = !confirmed;
   }
-  if (!confirmed && !failed && !inconclusive) inconclusive = true;
 
   return {
-    evaluatedAfterCandles: candles.length,
-    evaluatedAfterMinutes: null,
+    schemaVersion: 'ANDROS_OUTCOME_V2',
+    outcomePolicyVersion: ANDROS_HISTORY_VERSIONS.outcomePolicy,
+    expectedDirection: expected,
+    anchorCandleOpenTime: observation.anchorCandleOpenTime || null,
+    anchorCandleCloseTime: observation.anchorCandleCloseTime || null,
+    dataUsedUntil: resolveCandleCloseTime(after, observation?.primaryTimeframe),
+    evaluatedAfterCandles: horizon.length,
+    evaluatedAfterMinutes: resolveEvaluatedMinutes(observation, after, horizon.length),
     priceAtObservation: startPrice,
     priceAfter,
     movePct,
@@ -222,6 +239,42 @@ export function evaluateAndrosIntelligentOutcome(observation, futureCandles, opt
     inconclusive,
     outcomeLabel: confirmed ? `${type}_confirmed` : failed ? `${type}_failed` : `${type}_inconclusive`
   };
+}
+
+export function selectAndrosFutureCandles(observation, candles, limit = 10) {
+  const anchorOpenTime = new Date(observation?.anchorCandleOpenTime || 0).getTime();
+  const anchorCloseTime = new Date(observation?.anchorCandleCloseTime || 0).getTime();
+  const fallbackObservationTime = new Date(observation?.timestamp || 0).getTime();
+  const futureBoundary = Number.isFinite(anchorCloseTime) && anchorCloseTime > 0
+    ? anchorCloseTime
+    : Number.isFinite(anchorOpenTime) && anchorOpenTime > 0
+      ? anchorOpenTime + timeframeToMs(observation?.primaryTimeframe)
+      : fallbackObservationTime;
+
+  return (Array.isArray(candles) ? candles : [])
+    .filter(candle => candle?.isClosed !== false && Number(candle?.openTime || candle?.time) >= futureBoundary)
+    .sort((left, right) => Number(left?.openTime || left?.time) - Number(right?.openTime || right?.time))
+    .slice(0, Math.max(1, Number(limit || 10)));
+}
+
+function resolveDirectionalOutcome({ expected, horizon, startPrice, threshold }) {
+  if (!['up', 'down'].includes(expected)) return 'inconclusive';
+  for (const candle of horizon) {
+    const high = Number(candle?.high);
+    const low = Number(candle?.low);
+    if (!Number.isFinite(high) || !Number.isFinite(low)) continue;
+    const favorable = expected === 'up'
+      ? high >= startPrice * (1 + threshold / 100)
+      : low <= startPrice * (1 - threshold / 100);
+    const adverse = expected === 'up'
+      ? low <= startPrice * (1 - threshold / 100)
+      : high >= startPrice * (1 + threshold / 100);
+    // OHLC nao prova a ordem intrabar quando ambos extremos sao tocados.
+    if (favorable && adverse) return 'inconclusive';
+    if (favorable) return 'confirmed';
+    if (adverse) return 'failed';
+  }
+  return 'inconclusive';
 }
 
 export function classifyLearnedPatternConfidence(occurrences, confirmationRate) {
@@ -330,10 +383,20 @@ function buildObservation(snapshot, eventType, price, confidenceInitial, hypothe
     market: snapshot.market,
     symbol: snapshot.symbol,
     timestamp: snapshot.timestamp,
+    observedAt: snapshot.observedAt || snapshot.timestamp,
+    anchorCandleOpenTime: snapshot.anchorCandleOpenTime || primary?.ohlcv?.openTime || null,
+    anchorCandleCloseTime: snapshot.anchorCandleCloseTime || null,
+    dataUsedUntil: snapshot.dataUsedUntil || snapshot.anchorCandleCloseTime || null,
     primaryTimeframe: snapshot.primaryTimeframe,
     timeframesAnalyzed: Object.keys(snapshot.timeframes || {}),
     eventType,
+    expectedDirection: expectedDirectionForEvent(eventType),
+    regime: inferObservationRegime(primary),
     phase: 'during',
+    status: 'open',
+    outcomeId: null,
+    schemaVersion: ANDROS_HISTORY_VERSIONS.observationSchema,
+    indicatorSetVersion: ANDROS_HISTORY_VERSIONS.indicatorSet,
     price,
     hypothesis,
     evidence: {
@@ -356,6 +419,38 @@ function buildObservation(snapshot, eventType, price, confidenceInitial, hypothe
     },
     confidenceInitial
   };
+}
+
+function inferObservationRegime(primary = {}) {
+  if (primary.trend === 'range') return 'range';
+  if (primary.volatility === 'expanding') return 'high_volatility';
+  if (primary.volatility === 'compressed') return 'low_volatility';
+  if (/bullish/.test(String(primary.trend))) return 'bullish_trend';
+  if (/bearish/.test(String(primary.trend))) return 'bearish_trend';
+  return 'mixed';
+}
+
+function resolveEvaluatedMinutes(observation, after, horizonLength) {
+  const anchorClose = new Date(observation?.anchorCandleCloseTime || 0).getTime();
+  const afterClose = Number(resolveCandleCloseTime(after, observation?.primaryTimeframe) || 0);
+  if (Number.isFinite(anchorClose) && anchorClose > 0 && Number.isFinite(afterClose) && afterClose > anchorClose) {
+    return Math.round((afterClose - anchorClose) / 60_000);
+  }
+  const duration = timeframeToMs(observation?.primaryTimeframe);
+  return Number.isFinite(duration) ? Math.round((duration * horizonLength) / 60_000) : null;
+}
+
+function resolveCandleCloseTime(candle, timeframe) {
+  const explicit = Number(candle?.closeTime || 0);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const openTime = Number(candle?.openTime || candle?.time || 0);
+  if (!Number.isFinite(openTime) || openTime <= 0) return null;
+  return openTime + timeframeToMs(timeframe);
+}
+
+function numberOrNull(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function dedupeEvents(events) {

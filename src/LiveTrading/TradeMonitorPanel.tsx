@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, RefreshCw, ShieldCheck, TrendingUp } from 'lucide-react';
+import { AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { authFetch, getApiBaseUrl } from '../lib/exchange-hub-api';
 import { formatAssetPrice } from '../lib/price-format';
+import { getUserFacingDecisionReason, getUserFacingErrorMessage } from '../lib/public-messages';
 
 interface MonitorSignal {
   key: string;
@@ -54,20 +55,17 @@ interface TradeMonitorPanelProps {
   compact?: boolean;
 }
 
-const pct = (value?: number) => `${Math.round(Number(value || 0))}%`;
-
-const scoreColor = (score: number) => {
-  if (score >= 80) return 'text-emerald-300';
-  if (score >= 60) return 'text-sky-300';
-  if (score >= 40) return 'text-amber-300';
-  return 'text-red-300';
-};
-
-const barColor = (score: number) => {
-  if (score >= 80) return 'bg-emerald-400';
-  if (score >= 60) return 'bg-sky-400';
-  if (score >= 40) return 'bg-amber-400';
-  return 'bg-red-400';
+const publicTradeState = (state?: string) => {
+  const labels: Record<string, string> = {
+    FORTE: 'Estrutura favorável no momento',
+    SAUDAVEL: 'Estrutura preservada',
+    ENFRAQUECENDO: 'Atenção: estrutura perdendo força',
+    'ALTO RISCO': 'Risco elevado',
+    'REVERSAO PROVAVEL': 'Sinais de possível reversão',
+    'DADOS INSUFICIENTES': 'Aguardando dados suficientes',
+  };
+  const normalized = String(state || '').trim().toUpperCase();
+  return labels[normalized] || 'Acompanhamento em andamento';
 };
 
 const formatPrice = (value?: number) => {
@@ -101,14 +99,14 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
         });
         const data = await response.json();
         if (!response.ok || data.success === false) {
-          throw new Error(data.error || 'Falha ao buscar TradeMonitorEngine.');
+          throw new Error(data.error || 'Falha ao atualizar o acompanhamento.');
         }
         if (active) {
           setTrades(Array.isArray(data.trades) ? data.trades : []);
           setError(null);
         }
-      } catch (err: any) {
-        if (active) setError(err?.message || 'Falha ao buscar TradeMonitorEngine.');
+      } catch (err: unknown) {
+        if (active) setError(getUserFacingErrorMessage(err, 'Não foi possível atualizar o acompanhamento agora.'));
       } finally {
         if (active) setLoading(false);
       }
@@ -148,10 +146,10 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
           prevTrades.map(t => t.id === tradeId ? { ...t, autoManage: newVal } : t)
         );
       } else {
-        console.error('Falha ao alternar gestão de stops:', data.error);
+        setError(getUserFacingErrorMessage(data.error, 'Não foi possível atualizar a gestão de risco.'));
       }
     } catch (err) {
-      console.error('Erro de conexão ao alternar gestão de stops:', err);
+      setError(getUserFacingErrorMessage(err, 'Não foi possível atualizar a gestão de risco agora.'));
     }
   };
 
@@ -167,12 +165,12 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
         <div className="flex min-w-0 items-center gap-2">
           <ShieldCheck size={16} className="shrink-0 text-primary" />
           <h3 className="truncate text-[10px] font-black uppercase tracking-[0.24em] text-white">
-            Nexus Trade Monitor
+            Acompanhamento de operações
           </h3>
         </div>
         <div className="flex shrink-0 items-center gap-2 text-[9px] font-bold uppercase tracking-widest text-white/35">
           <RefreshCw size={12} className={cn(loading && "animate-spin")} />
-          15s
+          Atualização automática
         </div>
       </div>
 
@@ -184,20 +182,21 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
 
       {!error && orderedTrades.length === 0 && (
         <div className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-[11px] font-semibold text-white/45">
-          {loading ? 'Carregando leitura dos trades...' : 'Nenhum trade aberto monitorado agora.'}
+          {loading ? 'Carregando acompanhamento...' : 'Nenhuma operação aberta para acompanhar.'}
         </div>
       )}
 
       <div className="space-y-3">
         {orderedTrades.map((trade) => {
           const monitor = trade.monitor || {};
-          const score = Number(monitor.healthScore ?? 0);
-          const state = monitor.state || 'Aguardando leitura';
-          const reversal = Number(monitor.reversalProbability ?? 0);
-          const continuation = Number(monitor.continuationProbability ?? 0);
-          const trendStrength = Number(monitor.trendStrength ?? 0);
-          const reason = monitor.protectionReason || monitor.summary || 'Aguardando primeira leitura do motor.';
+          const state = publicTradeState(monitor.state);
+          const reason = getUserFacingDecisionReason(
+            monitor.protectionReason || monitor.summary,
+            'Acompanhe o preço e respeite o stop definido no plano.'
+          );
           const topSignals = (monitor.reversalSignals?.length ? monitor.reversalSignals : monitor.continuationSignals || []).slice(0, 3);
+          const currentPrice = Number(monitor.currentPrice);
+          const rMultiple = Number(monitor.rMultiple);
 
           return (
             <article key={trade.id} className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
@@ -208,57 +207,39 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
                       "rounded-md px-2 py-1 text-[9px] font-black uppercase tracking-widest",
                       trade.type === 'LONG' ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"
                     )}>
-                      {trade.type}
+                      {trade.type === 'LONG' ? 'Compra' : 'Venda'}
                     </span>
                     <span className="truncate font-mono text-xs font-black text-white">{trade.symbol}</span>
                     {trade.isManual && (
                       <span className="rounded bg-indigo-500/15 text-indigo-300 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest animate-pulse shrink-0">
-                        MANUAL
+                        Manual
                       </span>
                     )}
                   </div>
                   <p className="mt-1 text-[10px] font-semibold uppercase tracking-widest text-white/35">
-                    {trade.mode} | Entrada {formatPrice(trade.entryPrice)} | SL {formatPrice(trade.stopLoss)}
+                    {trade.mode === 'REAL' ? 'Conta real' : 'Simulação'} | Entrada {formatPrice(trade.entryPrice)} | Stop loss {formatPrice(trade.stopLoss)}
                   </p>
                   <p className="mt-1 text-[10px] font-semibold uppercase tracking-widest text-white/25">
-                    TP1 {formatPrice(trade.takeProfit)} | TP2 {formatPrice(trade.takeProfit2)} | TP3 {formatPrice(trade.takeProfit3)}
+                    Alvo 1 {formatPrice(trade.takeProfit)} | Alvo 2 {formatPrice(trade.takeProfit2)} | Alvo 3 {formatPrice(trade.takeProfit3)}
                   </p>
                 </div>
-                <div className="text-right">
-                  <p className={cn("text-2xl font-black leading-none", scoreColor(score))}>{score || '--'}</p>
-                  <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">Health</p>
-                </div>
               </div>
 
-              <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
-                <div className={cn("h-full rounded-full transition-all", barColor(score))} style={{ width: `${Math.max(4, score)}%` }} />
-              </div>
-
-              <div className="mt-4 grid grid-cols-3 gap-2">
+              <div className="mt-4 grid grid-cols-2 gap-2">
                 <div className={metricClass}>
-                  <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white/35">
-                    <AlertTriangle size={11} /> Reversao
-                  </div>
-                  <p className={cn("mt-2 text-sm font-black", reversal >= 70 ? "text-red-300" : "text-white")}>{pct(reversal)}</p>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Preço atual</p>
+                  <p className="mt-2 text-sm font-black text-white">{Number.isFinite(currentPrice) ? formatPrice(currentPrice) : 'Aguardando atualização'}</p>
                 </div>
                 <div className={metricClass}>
-                  <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white/35">
-                    <TrendingUp size={11} /> Continuacao
-                  </div>
-                  <p className={cn("mt-2 text-sm font-black", continuation >= 70 ? "text-emerald-300" : "text-white")}>{pct(continuation)}</p>
-                </div>
-                <div className={metricClass}>
-                  <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white/35">
-                    <Activity size={11} /> Tendencia
-                  </div>
-                  <p className="mt-2 text-sm font-black text-white">{pct(trendStrength)}</p>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Resultado atual</p>
+                  <p className="mt-2 text-sm font-black text-white">{Number.isFinite(rMultiple) ? `${rMultiple >= 0 ? '+' : ''}${rMultiple.toFixed(2)}R` : 'Aguardando atualização'}</p>
                 </div>
               </div>
 
               <div className="mt-3 rounded-lg border border-white/10 bg-black/25 p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Estado do trade</p>
-                  <p className={cn("text-[10px] font-black uppercase tracking-widest", scoreColor(score))}>{state}</p>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Leitura da operação</p>
+                  <p className={cn("text-[10px] font-black uppercase tracking-widest", /risco|atenção|reversão/i.test(state) ? 'text-amber-300' : 'text-emerald-300')}>{state}</p>
                 </div>
                 <p className="mt-2 text-[11px] font-semibold leading-relaxed text-white/70">{reason}</p>
               </div>
@@ -267,7 +248,7 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
                 <div className="mt-3 flex flex-wrap gap-2">
                   {topSignals.map((item) => (
                     <span key={`${trade.id}-${item.key}`} className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-white/45">
-                      {item.label}
+                      {getUserFacingDecisionReason(item.label, 'Fator técnico acompanhado')}
                     </span>
                   ))}
                 </div>
@@ -276,10 +257,10 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
               <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-3">
                 <div className="flex flex-col">
                   <span className="text-[9px] font-black uppercase tracking-widest text-white/50">
-                    Gestão de Stops pelo Nexus
+                    Gestão de stop loss pelo Nexus
                   </span>
                   <span className="text-[8px] text-white/30 font-medium">
-                    {trade.autoManage !== false ? 'Nexus gerencia ativamente' : 'Nexus apenas monitora'}
+                    {trade.autoManage !== false ? 'Gestão automática ativa' : 'Somente monitoramento'}
                   </span>
                 </div>
                 <button

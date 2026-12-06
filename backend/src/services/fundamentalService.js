@@ -1,6 +1,8 @@
 import axios from 'axios';
 import logger from '../utils/logger.js';
-import { geminiService } from './analysis/geminiService.js';
+import { aiProvider } from './ai/aiProvider.js';
+import { CoinPaprikaProvider } from './external/marketDataProvider.js';
+import { providerMetrics } from './observability/providerMetrics.js';
 import { FundamentalSnapshot } from '../models/FundamentalSnapshot.js';
 
 /**
@@ -30,6 +32,26 @@ const DISCOVERY_EXCLUDED_SYMBOLS = new Set([
 const DISCOVERY_EXCLUDED_NAME_PATTERN = /\b(stable|usd|gold|tether|wrapped|bridged|staked|liquid staking|leveraged|bull|bear|2x|3x|meme|dog|cat|inu)\b/i;
 const DISCOVERY_MIN_MARKET_CAP = 25_000_000;
 const DISCOVERY_MAX_MARKET_CAP = 3_000_000_000;
+
+const providerFromUrl = (url) => {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host.includes('coingecko')) return 'coingecko';
+    if (host.includes('dexscreener')) return 'dexscreener';
+    if (host.includes('binance')) return 'binance';
+    if (host.includes('llama')) return 'defillama';
+    if (host.includes('dropstab')) return 'dropstab';
+    if (host.includes('goplus')) return 'goplus';
+    if (host.includes('coinpaprika')) return 'coinpaprika';
+    if (host.includes('cryptorank')) return 'cryptorank';
+    if (host.includes('foundico')) return 'foundico';
+    if (host.includes('apify')) return 'apify';
+    if (host.includes('geckoterminal')) return 'geckoterminal';
+    return host || 'external';
+  } catch {
+    return 'external';
+  }
+};
 
 const MATURE_L1_WHITELIST = new Set([
   'BTC', 'ETH', 'SOL', 'BNB', 'ADA', 'AVAX', 'DOT', 'NEAR', 'ATOM',
@@ -140,6 +162,11 @@ const COIN_ID_MAP = {
   'mina': { id: 'mina-protocol', symbol: 'mina', name: 'Mina Protocol' },
 };
 
+function hasCuratedIdentity(symbol, identity) {
+  const curated = COIN_ID_MAP[String(symbol || '').toLowerCase()];
+  return Boolean(curated && identity?.status === 'confirmed' && identity.coinGeckoId === curated.id);
+}
+
 const DEFILLAMA_CURATED_SLUGS = {
   AAVE: ['aave-v3', 'aave-v2'],
   UNI: ['uniswap-v3', 'uniswap-v2'],
@@ -170,6 +197,9 @@ class FundamentalService {
     this.dropstabUnlocksCache = null;
     this.discoveryMarketCache = null;
     this.discoveryAuditCursor = 0;
+    this.marketDataProvider = new CoinPaprikaProvider({
+      fetchJson: (...args) => this.fetchJson(...args),
+    });
     this.CACHE_TTL = 30 * 60 * 1000; // 30 minutes
     this.SLOW_FUNDAMENTAL_TTL = 6 * 60 * 60 * 1000; // 6 hours
   }
@@ -191,6 +221,7 @@ class FundamentalService {
   translateMissingCode(code) {
     const map = {
       'coingecko_detail_unavailable': 'Dados de perfil detalhados indisponíveis no CoinGecko.',
+      'market_data_fallback_used': 'Dados básicos vieram do fallback CoinPaprika; confirme a cobertura em fonte primária.',
       'official_website_unverified': 'Website oficial não pôde ser verificado de forma confiável.',
       'whitepaper_unavailable': 'Documento técnico (whitepaper) não encontrado nas fontes consultadas.',
       'token_allocation_unavailable': 'Gráfico de alocação/distribuição de tokens indisponível nas fontes públicas.',
@@ -212,14 +243,22 @@ class FundamentalService {
   }
 
   async fetchJson(url, timeoutMs = 10000, extraHeaders = {}) {
+    const provider = providerFromUrl(url);
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      const started = Date.now();
       try {
         const res = await axios.get(url, {
           timeout: timeoutMs,
           headers: { 'Accept': 'application/json', ...extraHeaders }
         });
+        providerMetrics.recordRequest(provider, { ok: true, latencyMs: Date.now() - started, statusCode: res.status });
         return res.data;
       } catch (e) {
+        providerMetrics.recordRequest(provider, {
+          latencyMs: Date.now() - started,
+          statusCode: e.response?.status,
+          timeout: e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT',
+        });
         if (e.response?.status === 429) {
           logger.warn(`[Fundamental] Rate limited on ${url}${attempt === 0 ? '; retrying once' : ''}`);
           if (attempt === 0) {
@@ -240,8 +279,10 @@ class FundamentalService {
     const key = String(query || '').trim().toLowerCase();
     const cached = this.coinSearchCache.get(key);
     if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
+      providerMetrics.recordCacheHit('coingecko');
       return cached.data;
     }
+    providerMetrics.recordCacheMiss('coingecko');
 
     // Curated aliases are the safest way to resolve common symbols.
     const staticEntry = COIN_ID_MAP[key];
@@ -301,6 +342,11 @@ class FundamentalService {
       return found;
     }
 
+    const fallback = await this.marketDataProvider.resolve(query);
+    if (fallback) {
+      this.coinSearchCache.set(key, { timestamp: Date.now(), data: fallback });
+      return fallback;
+    }
     return null;
   }
 
@@ -335,7 +381,8 @@ class FundamentalService {
     const assetPlatformId = detail?.asset_platform_id || null;
     const primaryContract = contracts.find((item) => item.platform === assetPlatformId) || contracts[0] || null;
     const symbol = String(coinRef?.symbol || '').toUpperCase();
-    const nativeChain = contracts.length === 0 ? (NATIVE_DEX_CHAINS[symbol] || null) : null;
+    const isKnownNative = Boolean(MATURE_L1_WHITELIST.has(symbol) && COIN_ID_MAP[symbol.toLowerCase()]?.id === coinRef?.id && coinRef?.provider !== 'coinpaprika');
+    const nativeChain = contracts.length === 0 && isKnownNative ? (NATIVE_DEX_CHAINS[symbol] || null) : null;
 
     return {
       coinGeckoId: coinRef?.id || null,
@@ -347,7 +394,7 @@ class FundamentalService {
       primaryContract,
       contracts,
       nativeChain,
-      status: coinRef?.id && (contracts.length > 0 || MATURE_L1_WHITELIST.has(symbol))
+      status: coinRef?.id && (contracts.length > 0 || isKnownNative)
         ? 'confirmed'
         : 'limited',
     };
@@ -363,7 +410,6 @@ class FundamentalService {
     if (!identity) return false;
     const pairChain = String(pair?.chainId || '').toLowerCase();
     const baseAddress = String(pair?.baseToken?.address || '').trim();
-    const baseSymbol = String(pair?.baseToken?.symbol || '').toUpperCase();
 
     if (identity.contracts?.length) {
       return identity.contracts.some((contract) => {
@@ -373,9 +419,8 @@ class FundamentalService {
       });
     }
 
-    return Boolean(identity.nativeChain)
-      && pairChain === identity.nativeChain
-      && baseSymbol === identity.symbol;
+    // Uma rede e um ticker não identificam de forma única o contrato negociado.
+    return false;
   }
 
   async fetchDexScreener(identity) {
@@ -401,8 +446,10 @@ class FundamentalService {
     const cacheKey = `${id}:${days}`;
     const cached = this.priceHistoryCache.get(cacheKey);
     if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
+      providerMetrics.recordCacheHit('coingecko');
       return cached.data;
     }
+    providerMetrics.recordCacheMiss('coingecko');
     const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
     const prices = data?.prices?.map((p) => p[1]) ?? null;
     if (prices) this.priceHistoryCache.set(cacheKey, { timestamp: Date.now(), data: prices });
@@ -414,18 +461,27 @@ class FundamentalService {
     if (!normalizedIds.length) return {};
     const cacheKey = normalizedIds.sort().join(',');
     const cached = this.simplePriceCache.get(cacheKey);
-    if (cached && (Date.now() - cached.timestamp < 15 * 60 * 1000)) return cached.data;
+    if (cached && (Date.now() - cached.timestamp < 15 * 60 * 1000)) {
+      providerMetrics.recordCacheHit('coingecko');
+      return cached.data;
+    }
+    providerMetrics.recordCacheMiss('coingecko');
 
     const data = await this.fetchJson(
       `${COINGECKO_BASE}/simple/price?ids=${encodeURIComponent(cacheKey)}&vs_currencies=usd&include_24hr_change=true`,
       12000
     );
     const prices = {};
+    const optionalPriceNumber = (value) => {
+      if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
     for (const id of normalizedIds) {
       const item = data?.[id];
       prices[id] = {
-        price: Number.isFinite(Number(item?.usd)) ? Number(item.usd) : null,
-        change24h: Number.isFinite(Number(item?.usd_24h_change)) ? Number(item.usd_24h_change) : null
+        price: optionalPriceNumber(item?.usd),
+        change24h: optionalPriceNumber(item?.usd_24h_change)
       };
     }
     this.simplePriceCache.set(cacheKey, { timestamp: Date.now(), data: prices });
@@ -435,7 +491,11 @@ class FundamentalService {
   async fetchMarketHistory(id, days = 90) {
     const cacheKey = `${id}:${days}:market`;
     const cached = this.marketHistoryCache.get(cacheKey);
-    if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) return cached.data;
+    if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
+      providerMetrics.recordCacheHit('coingecko');
+      return cached.data;
+    }
+    providerMetrics.recordCacheMiss('coingecko');
     const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
     if (!data) return null;
     const normalized = {
@@ -448,14 +508,24 @@ class FundamentalService {
     return normalized;
   }
 
-  async fetchCoinDetail(id) {
+  async fetchCoinDetail(id, coinRef = null) {
     const cached = this.coinDetailCache.get(id);
     if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
+      providerMetrics.recordCacheHit(cached.data?._providerMeta?.provider || 'coingecko');
       return cached.data;
     }
+    providerMetrics.recordCacheMiss(coinRef?.provider || 'coingecko');
+    if (coinRef?.provider === 'coinpaprika') {
+      const fallbackDetail = await this.marketDataProvider.fetchDetail(coinRef);
+      if (fallbackDetail) this.coinDetailCache.set(id, { timestamp: Date.now(), data: fallbackDetail });
+      return fallbackDetail;
+    }
     const detail = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}?localization=false&tickers=true&market_data=true&community_data=true&developer_data=true`);
-    if (detail) this.coinDetailCache.set(id, { timestamp: Date.now(), data: detail });
-    return detail;
+    if (detail) {
+      this.coinDetailCache.set(id, { timestamp: Date.now(), data: detail });
+      return detail;
+    }
+    return null;
   }
 
   selectDiscoveryMarketCandidates(markets = [], limit = 12) {
@@ -612,8 +682,10 @@ class FundamentalService {
     const cacheKey = `${normalizedQuery.toLowerCase()}:${lightMode ? 'light' : 'full'}`;
     const cached = this.cache.get(cacheKey);
     if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
+      providerMetrics.recordCacheHit('fundamental_service');
       return cached.data;
     }
+    providerMetrics.recordCacheMiss('fundamental_service');
 
     logger.info(`[Fundamental] Analisando moeda: ${normalizedQuery}`);
     const suppliedCoinRef = options.coinRef?.id
@@ -622,25 +694,29 @@ class FundamentalService {
           symbol: options.coinRef.symbol,
           name: options.coinRef.name,
           market_cap_rank: options.coinRef.marketCapRank,
+          provider: options.coinRef.provider || 'coingecko',
+          fallbackUsed: options.coinRef.fallbackUsed === true,
+          isEstimated: options.coinRef.isEstimated === true,
           resolution: 'discovery_market_universe',
         }
       : null;
     const coinRef = suppliedCoinRef || await this.findCoinId(normalizedQuery);
-    if (!coinRef) throw new Error(`Moeda "${normalizedQuery}" nao encontrada no CoinGecko.`);
+    if (!coinRef) throw new Error(`Moeda "${normalizedQuery}" nao encontrada nas fontes de mercado configuradas.`);
 
-    const detail = await this.fetchCoinDetail(coinRef.id);
+    const detail = await this.fetchCoinDetail(coinRef.id, coinRef);
     if (!detail) {
-      const error = new Error(`Nao foi possivel confirmar a identidade de "${normalizedQuery}" no CoinGecko.`);
+      const error = new Error(`Nao foi possivel confirmar a identidade de "${normalizedQuery}" nas fontes de mercado configuradas.`);
       error.code = 'ASSET_IDENTITY_UNAVAILABLE';
       error.statusCode = 503;
       throw error;
     }
     const canonicalIdentity = this.buildCanonicalIdentity(coinRef, detail);
 
+    const usingMarketFallback = coinRef.provider === 'coinpaprika' || detail?._providerMeta?.provider === 'coinpaprika';
     const [dexPairs, btcHistory, ethHistory, futuresData] = await Promise.all([
       this.fetchDexScreener(canonicalIdentity),
-      lightMode ? null : this.fetchPriceHistory("bitcoin", 7),
-      lightMode ? null : this.fetchPriceHistory("ethereum", 7),
+      lightMode || usingMarketFallback ? null : this.fetchPriceHistory("bitcoin", 7),
+      lightMode || usingMarketFallback ? null : this.fetchPriceHistory("ethereum", 7),
       lightMode ? { oi: null, oiChange: null, funding: null } : this.fetchBinanceFuturesData(coinRef.symbol),
     ]);
 
@@ -662,7 +738,7 @@ class FundamentalService {
     }
 
     const [marketHistory, protocolMetrics, unlockData] = await Promise.all([
-      this.fetchMarketHistory(coinRef.id, 90),
+      usingMarketFallback ? null : this.fetchMarketHistory(coinRef.id, 90),
       this.fetchDefiLlamaMetrics(coinRef, detail),
       this.fetchDropstabUnlockData(coinRef.symbol, coinRef.name)
     ]);
@@ -691,6 +767,7 @@ class FundamentalService {
       dexPairs,
       goplusData,
       audit,
+      dataProvider: result.marketDataProvider,
       contractAddress,
       canonicalIdentity,
       protocolMetrics,
@@ -707,16 +784,28 @@ class FundamentalService {
     const fundamentalV2 = this.buildFundamentalV2({ ...scoredBase, score, dataQuality }, marketHistory, priorSnapshots);
     const holdAssessment = this.buildHoldAssessment({ ...scoredBase, score, dataQuality, fundamentalV2 });
     const holdTiming = this.buildHoldTiming({ ...scoredBase, score, dataQuality, holdAssessment });
+    const publicVerdictCopy = {
+      BLOCKED: { label: 'Risco estrutural a esclarecer', summary: 'Foi identificado um fator de risco que precisa ser verificado antes de qualquer decisão.' },
+      INSUFFICIENT_DATA: { label: 'Dados insuficientes', summary: 'A cobertura atual não permite uma conclusão fundamental responsável.' },
+      STRONG_ATTRACTIVE: { label: 'Evidências para pesquisa adicional', summary: 'Os dados disponíveis justificam aprofundar a pesquisa; não indicam retorno futuro.' },
+      STRONG_EXPENSIVE: { label: 'Valuation exige cautela', summary: 'A leitura relativa de valuation pede cautela e comparação com dados atuais.' },
+      GROWING_SPECULATIVE: { label: 'Crescimento com riscos a revisar', summary: 'Há sinais de atividade, mas também riscos e lacunas que precisam ser avaliados.' },
+      WATCH: { label: 'Acompanhar e pesquisar', summary: 'Há pontos relevantes para acompanhar, mas faltam evidências para uma conclusão firme.' },
+      WEAK: { label: 'Evidências favoráveis limitadas', summary: 'Os dados reunidos não sustentam uma conclusão favorável de longo prazo neste momento.' },
+    }[({ AVOID: 'BLOCKED', INSUFFICIENT_DATA: 'INSUFFICIENT_DATA', RESEARCH_CANDIDATE: 'STRONG_ATTRACTIVE', HIGH_RISK_OBSERVE: 'GROWING_SPECULATIVE', NOT_ELIGIBLE: 'WEAK', OBSERVE: 'WATCH' })[holdAssessment.eligibility]] || { label: 'Em análise', summary: 'Revise as métricas, os riscos e as fontes disponíveis antes de decidir.' };
 
     const finalResult = {
       ...scoredBase,
       score,
       conclusion: {
         ...scoredBase.conclusion,
-        tipoAtivo: fundamentalV2.verdict.label,
-        resumo: fundamentalV2.verdict.summary,
+        tipoAtivo: publicVerdictCopy.label,
+        resumo: publicVerdictCopy.summary,
         estrategia: holdAssessment.recommendation,
         confiancaAnalise: holdAssessment.confidence,
+        porQueComprarAgora: null,
+        potencialUpside: null,
+        projecaoCenario: null,
       },
       canonicalIdentity,
       sourceLedger: this.buildSourceLedger({ ...scoredBase, canonicalIdentity }),
@@ -738,9 +827,12 @@ class FundamentalService {
       if (!data) return null;
 
       const toNumber = (value) => {
+        if (typeof value !== 'number' && typeof value !== 'string') return null;
+        if (typeof value === 'string' && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())) return null;
         const n = Number(value);
         return Number.isFinite(n) ? n : null;
       };
+      const flag = (value) => value === '1' || value === 1 ? true : value === '0' || value === 0 ? false : null;
       const toPercent = (value) => {
         const n = toNumber(value);
         if (n === null) return null;
@@ -748,8 +840,22 @@ class FundamentalService {
       };
       const holderList = Array.isArray(data.holders) ? data.holders : [];
       const top10HolderPercent = toPercent(data.top_10_holder_rate)
-        ?? holderList.slice(0, 10).reduce((sum, holder) => sum + (toPercent(holder.percent) || 0), 0);
+        ?? (holderList.length > 0 && holderList.slice(0, 10).every((holder) => toPercent(holder.percent) !== null)
+          ? holderList.slice(0, 10).reduce((sum, holder) => sum + toPercent(holder.percent), 0) : null);
       const holderCount = toNumber(data.holder_count);
+      const validTax = (value) => {
+        const parsed = toNumber(value);
+        return parsed !== null && parsed >= 0 && parsed <= 1 ? parsed : null;
+      };
+      const buyTax = validTax(data.buy_tax);
+      const sellTax = validTax(data.sell_tax);
+      const honeypot = flag(data.is_honeypot);
+      const cannotSell = flag(data.cannot_sell_all);
+      // GoPlus Token Security does not document an is_transferable field.
+      const transferable = null;
+      const criticalKnown = honeypot !== null && cannotSell !== null && transferable !== null && buyTax !== null && sellTax !== null;
+      const criticalRisk = honeypot === true || cannotSell === true || transferable === false || buyTax >= 0.1 || sellTax >= 0.1;
+      const ownerAddress = typeof data.owner_address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(data.owner_address) ? data.owner_address : null;
       const warningFlags = [
         data.is_honeypot === '1' ? 'HONEYPOT' : null,
         data.cannot_sell_all === '1' ? 'CANNOT_SELL_ALL' : null,
@@ -760,22 +866,23 @@ class FundamentalService {
         data.hidden_owner === '1' ? 'HIDDEN_OWNER' : null,
         data.selfdestruct === '1' ? 'SELFDESTRUCT' : null,
         data.external_call === '1' ? 'EXTERNAL_CALL' : null,
-        parseFloat(data.buy_tax || '0') >= 0.1 ? 'HIGH_BUY_TAX' : null,
-        parseFloat(data.sell_tax || '0') >= 0.1 ? 'HIGH_SELL_TAX' : null,
+        buyTax !== null && buyTax >= 0.1 ? 'HIGH_BUY_TAX' : null,
+        sellTax !== null && sellTax >= 0.1 ? 'HIGH_SELL_TAX' : null,
         top10HolderPercent !== null && top10HolderPercent >= 70 ? 'TOP10_HOLDERS_CONCENTRATED' : null
       ].filter(Boolean);
 
       return {
-        isHoneypot: data.is_honeypot === '1',
-        buyTax: parseFloat(data.buy_tax || '0'),
-        sellTax: parseFloat(data.sell_tax || '0'),
-        cannotSellAll: data.cannot_sell_all === '1',
-        isOpenSource: data.is_open_source === '1',
-        hasMint: data.is_mintable === '1',
-        isProxy: data.is_proxy === '1',
-        isBlacklisted: data.is_blacklisted === '1',
-        hiddenOwner: data.hidden_owner === '1',
-        externalCall: data.external_call === '1',
+        isHoneypot: honeypot,
+        buyTax,
+        sellTax,
+        cannotSellAll: cannotSell,
+        transferable,
+        isOpenSource: flag(data.is_open_source),
+        hasMint: flag(data.is_mintable),
+        isProxy: flag(data.is_proxy),
+        isBlacklisted: flag(data.is_blacklisted),
+        hiddenOwner: flag(data.hidden_owner),
+        externalCall: flag(data.external_call),
         holderCount,
         top10HolderPercent,
         topHolders: holderList.slice(0, 10).map((holder) => ({
@@ -787,9 +894,11 @@ class FundamentalService {
         })),
         lpHolderCount: toNumber(data.lp_holder_count),
         warningFlags,
-        ownerAddress: data.owner_address || '',
-        ownershipRenounced: (data.owner_address || '') === '' || data.owner_address === '0x0000000000000000000000000000000000000000',
-        isScam: data.is_honeypot === '1' || parseFloat(data.buy_tax || '0') >= 0.1 || parseFloat(data.sell_tax || '0') >= 0.1 || data.cannot_sell_all === '1'
+        ownerAddress,
+        ownershipRenounced: ownerAddress === null ? null : ownerAddress.toLowerCase() === '0x0000000000000000000000000000000000000000',
+        isScam: criticalRisk ? true : criticalKnown ? false : null,
+        riskState: criticalRisk ? 'KNOWN_RISK' : criticalKnown ? 'KNOWN_SAFE' : 'UNKNOWN',
+        source: 'GoPlus', observedAt: new Date().toISOString(), chainId: String(chainId)
       };
     } catch (e) {
       logger.warn(`[Fundamental] Falha GoPlus para ${tokenAddress}: ${e.message}`);
@@ -823,29 +932,17 @@ class FundamentalService {
 
   findDefiLlamaProtocol(protocols, coinRef, detail) {
     const symbol = String(coinRef?.symbol || '').toUpperCase();
-    const coinName = this.normalizeText(coinRef?.name);
     const geckoId = coinRef?.id;
-    const curatedSlugs = DEFILLAMA_CURATED_SLUGS[symbol] || [];
+    if (!geckoId || coinRef?.provider === 'coinpaprika') return null;
+    const curatedSlugs = COIN_ID_MAP[symbol.toLowerCase()]?.id === geckoId ? (DEFILLAMA_CURATED_SLUGS[symbol] || []) : [];
     if (curatedSlugs.length) {
-      const curatedMatches = protocols.filter((p) => curatedSlugs.includes(p.slug));
+      const curatedMatches = protocols.filter((p) => curatedSlugs.includes(p.slug) && p.gecko_id === geckoId);
       if (curatedMatches.length) {
         return curatedMatches.sort((a, b) => (b.tvl || 0) - (a.tvl || 0))[0];
       }
     }
-    const strongCandidates = protocols.filter((p) => {
-      if (p.gecko_id && p.gecko_id === geckoId) return true;
-      const tokenSymbol = String(p.tokenSymbol || p.symbol || '').toUpperCase();
-      if (tokenSymbol !== symbol) return false;
-      const pName = this.normalizeText(p.name);
-      return pName === coinName || pName.includes(coinName) || coinName.includes(pName);
-    });
+    const strongCandidates = protocols.filter((p) => p.gecko_id && p.gecko_id === geckoId);
     if (strongCandidates.length) return strongCandidates.sort((a, b) => (b.tvl || 0) - (a.tvl || 0))[0];
-
-    const homepage = detail?.links?.homepage?.[0] || '';
-    if (homepage) {
-      const siteHint = this.normalizeText(homepage.replace(/^https?:\/\//, '').split('/')[0]);
-      return protocols.find((p) => siteHint && this.normalizeText(p.url || '').includes(siteHint)) || null;
-    }
     return null;
   }
 
@@ -1083,20 +1180,16 @@ class FundamentalService {
       riscos: this.sanitizeAiList(conclusion.riscos),
       oportunidades: this.sanitizeAiList(conclusion.oportunidades),
       utilidadeAtivo: this.sanitizeAiText(conclusion.utilidadeAtivo, 500),
-      porQueComprarAgora: this.sanitizeAiText(conclusion.porQueComprarAgora, 500),
-      potencialUpside: this.sanitizeAiText(conclusion.potencialUpside, 500),
-      projecaoCenario: this.sanitizeAiText(conclusion.projecaoCenario, 500),
     };
   }
 
   async generateAdvancedAudit(symbol, name, description, categories, marketData = {}) {
-    if (geminiService.model) {
-      try {
+    try {
         const uniqueExchanges = [...new Set((marketData.tickers || []).map(t => t.market?.name).filter(Boolean))];
         const listingsStr = uniqueExchanges.length > 0 ? uniqueExchanges.slice(0, 10).join(', ') : 'Apenas DEX ou sem dados';
         
         const securityStr = marketData.securityAudit ? 
-          `Is Honeypot: ${marketData.securityAudit.isHoneypot}, Buy Tax: ${marketData.securityAudit.buyTax * 100}%, Sell Tax: ${marketData.securityAudit.sellTax * 100}%, Is Open Source: ${marketData.securityAudit.isOpenSource}, Has Mint: ${marketData.securityAudit.hasMint}, Ownership Renounced: ${marketData.securityAudit.ownershipRenounced}` :
+          `Is Honeypot: ${marketData.securityAudit.isHoneypot ?? 'N/A'}, Buy Tax: ${marketData.securityAudit.buyTax == null ? 'N/A' : `${marketData.securityAudit.buyTax * 100}%`}, Sell Tax: ${marketData.securityAudit.sellTax == null ? 'N/A' : `${marketData.securityAudit.sellTax * 100}%`}, Is Open Source: ${marketData.securityAudit.isOpenSource ?? 'N/A'}, Has Mint: ${marketData.securityAudit.hasMint ?? 'N/A'}, Ownership Renounced: ${marketData.securityAudit.ownershipRenounced ?? 'N/A'}` :
           'Sem auditoria on-chain';
 
         const devStr = marketData.devData ?
@@ -1153,12 +1246,11 @@ class FundamentalService {
           2. VESTING/DESBLOQUEIOS:
              - Analise o suprimento circulante em relacao ao FDV/Total Supply. Se a proporcao for baixa (ex: menos de 50%), explique que ha alto risco de diluicao por desbloqueios futuros. Se for alta (ex: > 80%), explique que a maior parte ja esta em circulacao, reduzindo a pressao de despejo.
              - Se os dados de cronograma especifico de vesting nao estiverem claros nas metricas ou descricao, diga de forma realista que o cronograma exato e indisponivel ou pouco transparente, baseando-se apenas na proporcao circulante para descrever o risco. NUNCA invente porcentagens de desbloqueio in 60 dias sem indicios claros.
-          3. CONCLUSAO & ANÁLISE PROFUNDA DO ATIVO:
+          3. CONCLUSAO & ANÁLISE DO ATIVO:
              - O resumo ("resumo") deve ser uma analise fundamentalista honesta de 3 a 4 linhas. Seja critico se o ativo tiver taxas altas no contrato, liquidez excessivamente baixa ou atividade zerada no GitHub.
-             - Na utilidade do ativo ("utilidadeAtivo"), forneça uma explicação rica e aprofundada de 2 a 3 linhas sobre a utilidade real do token, sua proposta de valor e a tecnologia por trás.
-             - No gatilho de compra ("porQueComprarAgora"), forneça uma argumentação convincente, técnica e analítica de 2 a 3 linhas explicando o porquê de comprar este ativo especificamente hoje (catalisadores, momento, escassez, adoção, narrativas).
-             - No potencial de alta ("potencialUpside"), indique de forma fundamentada e realista qual o potencial de valorização projetado no ciclo (ex: retorno ao ATH com 5x de alta, potencial de 200% a 300% com o desenvolvimento de L2, etc.).
-             - Na projeção de cenário ("projecaoCenario"), escreva um parágrafo sobre a projeção do ativo, marcos importantes, roadmap e seu posicionamento no atual ciclo de mercado.
+             - Na utilidade do ativo ("utilidadeAtivo"), descreva apenas a finalidade documentada do token ou do protocolo.
+             - Baseie as afirmações somente nos dados fornecidos e identifique lacunas; não invente adoção, catalisadores, parcerias, equipe ou métricas.
+             - Não recomende compra ou venda, não estime valorização, não projete preço e não apresente o ativo como oportunidade certa.
              
           Estrutura JSON esperada:
           {
@@ -1178,17 +1270,14 @@ class FundamentalService {
               "confiancaAnalise": "Alta" | "Média" | "Baixa",
               "resumo": "Um resumo brilhante e profissional de 3 a 4 linhas sobre o projeto, avaliando seu valor intrínseco.",
               "utilidadeAtivo": "Texto detalhando a utilidade e o ecossistema do token.",
-              "porQueComprarAgora": "Texto explicando por que comprar essa moeda agora (tese de compra/catalisadores).",
-              "potencialUpside": "Texto indicando o potencial de valorização realista do ativo.",
-              "projecaoCenario": "Parágrafo com a projeção e cenário futuro do ativo para o ciclo de alta atual.",
               "riscos": ["Ponto fraco/Risco 1", "Ponto fraco/Risco 2", "Ponto fraco/Risco 3"],
               "oportunidades": ["Ponto forte/Oportunidade 1", "Ponto forte/Oportunidade 2", "Ponto forte/Oportunidade 3"]
             }
           }
         `;
         
-        const result = await geminiService.model.generateContent(prompt);
-        const text = result.response.text();
+        const aiResponse = await aiProvider.generateText({ task: 'fundamental_audit', prompt, format: 'json' });
+        const text = aiResponse.text;
         const cleaned = text.replace(/```json/g, "").replace(/```/g, "").trim();
         const parsed = JSON.parse(cleaned);
         const aiExplanation = this.validateAiExplanation(parsed);
@@ -1202,12 +1291,12 @@ class FundamentalService {
             },
             analysisMode: 'ai_explained',
             sourceConfidence: baseline.sourceConfidence,
+            aiProvider: aiResponse.provider,
             aiUsed: true
           };
         }
-      } catch (err) {
-        logger.error(`[Fundamental] Erro ao usar Gemini para auditoria: ${err.message}`);
-      }
+    } catch (err) {
+      logger.error(`[Fundamental] Erro ao usar provider de IA para auditoria: ${err.message}`);
     }
     
     return this.getFreeHeuristicAudit(symbol, name, categories, marketData);
@@ -1215,6 +1304,7 @@ class FundamentalService {
 
   getFreeHeuristicAudit(symbol, name, categories = [], marketData = {}) {
     const sym = (symbol || '').toUpperCase();
+    const verifiedKnownAsset = hasCuratedIdentity(sym, marketData.canonicalIdentity);
     const knownTeams = {
       BTC: { status: 'anonima', members: ['Satoshi Nakamoto'], transparencia: 'Alta' },
       ETH: { status: 'publica', members: ['Vitalik Buterin', 'Joseph Lubin'], transparencia: 'Alta' },
@@ -1241,7 +1331,7 @@ class FundamentalService {
     if (marketData.unlockData?.found) {
       vestingRisk = marketData.unlockData.risk || 'Desconhecido';
       vestingDescription = `Fonte dedicada encontrou unlock: risco ${vestingRisk}.`;
-    } else if (sym === 'BTC') {
+    } else if (sym === 'BTC' && verifiedKnownAsset) {
       vestingRisk = 'Baixo';
       vestingDescription = 'Bitcoin nao tem vesting. Emissao programada por mineracao e supply maximo conhecido.';
     } else if (circPct !== null) {
@@ -1267,13 +1357,13 @@ class FundamentalService {
     if (isDefi) opportunities.push('Narrativa DeFi pode capturar crescimento de TVL e uso on-chain.');
     if (!opportunities.length && !isMeme) opportunities.push('Pode se beneficiar de ciclos de alta se provar utilidade e liquidez.');
 
-    const team = knownTeams[sym] || {
+    const team = (verifiedKnownAsset && knownTeams[sym]) || {
       status: 'desconhecido',
       members: ['N/A'],
       transparencia: 'Desconhecida'
     };
     const highRiskContract = security?.isScam || security?.isHoneypot || security?.cannotSellAll;
-    const isEstablishedL1 = MATURE_L1_WHITELIST.has(sym);
+    const isEstablishedL1 = MATURE_L1_WHITELIST.has(sym) && verifiedKnownAsset;
 
     // Classificacao expandida: 7 categorias ao inves de 4
     let tipoAtivo;
@@ -1281,7 +1371,7 @@ class FundamentalService {
       tipoAtivo = 'Possivel scam';
     } else if (isMeme) {
       tipoAtivo = 'Especulativo';
-    } else if (isEstablishedL1 || (tokenomics.marketCap > 5_000_000_000 && knownTeams[sym])) {
+    } else if (isEstablishedL1 || (tokenomics.marketCap > 5_000_000_000 && verifiedKnownAsset && knownTeams[sym])) {
       tipoAtivo = 'Projeto solido';
     } else if (isLayer && (tokenomics.marketCap > 500_000_000 || protocol.matched)) {
       tipoAtivo = 'Infraestrutura / L1-L2';
@@ -1308,7 +1398,7 @@ class FundamentalService {
       estrategia = 'Swing Trade';
     }
 
-    const confidence = isEstablishedL1 || protocol.matched || knownTeams[sym] || exchangeListings.topTier ? 'Media' : 'Baixa';
+    const confidence = isEstablishedL1 || protocol.matched || (verifiedKnownAsset && knownTeams[sym]) || exchangeListings.topTier ? 'Media' : 'Baixa';
 
     return {
       team,
@@ -1342,9 +1432,9 @@ class FundamentalService {
           tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Alta",
           resumo: "Bitcoin é o ouro digital e a rede descentralizada mais segura do planeta. Ativo de reserva global insubstituível.",
           utilidadeAtivo: "Reserva de valor global descentralizada e moeda digital nativa sem necessidade de intermediários ou bancos centrais.",
-          porQueComprarAgora: "Adoção institucional maciça via ETFs spot e a escassez absoluta (limite de 21 milhões) atuando como hedge inflacionário.",
-          potencialUpside: "Retorno à máxima histórica de $73.7K (+25% a 30%) com projeções de buscar a faixa de $100K a $150K no atual ciclo de alta.",
-          projecaoCenario: "Consolidação como ativo de tesouraria de grandes corporações e governos soberanos, liderando o mercado de ativos digitais.",
+          porQueComprarAgora: null,
+          potencialUpside: null,
+          projecaoCenario: null,
           riscos: ["Regulação governamental severa", "Volatilidade macroeconômica"],
           oportunidades: ["Adoção institucional contínua (ETFs)", "Escassez absoluta programada (21M)"]
         },
@@ -1362,9 +1452,9 @@ class FundamentalService {
           tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Alta",
           resumo: "Ethereum é a principal plataforma de contratos inteligentes do mercado, líder isolada em Valor Total Travado (TVL) e ecossistema de L2s.",
           utilidadeAtivo: "Blockchain de contratos inteligentes líder mundial. Serve como a camada de liquidez e segurança para DeFi, L2s e Web3.",
-          porQueComprarAgora: "Entrada de capital institucional através de ETFs spot e deflação estrutural decorrente da queima de taxas da rede principal.",
-          potencialUpside: "Retorno ao topo histórico de $4.8K (+40% a 50%) e potencial de alcançar $6K a $8K impulsionado pela expansão do ecossistema L2.",
-          projecaoCenario: "Manutenção da liderança absoluta em TVL DeFi com migração em massa de transações de varejo para redes de segunda camada baratas.",
+          porQueComprarAgora: null,
+          potencialUpside: null,
+          projecaoCenario: null,
           riscos: ["Taxas de gás elevadas na rede principal", "Forte concorrência de L1s mais rápidas (SOL)"],
           oportunidades: ["Deflação em momentos de alta atividade", "Padrão ouro para finanças descentralizadas (DeFi)"]
         },
@@ -1382,9 +1472,9 @@ class FundamentalService {
           tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Alta",
           resumo: "Solana se consolidou como a rede de alta velocidade definitiva, dominando o mercado de varejo, NFTs, memecoins e micropagamentos.",
           utilidadeAtivo: "Camada 1 de altíssimo desempenho focada em escalabilidade extrema, transações baratas e velocidade próxima ao tempo real.",
-          porQueComprarAgora: "Explosão de volume e atividade no varejo (DeFi e memecoins) desafiando a dominância do Ethereum com uma UX muito superior.",
-          potencialUpside: "Retorno à máxima histórica de $260 (+80% a 90%) e projeção de atingir $350 a $500 no pico da euforia do ciclo de alta.",
-          projecaoCenario: "Consolidação como principal rede de varejo, pagamentos globais (Shopify) e infraestrutura física descentralizada (DePIN).",
+          porQueComprarAgora: null,
+          potencialUpside: null,
+          projecaoCenario: null,
           riscos: ["Histórico de interrupções na rede", "Alta dependência de taxas baixas para viabilidade técnica"],
           oportunidades: ["Adoção em massa por velocidade e custos imperceptíveis", "Crescimento explosivo do ecossistema de varejo"]
         },
@@ -1402,9 +1492,9 @@ class FundamentalService {
         tipoAtivo: "Especulativo", estrategia: "Swing Trade", confiancaAnalise: "Média",
         resumo: `Projeto no setor de criptoativos com dinâmica de mercado ativa. Fundamentos dependem do ecossistema e utilidade prática.`,
         utilidadeAtivo: `Ativo digital que atua na categoria de ${categories.slice(0, 2).join(', ') || 'Criptoativos'}.`,
-        porQueComprarAgora: "Gatilho de compra ligado à dinâmica de rotação de capital do mercado e catalisadores específicos do roteiro de desenvolvimento do projeto.",
-        potencialUpside: "Potencial especulativo elevado que costuma acompanhar as fases de altseason. Avalie a distância histórica do topo (ATH).",
-        projecaoCenario: "Desempenho atrelado ao cumprimento dos objetivos técnicos traçados no roadmap oficial e captação de liquidez do setor.",
+        porQueComprarAgora: null,
+        potencialUpside: null,
+        projecaoCenario: null,
         riscos: ["Alta correlação com o BTC", "Liquidez fragmentada em DEXs menores"],
         oportunidades: ["Possível momentum de alta em altseasons", "Crescimento orgânico se utilidade prática for provada"]
       },
@@ -1417,13 +1507,17 @@ class FundamentalService {
   buildMissingData(result, context = {}) {
     const missing = [];
     if (!context.detail) missing.push('coingecko_detail_unavailable');
+    if (context.dataProvider === 'coinpaprika') {
+      missing.push('coingecko_detail_unavailable');
+      missing.push('market_data_fallback_used');
+    }
     if (context.canonicalIdentity?.status !== 'confirmed') missing.push('asset_identity_limited');
     if (!result.website || result.website === 'desconhecido') missing.push('official_website_unverified');
     if (!result.whitepaper || result.whitepaper === 'desconhecido') missing.push('whitepaper_unavailable');
     if (!result.tokenomics?.distribuicao) missing.push('token_allocation_unavailable');
     if (!context.unlockData?.found) missing.push('dropstab_unlock_schedule_unavailable');
     if (result.vesting?.percentUnlock60dias === null || result.vesting?.percentUnlock60dias === undefined) missing.push('unlock_schedule_source_missing');
-    if (!context.goplusData && context.contractAddress) missing.push('goplus_contract_security_unavailable');
+    if ((!context.goplusData || context.goplusData.riskState === 'UNKNOWN') && context.contractAddress) missing.push('goplus_contract_security_unavailable');
     if (!context.contractAddress && result.contrato === 'desconhecido') missing.push('native_or_no_contract_security_source');
     if (!result.liquidity?.liquidezTotal) {
       missing.push('dex_liquidity_unavailable');
@@ -1447,7 +1541,7 @@ class FundamentalService {
       'top_holders_concentration_unavailable',
       'dex_contract_match_unavailable'
     ];
-    const isMatureNative = MATURE_L1_WHITELIST.has(String(result.simbolo || '').toUpperCase())
+    const isMatureNative = MATURE_L1_WHITELIST.has(String(result.simbolo || '').toUpperCase()) && hasCuratedIdentity(result.simbolo, result.canonicalIdentity)
       && !result.canonicalIdentity?.contracts?.length;
     const nativeExemptions = new Set([
       'goplus_contract_security_unavailable',
@@ -1482,18 +1576,21 @@ class FundamentalService {
   }
 
   buildSourceLedger(result) {
+    const marketProvider = result.marketDataProvider || 'coingecko';
+    const isFallback = marketProvider === 'coinpaprika';
+    const marketSource = isFallback ? 'CoinPaprika (fallback)' : 'CoinGecko';
     return {
-      identity: { source: 'CoinGecko ID + blockchain + contrato', confidence: result.canonicalIdentity?.status || 'limited' },
-      marketData: { source: 'CoinGecko', confidence: result.preco === null ? 'unavailable' : 'confirmed' },
+      identity: { source: `${isFallback ? 'CoinPaprika (fallback)' : 'CoinGecko'} ID + blockchain + contrato`, timestamp: result.timestamp || null, confidence: isFallback ? 'fallback' : (result.canonicalIdentity?.status || 'limited'), fallbackUsed: isFallback, isEstimated: isFallback },
+      marketData: { source: marketSource, timestamp: result.timestamp || null, confidence: result.preco === null ? 'unavailable' : (isFallback ? 'fallback' : 'confirmed'), fallbackUsed: isFallback, isEstimated: isFallback },
       dexLiquidity: { source: 'DexScreener com correspondencia de contrato', confidence: result.liquidity?.liquidezTotal ? 'confirmed' : 'unavailable' },
       derivatives: { source: 'Binance Futures', confidence: result.openInterest?.value === null ? 'unavailable' : 'confirmed' },
-      contractSecurity: { source: 'GoPlus Security', confidence: result.securityAudit ? 'confirmed' : 'unavailable' },
+      contractSecurity: { source: 'GoPlus Security', confidence: result.securityAudit?.riskState === 'UNKNOWN' ? 'partial' : result.securityAudit ? 'confirmed' : 'unavailable' },
       protocolMetrics: { source: 'DefiLlama', confidence: result.protocolMetrics?.matched ? result.protocolMetrics.confidence : 'unavailable' },
       team: { source: 'Heuristica conservadora + CoinGecko', confidence: 'estimated' },
       vesting: { source: result.unlockData?.found ? 'DropsTab' : 'Proxy gratuito por supply circulante', confidence: result.unlockData?.found ? 'confirmed' : (result.vesting?.risco && result.vesting?.risco !== 'Desconhecido' ? 'estimated' : 'unavailable') },
       development: { source: 'CoinGecko developer_data', confidence: result.devData ? 'confirmed' : 'unavailable' },
       holders: { source: 'GoPlus Security', confidence: result.liquidity?.holders !== null ? 'confirmed' : 'unavailable' },
-      conclusion: { source: result.aiUsed ? 'Heuristica + explicacao Gemini' : 'Heuristica gratuita', confidence: result.aiUsed ? 'ai_explained' : 'estimated' }
+      conclusion: { source: result.aiUsed ? `Heuristica + explicacao ${result.aiProvider || 'AI'}` : 'Heuristica gratuita', confidence: result.aiUsed ? 'ai_explained' : 'estimated' }
     };
   }
 
@@ -1594,6 +1691,11 @@ class FundamentalService {
 
   buildFundamentalV2(detail = {}, marketHistory = null, priorSnapshots = []) {
     const clamp = (value) => Math.round(Math.max(0, Math.min(100, Number(value) || 0)));
+    const numberOrNull = (value) => {
+      if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
     const average = (values) => {
       const valid = values.filter(Number.isFinite);
       return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : 0;
@@ -1622,9 +1724,9 @@ class FundamentalService {
     const fdvToRevenue = fdv > 0 && annualizedRevenue ? fdv / annualizedRevenue : null;
     const fdvToMcap = fdv > 0 && mcap > 0 ? fdv / mcap : null;
     const turnover30d = mcap > 0 && history.volumeAverage30d ? history.volumeAverage30d / mcap : null;
-    const circPct = Number.isFinite(Number(tokenomics.percentCirculating)) ? Number(tokenomics.percentCirculating) : null;
-    const topHolderPct = Number.isFinite(Number(liquidity.topHoldersConcentracao)) ? Number(liquidity.topHoldersConcentracao) : null;
-    const devCommits = Number.isFinite(Number(detail.devData?.commit_count_4_weeks)) ? Number(detail.devData.commit_count_4_weeks) : null;
+    const circPct = numberOrNull(tokenomics.percentCirculating);
+    const topHolderPct = numberOrNull(liquidity.topHoldersConcentracao);
+    const devCommits = numberOrNull(detail.devData?.commit_count_4_weeks);
     const utilityScore = clamp(Number(score.utilidade || 5) * 10);
     const productScore = tvl >= 1_000_000_000 ? 95 : tvl >= 100_000_000 ? 82 : tvl >= 10_000_000 ? 68 : tvl >= 1_000_000 ? 52 : protocol.matched ? 35 : 45;
     const revenueScore = revenue30d >= 1_000_000 ? 92 : revenue30d >= 100_000 ? 78 : revenue30d > 0 ? 62 : protocol.matched ? 32 : 45;
@@ -1641,7 +1743,7 @@ class FundamentalService {
     const qualityScore = clamp(utilityScore * 0.25 + productScore * 0.20 + revenueScore * 0.15 + developmentScore * 0.15 + teamScore * 0.10 + adoptionScore * 0.15);
 
     const volumeGrowthScore = scorePositiveGrowth(history.volumeTrend7dVsPrior23d);
-    const tvlGrowthScore = scorePositiveGrowth(Number.isFinite(Number(protocol.tvlChange7d)) ? Number(protocol.tvlChange7d) : null);
+    const tvlGrowthScore = scorePositiveGrowth(numberOrNull(protocol.tvlChange7d));
     const snapshot = priorSnapshots[0];
     const historicalGrowthRates = [];
     if (snapshot?.metrics?.tvl > 0 && tvl > 0) historicalGrowthRates.push(((tvl / snapshot.metrics.tvl) - 1) * 100);
@@ -1665,7 +1767,7 @@ class FundamentalService {
 
     const supplyScore = circPct === null ? 40 : circPct >= 80 ? 90 : circPct >= 60 ? 72 : circPct >= 40 ? 52 : 25;
     const dilutionScore = fdvToMcap === null ? 40 : fdvToMcap <= 1.2 ? 90 : fdvToMcap <= 1.5 ? 72 : fdvToMcap <= 2 ? 50 : 25;
-    const unlockPressure = Number(detail.unlockData?.nextUnlockMarketCapPercent ?? detail.unlockData?.nextUnlockSupplyPercent);
+    const unlockPressure = numberOrNull(detail.unlockData?.nextUnlockMarketCapPercent ?? detail.unlockData?.nextUnlockSupplyPercent);
     const unlockScore = Number.isFinite(unlockPressure) ? (unlockPressure < 1 ? 90 : unlockPressure < 2 ? 72 : unlockPressure < 5 ? 45 : 15) : detail.unlockData?.found ? 55 : 35;
     const distributionScore = topHolderPct === null ? 40 : topHolderPct < 35 ? 90 : topHolderPct < 50 ? 70 : topHolderPct < 70 ? 45 : 15;
     const tokenomicsScore = clamp(supplyScore * 0.30 + dilutionScore * 0.25 + unlockScore * 0.25 + distributionScore * 0.20);
@@ -1676,7 +1778,7 @@ class FundamentalService {
     const volumeConsistencyScore = history.volumeTrend7dVsPrior23d === null ? 40 : Math.abs(history.volumeTrend7dVsPrior23d) <= 50 ? 80 : Math.abs(history.volumeTrend7dVsPrior23d) <= 150 ? 55 : 30;
     const liquidityScore = clamp(turnoverScore * 0.35 + dexScore * 0.30 + exchangeScore * 0.20 + volumeConsistencyScore * 0.15);
 
-    const securityScore = clamp(100 - Number(score.riskScore || 100));
+    const securityScore = clamp(100 - Number(score.riskScore ?? 100));
     let overallScore = clamp(qualityScore * 0.25 + growthScore * 0.15 + valuationScore * 0.20 + tokenomicsScore * 0.15 + liquidityScore * 0.10 + securityScore * 0.15);
     const blockers = [...(score.blockers || [])];
     if (tokenomicsScore < 35) blockers.push('V2_TOKENOMICS_CRITICAL');
@@ -1687,7 +1789,7 @@ class FundamentalService {
     if (blockers.includes('CONTRACT_HIGH_RISK')) overallScore = Math.min(overallScore, 20);
 
     let verdict = { status: 'WATCH', label: 'Projeto para acompanhar', summary: 'Existem pontos positivos, mas ainda falta assimetria suficiente para classificar como tese forte.' };
-    if (blockers.includes('CONTRACT_HIGH_RISK') || Number(score.riskScore || 100) >= 75) {
+    if (blockers.includes('CONTRACT_HIGH_RISK') || Number(score.riskScore ?? 100) >= 75) {
       verdict = { status: 'BLOCKED', label: 'Tese bloqueada por risco', summary: 'Um risco estrutural grave impede considerar o ativo como candidato de hold.' };
     } else if (blockers.includes('V2_INSUFFICIENT_DATA')) {
       verdict = { status: 'INSUFFICIENT_DATA', label: 'Dados insuficientes', summary: 'A cobertura atual nao permite uma conclusao fundamental confiavel.' };
@@ -1738,7 +1840,7 @@ class FundamentalService {
     const topHolderPct = detail.liquidity?.topHoldersConcentracao ?? null;
     const isMeme = (detail.setor || []).some((s) => String(s).toLowerCase().includes('meme'));
     const symbol = String(detail.simbolo || '').toUpperCase();
-    const isNativeL1 = MATURE_L1_WHITELIST.has(symbol);
+    const isNativeL1 = MATURE_L1_WHITELIST.has(symbol) && hasCuratedIdentity(symbol, detail.canonicalIdentity);
     const categoriesLower = (detail.setor || []).map((s) => String(s).toLowerCase());
     const isDefiProtocol = categoriesLower.some((c) => c.includes('defi') || c.includes('decentralized finance'));
     const isInfraL1 = categoriesLower.some((c) => c.includes('layer 1') || c.includes('smart contract') || c.includes('infrastructure') || c.includes('scaling'));
@@ -2046,51 +2148,57 @@ class FundamentalService {
     const dataConfidenceScore = Number(score.dataConfidenceScore ?? 0);
     const dataQuality = detail.dataQuality?.level || 'insufficient';
     const identityConfirmed = detail.canonicalIdentity?.status === 'confirmed';
-    const v2 = detail.fundamentalV2;
+    const v2 = detail.fundamentalV2?.calibrationStatus === 'validated' ? detail.fundamentalV2 : null;
     const v2Status = v2?.verdict?.status;
     let eligibility = 'NOT_ELIGIBLE';
     let recommendation = 'Ainda nao reune evidencias suficientes para estudo de hold';
 
     if (v2Status === 'BLOCKED' || blockers.has('CONTRACT_HIGH_RISK')) {
       eligibility = 'AVOID';
-      recommendation = v2?.verdict?.label || 'Risco critico: nao considerar ate esclarecimento';
-    } else if (v2Status === 'INSUFFICIENT_DATA' || !identityConfirmed || dataConfidenceScore < 50 || dataQuality === 'insufficient') {
+      recommendation = 'Risco estrutural identificado; esclareça antes de considerar o ativo';
+    } else if (detail.securityAudit?.riskState === 'UNKNOWN' || detail.missingData?.includes('goplus_contract_security_unavailable') || v2Status === 'INSUFFICIENT_DATA' || !identityConfirmed || dataConfidenceScore < 50 || dataQuality === 'insufficient') {
       eligibility = 'INSUFFICIENT_DATA';
       recommendation = 'Dados insuficientes para avaliar hold';
-    } else if (v2Status === 'STRONG_ATTRACTIVE') {
-      eligibility = 'RESEARCH_CANDIDATE';
-      recommendation = 'Candidato forte para aprofundar a tese de hold';
-    } else if (v2Status === 'STRONG_EXPENSIVE') {
-      eligibility = 'OBSERVE';
-      recommendation = 'Projeto forte, mas aguardar valuation ou preco mais atraente';
-    } else if (v2Status === 'GROWING_SPECULATIVE') {
-      eligibility = riskScore >= 50 ? 'HIGH_RISK_OBSERVE' : 'OBSERVE';
-      recommendation = 'Crescimento detectado, mas a tese ainda e especulativa';
-    } else if (v2Status === 'WEAK') {
-      eligibility = 'NOT_ELIGIBLE';
-      recommendation = 'Fundamentos ainda fracos para tese de hold';
-    } else if (v2Status === 'WATCH') {
-      eligibility = 'OBSERVE';
-      recommendation = 'Projeto para acompanhar; ainda sem assimetria fundamental forte';
     } else if (riskScore >= 75) {
       eligibility = 'AVOID';
-      recommendation = 'Tese de hold nao confirmada: riscos atuais exigem revisao';
+      recommendation = 'Riscos atuais exigem revisão antes de considerar o ativo';
     } else if (riskScore >= 50 || blockers.has('MEMECOIN_HOLD_CAP')) {
       eligibility = 'HIGH_RISK_OBSERVE';
-      recommendation = 'Projeto interessante, mas o risco atual pede cautela';
+      recommendation = 'Acompanhar com cautela e revisar os riscos identificados';
+    } else if (v2Status === 'STRONG_ATTRACTIVE') {
+      eligibility = 'RESEARCH_CANDIDATE';
+      recommendation = 'As evidências justificam pesquisa adicional; não indicam retorno futuro';
+    } else if (v2Status === 'STRONG_EXPENSIVE') {
+      eligibility = 'OBSERVE';
+      recommendation = 'A leitura de valuation pede cautela e comparação com dados atuais';
+    } else if (v2Status === 'GROWING_SPECULATIVE') {
+      eligibility = riskScore >= 50 ? 'HIGH_RISK_OBSERVE' : 'OBSERVE';
+      recommendation = 'Há sinais de atividade, mas persistem riscos e lacunas a revisar';
+    } else if (v2Status === 'WEAK') {
+      eligibility = 'NOT_ELIGIBLE';
+      recommendation = 'As evidências disponíveis não sustentam uma conclusão favorável de longo prazo';
+    } else if (v2Status === 'WATCH') {
+      eligibility = 'OBSERVE';
+      recommendation = 'Acompanhar; ainda faltam evidências para uma conclusão firme';
+    } else if (riskScore >= 75) {
+      eligibility = 'AVOID';
+      recommendation = 'Riscos atuais exigem revisão antes de considerar o ativo';
+    } else if (riskScore >= 50 || blockers.has('MEMECOIN_HOLD_CAP')) {
+      eligibility = 'HIGH_RISK_OBSERVE';
+      recommendation = 'Acompanhar com cautela e revisar os riscos identificados';
     } else if (score.total >= 70 && riskScore < 40 && dataConfidenceScore >= 70 && ['high', 'medium'].includes(dataQuality)) {
       eligibility = 'RESEARCH_CANDIDATE';
-      recommendation = 'Candidato para estudo de hold';
+      recommendation = 'Candidato a pesquisa adicional; sem indicação de retorno';
     } else if (score.total >= 60 && riskScore < 50 && dataConfidenceScore >= 60 && ['high', 'medium'].includes(dataQuality)) {
       eligibility = 'OBSERVE';
-      recommendation = 'Em observacao: exige confirmacao';
+      recommendation = 'Acompanhar; confirme os dados e as condições de mercado';
     }
 
     const reasons = [];
-    if (v2?.overallScore >= 65) reasons.push(`Motor V2: ${v2.overallScore}/100 com blocos independentes de qualidade, crescimento, valuation e risco.`);
-    else if (score.total >= 65) reasons.push('Score fundamental acima da media do universo escaneado.');
-    if (dataConfidenceScore >= 70) reasons.push('Cobertura de dados suficiente para triagem.');
-    if (riskScore < 40) reasons.push('Risco estrutural abaixo do limite conservador.');
+    if (v2?.overallScore >= 65) reasons.push('A triagem encontrou evidências em qualidade, crescimento, valuation e risco que justificam pesquisa adicional.');
+    else if (score.total >= 65) reasons.push('Os indicadores fundamentais atenderam parte dos critérios desta triagem.');
+    if (dataConfidenceScore >= 70) reasons.push('A cobertura das fontes consultadas permite uma triagem inicial.');
+    if (riskScore < 40) reasons.push('Os fatores avaliados não acionaram um bloqueio nesta triagem.');
     if (detail.liquidity?.liquidezTotal) reasons.push('Existe liquidez DEX mensuravel.');
     if (detail.exchangeListings?.topTier) reasons.push('Possui listagem em exchange relevante.');
     if (detail.devData?.commit_count_4_weeks > 20) reasons.push('Atividade de desenvolvimento recente.');
@@ -2104,8 +2212,8 @@ class FundamentalService {
     if (blockers.has('HOLDERS_CONCENTRATED')) risks.push('Top holders concentrados: risco de dump ou governanca dominada.');
     if (detail.dataQuality?.level === 'low') risks.push('Qualidade dos dados baixa ou fallback usado.');
     if (detail.dataQuality?.level === 'insufficient') risks.push('Dados insuficientes para avaliar hold.');
-    if (dataConfidenceScore < 50) risks.push(`Data Confidence insuficiente: ${dataConfidenceScore}/100.`);
-    if (riskScore >= 50) risks.push(`Risk Score elevado: ${riskScore}/100.`);
+    if (dataConfidenceScore < 50) risks.push('A cobertura das fontes é limitada; faltam dados importantes para avaliar o ativo.');
+    if (riskScore >= 50) risks.push('A triagem sinalizou fatores de risco; confira as evidências listadas e as fontes originais.');
     if (blockers.has('MEMECOIN_HOLD_CAP')) risks.push('Memecoin: utilidade/captura de valor limitada para hold.');
     if (blockers.has('CONTRACT_HIGH_RISK')) risks.push('Contrato marcado com risco alto.');
     if (detail.unlockData?.found && String(detail.unlockData?.risk || '').toLowerCase().includes('alto')) risks.push('Proximo unlock indica pressao vendedora relevante.');
@@ -2171,6 +2279,10 @@ class FundamentalService {
       };
     }
 
+    if (eligibility === 'NOT_ELIGIBLE' || eligibility === 'HIGH_RISK_OBSERVE') {
+      return { ...base, status: 'NOT_APPLICABLE', label: 'Tese precisa de revisão', message: 'O risco ou a qualidade da tese impede uma leitura favorável de entrada.', action: 'Revise os fundamentos e os riscos antes de avaliar uma entrada.' };
+    }
+
     if ((change24h !== null && change24h <= -10) || (change7d !== null && change7d <= -25)) {
       return {
         ...base,
@@ -2212,8 +2324,10 @@ class FundamentalService {
 
   calculateHoldRank(item = {}) {
     const contractPenalty = item.blockers?.includes('CONTRACT_HIGH_RISK') ? 100 : 0;
+    const riskValue = item.riskScore === null || item.riskScore === undefined || item.riskScore === '' ? NaN : Number(item.riskScore);
+    const risk = Number.isFinite(riskValue) && riskValue >= 0 && riskValue <= 100 ? riskValue : 100;
     return Number(item.score || 0)
-      - (Number(item.riskScore || 0) * 0.55)
+      - (risk * 0.55)
       - ((100 - Number(item.dataConfidenceScore || 0)) * 0.45)
       - contractPenalty;
   }
@@ -2226,9 +2340,9 @@ class FundamentalService {
   }
 
   rankResearchWatchlist(results = [], approved = [], limit = 8) {
-    const approvedSymbols = new Set(approved.map((item) => item.symbol));
+    const approvedIds = new Set(approved.map((item) => item.coinGeckoId).filter(Boolean));
     return [...results]
-      .filter((item) => !approvedSymbols.has(item.symbol))
+      .filter((item) => !item.coinGeckoId || !approvedIds.has(item.coinGeckoId))
       .filter((item) => item.eligibility !== 'AVOID' && !item.blockers?.includes('CONTRACT_HIGH_RISK'))
       .filter((item) => (
         Number(item.score || 0) >= 55
@@ -2254,7 +2368,7 @@ class FundamentalService {
 
   buildDiscoveryProfile(item = {}) {
     const marketCap = Number(item.marketCap || 0);
-    const riskScore = Number(item.riskScore || 100);
+    const riskScore = Number(item.riskScore ?? 100);
     const dataConfidenceScore = Number(item.dataConfidenceScore || 0);
     const fundamentalScore = Number(item.score || 0);
     const protocolTvl = Number(item.protocolMetrics?.tvl || 0);
@@ -2284,7 +2398,7 @@ class FundamentalService {
       && riskScore < 65
       && dataConfidenceScore >= 55
       && item.identityStatus === 'confirmed'
-      && item.eligibility !== 'AVOID'
+      && ['RESEARCH_CANDIDATE', 'OBSERVE'].includes(item.eligibility)
       && !item.blockers?.includes('CONTRACT_HIGH_RISK')
       && !item.blockers?.includes('MEMECOIN_HOLD_CAP')
     );
@@ -2406,7 +2520,7 @@ class FundamentalService {
           price: analysis.preco,
           marketCap: analysis.tokenomics?.marketCap ?? null,
           categories: analysis.setor || [],
-          score: fundamentalV2?.overallScore ?? score.total,
+          score: score.total,
           riskScore: score.riskScore,
           dataConfidenceScore: score.dataConfidenceScore,
           riskLevel: score.nivel,
@@ -2467,10 +2581,10 @@ class FundamentalService {
       throw error;
     }
 
-    const displayedSymbols = new Set([
-      ...ranked.map((item) => item.symbol),
-      ...researchWatchlist.map((item) => item.symbol)
-    ]);
+    const displayedIds = new Set([
+      ...ranked.map((item) => item.coinGeckoId),
+      ...researchWatchlist.map((item) => item.coinGeckoId)
+    ].filter(Boolean));
     const payload = {
       version: 'fundamental-hold-scan-v5-diversified-discovery',
       scanMode: dynamicDiscovery.length >= 3 ? 'dynamic_discovery' : options.symbols?.length ? 'custom' : 'curated_discovery_fallback',
@@ -2488,7 +2602,7 @@ class FundamentalService {
       discoveries,
       researchWatchlist,
       excluded: results
-        .filter((item) => !displayedSymbols.has(item.symbol))
+        .filter((item) => !item.coinGeckoId || !displayedIds.has(item.coinGeckoId))
         .map((item) => ({
           symbol: item.symbol,
           eligibility: item.eligibility,
@@ -2741,7 +2855,7 @@ class FundamentalService {
     const auditEvidence = {
       automated: goplusData ? {
         provider: 'GoPlus',
-        status: goplusData.isScam ? 'CRITICAL' : 'CHECKED',
+        status: goplusData.isScam === true ? 'CRITICAL' : goplusData.riskState === 'UNKNOWN' ? 'UNKNOWN' : 'CHECKED',
         reportUrl: null,
         note: 'Verificacao automatizada de contrato; nao equivale a auditoria independente completa.',
       } : null,
@@ -2786,6 +2900,9 @@ class FundamentalService {
       explorerUrl,
       exchangeListings,
       canonicalIdentity,
+      marketDataProvider: coinRef.provider || detail?._providerMeta?.provider || 'coingecko',
+      fallbackUsed: coinRef.fallbackUsed === true || detail?._providerMeta?.fallbackUsed === true,
+      isEstimated: coinRef.isEstimated === true || detail?._providerMeta?.isEstimated === true,
       timestamp: Date.now()
     };
   }

@@ -311,12 +311,23 @@ export function aggregateComparisons(comparisons = []) {
   const criticalDivergences = comparisons.filter(c => c.hasCriticalDivergence).length;
   const evaluated = comparisons.filter(c => c.outcome === 'EVALUATED');
 
+  // Directional accuracy and NO_TRADE classification are separate measurements.
+  const nexusDirectional = evaluated.filter(c => c.nexus.side !== 'NO_TRADE');
+  const manualDirectional = evaluated.filter(c => c.manual.side !== 'NO_TRADE');
+  const nexusNoTrade = evaluated.filter(c => c.nexus.side === 'NO_TRADE');
+  const manualNoTrade = evaluated.filter(c => c.manual.side === 'NO_TRADE');
+  const bothDirectional = evaluated.filter(c => c.nexus.side !== 'NO_TRADE' && c.manual.side !== 'NO_TRADE');
+
   const nexusCorrectCount = evaluated.filter(c => c.nexusCorrect).length;
   const manualCorrectCount = evaluated.filter(c => c.manualCorrect).length;
-  const bothCorrect = evaluated.filter(c => c.nexusCorrect && c.manualCorrect).length;
-  const bothWrong = evaluated.filter(c => !c.nexusCorrect && !c.manualCorrect).length;
-  const nexusBetterCount = evaluated.filter(c => c.nexusCorrect && !c.manualCorrect).length;
-  const manualBetterCount = evaluated.filter(c => !c.nexusCorrect && c.manualCorrect).length;
+  const nexusDirectionalCorrectCount = nexusDirectional.filter(c => c.nexusCorrect).length;
+  const manualDirectionalCorrectCount = manualDirectional.filter(c => c.manualCorrect).length;
+  const nexusNoTradeCorrectCount = nexusNoTrade.filter(c => c.nexusCorrect).length;
+  const manualNoTradeCorrectCount = manualNoTrade.filter(c => c.manualCorrect).length;
+  const bothCorrect = bothDirectional.filter(c => c.nexusCorrect && c.manualCorrect).length;
+  const bothWrong = bothDirectional.filter(c => !c.nexusCorrect && !c.manualCorrect).length;
+  const nexusBetterCount = bothDirectional.filter(c => c.nexusCorrect && !c.manualCorrect).length;
+  const manualBetterCount = bothDirectional.filter(c => !c.nexusCorrect && c.manualCorrect).length;
 
   // Divergence type breakdown
   const divergenceTypes = {};
@@ -327,8 +338,8 @@ export function aggregateComparisons(comparisons = []) {
   }
 
   // Score correlation: do higher scores predict correctness?
-  const nexusScoreVsCorrect = evaluated.map(c => ({ score: c.nexus.score, correct: c.nexusCorrect }));
-  const manualScoreVsCorrect = evaluated.map(c => ({ score: c.manual.score, correct: c.manualCorrect }));
+  const nexusScoreVsCorrect = nexusDirectional.map(c => ({ score: c.nexus.score, correct: c.nexusCorrect }));
+  const manualScoreVsCorrect = manualDirectional.map(c => ({ score: c.manual.score, correct: c.manualCorrect }));
 
   function scoreCorrelation(items) {
     const high = items.filter(i => i.score >= 75);
@@ -345,6 +356,7 @@ export function aggregateComparisons(comparisons = []) {
   const setupAccuracy = {};
   for (const c of evaluated) {
     for (const [label, data, correct] of [['nexus', c.nexus, c.nexusCorrect], ['manual', c.manual, c.manualCorrect]]) {
+      if (data.side === 'NO_TRADE') continue;
       const setup = data.setup || 'UNKNOWN';
       const key = `${label}:${setup}`;
       if (!setupAccuracy[key]) setupAccuracy[key] = { system: label, setup, total: 0, correct: 0 };
@@ -364,6 +376,19 @@ export function aggregateComparisons(comparisons = []) {
     manualAccuracy: evaluated.length ? (manualCorrectCount / evaluated.length * 100).toFixed(1) : '0.0',
     nexusCorrectCount,
     manualCorrectCount,
+    nexusDirectionalCount: nexusDirectional.length,
+    manualDirectionalCount: manualDirectional.length,
+    nexusDirectionalCorrectCount,
+    manualDirectionalCorrectCount,
+    nexusDirectionalAccuracy: nexusDirectional.length ? (nexusDirectionalCorrectCount / nexusDirectional.length * 100).toFixed(1) : null,
+    manualDirectionalAccuracy: manualDirectional.length ? (manualDirectionalCorrectCount / manualDirectional.length * 100).toFixed(1) : null,
+    nexusNoTradeCount: nexusNoTrade.length,
+    manualNoTradeCount: manualNoTrade.length,
+    nexusNoTradeCorrectCount,
+    manualNoTradeCorrectCount,
+    nexusNoTradeQuietRate: nexusNoTrade.length ? (nexusNoTradeCorrectCount / nexusNoTrade.length * 100).toFixed(1) : null,
+    manualNoTradeQuietRate: manualNoTrade.length ? (manualNoTradeCorrectCount / manualNoTrade.length * 100).toFixed(1) : null,
+    directionalComparisonCount: bothDirectional.length,
     bothCorrect,
     bothWrong,
     nexusBetterCount,
@@ -373,6 +398,8 @@ export function aggregateComparisons(comparisons = []) {
     setupAccuracy: Object.values(setupAccuracy)
       .map(s => ({ ...s, winRate: s.total ? (s.correct / s.total * 100).toFixed(1) : '0.0' }))
       .sort((a, b) => b.total - a.total),
-    winner: nexusCorrectCount > manualCorrectCount ? 'NEXUS' : manualCorrectCount > nexusCorrectCount ? 'MANUAL' : 'EMPATE'
+    winner: nexusDirectional.length !== manualDirectional.length
+      ? 'NAO_COMPARAVEL'
+      : nexusDirectionalCorrectCount > manualDirectionalCorrectCount ? 'NEXUS' : manualDirectionalCorrectCount > nexusDirectionalCorrectCount ? 'MANUAL' : 'EMPATE'
   };
 }

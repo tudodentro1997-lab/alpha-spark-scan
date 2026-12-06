@@ -1,9 +1,12 @@
 import logger from '../utils/logger.js';
+import { isObservationOnly, observationOrderRefusal } from './exchange/observationExecutionLock.js';
 import { Trade } from '../models/Trade.js';
 import { Settings } from '../models/Settings.js';
 import { BotLog } from '../models/BotLog.js';
 import { exchange } from './exchange.js';
 import { binanceExecutor } from './binanceExecutor.js';
+import { executionCoordinator } from './execution/executionCoordinator.js';
+import { executionScopeKey, isTerminalOrder, lookupOrderByClientId } from './execution/durableOrderCoordinator.js';
 import { riskGuard } from './riskGuard.js';
 import { telegramService } from './telegramService.js';
 import { recordTradeOutcome } from './signalJournal.js';
@@ -28,6 +31,7 @@ import {
   isTrendContinuationContext
 } from './analysis/tradeContextClassifier.js';
 import { planPositionAddOn, positionAddOnEngine } from './positionAddOnEngine.js';
+import { activeExposureFilter, confirmedExitFill, isActiveStopOrder, needsExposureRecovery, readPositionSnapshot } from './executionSafety.js';
 
 const DEFAULT_CONFIG = {
   minActionIntervalMs: 10 * 60 * 1000,
@@ -1064,6 +1068,7 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
 
 class TradeMonitorEngine {
   constructor(config = DEFAULT_CONFIG) {
+    this.physicalExitLocks = new Set();
     this.config = config;
     this.running = false;
     this.lastRunAt = null;
@@ -1071,48 +1076,61 @@ class TradeMonitorEngine {
   }
 
   async reconcilePositions() {
+    if (isObservationOnly()) return observationOrderRefusal();
     try {
-      const openTrades = await Trade.find({ status: 'OPEN', mode: 'REAL' }).sort({ timestamp: 1 });
+      const openTrades = await Trade.find({ ...activeExposureFilter(), mode: 'REAL', executionScope: { $ne: 'PERSONAL_REAL' }, exchangeAccountId: null }).sort({ timestamp: 1 });
       if (openTrades.length === 0) return;
 
       const modifySetting = await Settings.findOne({ key: 'modify_sl_tp_auto' });
       const modifySlTpAuto = modifySetting ? modifySetting.value !== false : true;
 
-      if (!modifySlTpAuto) {
-        logger.info('[RECONCILER] Reconciliação física desativada via modify_sl_tp_auto.');
-        return;
-      }
-
       for (const trade of openTrades) {
-        if (trade.isManual === true) {
-          if (trade.autoManage !== false) {
-            trade.autoManage = false;
-            await trade.save();
-            logger.info(`[RECONCILER] ${trade.symbol} identificado como operacao manual. Gestao fisica automatica desativada para nao criar ou cancelar ordens do usuario.`);
+        if (trade.monitor?.physicalExit) {
+          const exit = trade.monitor.physicalExit;
+          if (exit.kind === 'CLOSE') {
+            await this.closeTrade(trade, { currentPrice: exit.referencePrice || trade.entryPrice }, exit.reason, exit.blockReentry).catch(error => logger.error(`[RECONCILER] Saida pendente: ${error.message}`));
+          } else {
+            const client = binanceExecutor.getRealPositionClient(trade.exchange || 'binance');
+            if (client) await this.withPhysicalExitLock(trade, () => this.executePhysicalReduction(trade, client, exit.requestedAmount, 'REDUCE')).catch(error => logger.error(`[RECONCILER] Parcial pendente: ${error.message}`));
           }
           continue;
         }
+        if (!modifySlTpAuto) continue;
         if (trade.autoManage === false) continue;
-        if (!validateStoredProtection(trade)) {
-          const warnedAt = new Date(trade.monitor?.invalidProtectionWarnedAt || 0).getTime();
-          if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
-            logger.error(`[RECONCILER] ${trade.symbol} possui SL/TP invalido no banco. Nenhuma ordem automatica sera criada ate a protecao ser revisada.`);
-            trade.monitor = {
-              ...(trade.monitor || {}),
-              invalidProtection: true,
-              invalidProtectionWarnedAt: new Date(),
-              invalidProtectionReason: 'SL/TP invalido; protecao automatica bloqueada para evitar ordens repetidas.'
-            };
-            trade.markModified('monitor');
-            await trade.save();
-          }
-          continue;
-        }
 
+        let positionLock = null;
+        let positionGuard = null;
         try {
           const exchangeName = trade.exchange || 'binance';
-          const client = binanceExecutor.getClient(exchangeName);
+          const client = binanceExecutor.getRealPositionClient(exchangeName);
           if (!client) continue;
+          if (!trade._id || inferTradeMarketType(trade) !== 'futures') continue;
+          const scope = executionScopeKey(trade);
+          positionLock = await executionCoordinator.acquire(scope, `position:${trade._id}`);
+          if (!positionLock) continue;
+          positionGuard = { scope, tradeId: String(trade._id), mutationStarted: false, readOnly: false };
+          const fresh = await Trade.findOne({ _id: trade._id });
+          if (!fresh || fresh.mode !== 'REAL' || fresh.symbol !== trade.symbol || fresh.type !== trade.type ||
+              fresh.status === 'CLOSED' || fresh.monitor?.physicalExit || fresh.exchangeAccountId ||
+              fresh.executionScope === 'PERSONAL_REAL' || executionScopeKey(fresh) !== scope) continue;
+          Object.assign(trade, { monitor: fresh.monitor, amount: fresh.amount, status: fresh.status,
+            orderState: fresh.orderState, stopOrderId: fresh.stopOrderId, stopLoss: fresh.stopLoss, tpOrderIds: fresh.tpOrderIds,
+            autoManage: fresh.autoManage, isManual: fresh.isManual, takeProfit: fresh.takeProfit,
+            takeProfit2: fresh.takeProfit2, takeProfit3: fresh.takeProfit3 });
+          if (trade.autoManage === false) continue;
+          if (trade.isManual === true) {
+            trade.autoManage = false;
+            await trade.save();
+            continue;
+          }
+          if (!validateStoredProtection(trade)) {
+            const warnedAt = new Date(trade.monitor?.invalidProtectionWarnedAt || 0).getTime();
+            if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
+              trade.monitor = { ...(trade.monitor || {}), invalidProtectionWarnedAt: new Date() };
+              await this.markProtectionUnknown(trade, 'INVALID_STORED_PROTECTION');
+            }
+            continue;
+          }
 
           const symbol = trade.symbol;
 
@@ -1122,40 +1140,116 @@ class TradeMonitorEngine {
             return null;
           });
 
-          if (!positions) continue;
+          const snapshot = readPositionSnapshot(positions, symbol);
+          if (!snapshot.reliable || snapshot.active.length > 1) {
+            await this.markProtectionUnknown(trade, 'POSITION_STATE_UNVERIFIED');
+            continue;
+          }
 
           const protectionSnapshot = await binanceExecutor.fetchProtectionOrders(symbol, exchangeName, client);
           if (!protectionSnapshot.reliable) {
             logger.error(`[RECONCILER] Sincronizacao de TP/SL suspensa em ${symbol}: nao foi possivel confirmar as ordens condicionais abertas.`);
+            await this.markProtectionUnknown(trade, 'PROTECTION_SNAPSHOT_UNVERIFIED');
             continue;
           }
-          const openOrders = protectionSnapshot.orders;
+          let openOrders = protectionSnapshot.orders;
 
           // 2. Identify the active position amount
-          const compact = symbol.replace('/', '').replace(':USDT', '');
-          const pos = positions.find(p =>
-            p.symbol === symbol ||
-            p.info?.symbol === compact ||
-            p.info?.symbol === compact.replace(':USDT', '')
-          );
-
-          const contracts = pos ? Math.abs(parseFloat(pos.contracts ?? pos.size ?? pos.info?.positionAmt ?? 0)) : 0;
+          const pos = snapshot.position;
+          const contracts = snapshot.amount;
+          if (pos && (String(pos.side || '').toUpperCase() !== trade.type || pos.hedged === true ||
+            String(pos.info?.positionSide || 'BOTH').toUpperCase() !== 'BOTH')) {
+            await this.markProtectionUnknown(trade, 'POSITION_IDENTITY_MISMATCH');
+            continue;
+          }
 
           if (contracts === 0) {
+            if (trade.monitor?.entryPending && trade.monitor?.entryReservation) {
+              const entry = await lookupOrderByClientId(client, symbol, trade.clientOrderId).catch(() => null);
+              if (!isTerminalOrder(entry) || entry.filled == null || !Number.isFinite(Number(entry.filled)) || Number(entry.filled) < 0) continue;
+              if (Number(entry.filled) > 0) continue; // An entry fill does not prove a later exit.
+              trade.status = Number(entry.filled) > 0 ? 'CLOSED' : 'ERROR';
+              trade.orderState = Number(entry.filled) > 0 ? 'CLOSED_CONFIRMED' : 'EXECUTION_ERROR';
+              trade.remainingAmount = 0;
+              trade.pnlReliable = false;
+              trade.realizedPnlSource = 'TERMINAL_ENTRY_FLAT_PNL_UNRESOLVED';
+              trade.monitor.entryPending = false;
+              trade.markModified('monitor');
+              await trade.save();
+              await executionCoordinator.release(trade.monitor.entryReservation).catch(() => null);
+              continue;
+            }
+            if (trade.status === 'ERROR' && needsExposureRecovery(trade)) continue;
+            if (trade.status === 'PENDING') {
+              const intentAgeMs = Date.now() - new Date(trade.timestamp || 0).getTime();
+              if (Number.isFinite(intentAgeMs) && intentAgeMs >= 5 * 60 * 1000) {
+                trade.status = 'ERROR';
+                trade.orderState = 'DESYNC_REQUIRES_ATTENTION';
+                trade.closeReason = 'Intent de entrada requer reconciliacao; ordem e exposicao nao confirmadas.';
+                trade.executionEvents = [
+                  ...(trade.executionEvents || []),
+                  { type: 'EXECUTION_INTENT_EXPIRED_NO_POSITION', at: new Date() }
+                ].slice(-20);
+                await trade.save();
+                logger.error(`[RECONCILER] Intent pendente de ${symbol} expirou sem posicao confirmada. Marcado para revisao, sem repetir ordem.`);
+              }
+            }
             logger.info(`[RECONCILER] Posição para ${symbol} está zerada na exchange. Pulando sincronização física de ordens.`);
             continue;
           }
 
+          const recoveredPendingPosition = needsExposureRecovery(trade);
+          if (recoveredPendingPosition) {
+            trade.amount = contracts;
+            trade.remainingAmount = contracts;
+            trade.actualEntryAmount = contracts;
+            const recoveredEntry = Number(pos?.entryPrice ?? pos?.info?.entryPrice);
+            if (Number.isFinite(recoveredEntry) && recoveredEntry > 0) trade.actualEntryPrice = recoveredEntry;
+            trade.executionEvents = [
+              ...(trade.executionEvents || []),
+              { type: 'ENTRY_RECOVERED_FROM_EXCHANGE_POSITION', at: new Date(), actualAmount: contracts }
+            ].slice(-20);
+            await trade.save();
+            logger.warn(`[RECONCILER] Posicao ${symbol} recuperada a partir de intent pendente. Protecao fisica sera validada agora.`);
+          }
+
           // 3. Stop Loss Reconciliation
           const stopSide = trade.side === 'buy' ? 'sell' : 'buy';
-          const activeStopOrders = openOrders.filter(o => {
-            const type = String(o.type || o.info?.orderType || o.info?.type || '').toUpperCase();
-            return type.includes('STOP') &&
-              o.side === stopSide &&
-              !type.includes('TAKE_PROFIT');
-          });
+          const readActiveStops = async orders => {
+            const candidates = orders.filter(order => isActiveStopOrder(order, stopSide));
+            const confirmed = await Promise.all(candidates.map(order =>
+              binanceExecutor.fetchProtectionOrderById(symbol, order.id ?? order.info?.algoId ?? order.info?.orderId, exchangeName, client)));
+            return confirmed.filter(row => row.reliable && isActiveStopOrder(row.order, stopSide)).map(row => row.order);
+          };
+          let activeStopOrders = await readActiveStops(openOrders);
 
           let slNeedsSync = false;
+          if (activeStopOrders.length === 0) {
+            await this.markProtectionUnknown(trade, 'STOP_UNVERIFIED');
+            if (recoveredPendingPosition) {
+              const recoveredStopOk = await binanceExecutor.ensureStopLoss(
+                trade.symbol,
+                trade.side,
+                trade.stopLoss,
+                contracts,
+                null,
+                 exchangeName,
+                 trade,
+                 positionGuard
+              );
+              if (recoveredStopOk) {
+                const refreshedProtection = await binanceExecutor.fetchProtectionOrders(symbol, exchangeName, client);
+                if (refreshedProtection.reliable) {
+                  openOrders = refreshedProtection.orders;
+                  activeStopOrders = await readActiveStops(openOrders);
+                }
+              }
+              if (activeStopOrders.length === 0) {
+                logger.error(`[RECONCILER] Posicao recuperada em ${symbol}, mas o Stop Loss nao foi confirmado. Revisao imediata obrigatoria.`);
+              }
+            }
+          }
+
           if (activeStopOrders.length === 0) {
             const warnedAt = new Date(trade.monitor?.physicalProtectionWarnedAt || 0).getTime();
             if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
@@ -1173,10 +1267,12 @@ class TradeMonitorEngine {
           } else {
             const firstStop = activeStopOrders[0];
             const stopPriceOnExchange = parseFloat(firstStop.triggerPrice || firstStop.stopPrice || firstStop.info?.triggerPrice || firstStop.info?.stopPrice || 0);
-            const amountOnExchange = parseFloat(firstStop.amount || firstStop.info?.quantity || firstStop.info?.origQty || 0);
+            const amountOnExchange = Number(firstStop.remaining ?? firstStop.amount ?? firstStop.info?.quantity ?? firstStop.info?.origQty ?? 0);
+            const closesPosition = [true, 'true'].includes(firstStop.closePosition ?? firstStop.info?.closePosition);
 
             const priceDivergence = Math.abs(stopPriceOnExchange - trade.stopLoss) / trade.stopLoss > 0.001; // 0.1% tolerância
-            const amountDivergence = Math.abs(amountOnExchange - contracts) / contracts > 0.01; // 1% tolerância
+            const amountDivergence = !closesPosition && (!Number.isFinite(amountOnExchange) ||
+              amountOnExchange < contracts - 1e-10 || (amountOnExchange - contracts) / contracts > 0.01);
 
             if (priceDivergence || amountDivergence || activeStopOrders.length > 1) {
               logger.info(`[RECONCILER] Divergência de Stop Loss detectada para ${symbol} na exchange. Esperado: preço=${trade.stopLoss}, lote=${contracts}. Encontrado: preço=${stopPriceOnExchange}, lote=${amountOnExchange}, totalOrdensStop=${activeStopOrders.length}. Re-sincronizando.`);
@@ -1189,26 +1285,35 @@ class TradeMonitorEngine {
               ? parseFloat(activeStopOrders[0].triggerPrice || activeStopOrders[0].stopPrice || activeStopOrders[0].info?.triggerPrice || activeStopOrders[0].info?.stopPrice || 0)
               : null;
             // Confirmar o novo stop antes de remover qualquer protecao antiga.
-            const slOk = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, trade.stopLoss, contracts, oldStopPrice || null, exchangeName);
+            const slOk = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, trade.stopLoss, contracts, oldStopPrice || null, exchangeName, trade, positionGuard);
+            if (!slOk) {
+              await this.markProtectionUnknown(trade, 'STOP_REPLACEMENT_UNVERIFIED');
+              continue;
+            }
             if (slOk) {
-              const refreshed = await binanceExecutor.fetchProtectionOrders(symbol, exchangeName, client);
-              if (refreshed.reliable) {
-                const refreshedStops = refreshed.orders.filter(o => {
-                  const type = String(o.type || o.info?.orderType || o.info?.type || '').toUpperCase();
-                  return type.includes('STOP') && o.side === stopSide && !type.includes('TAKE_PROFIT');
-                });
-                const desired = refreshedStops.find(o => {
-                  const price = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
-                  return price > 0 && Math.abs(price - trade.stopLoss) / trade.stopLoss < 0.001;
-                });
-                if (desired) {
-                  for (const extraStop of refreshedStops.filter(o => o.id !== desired.id)) {
-                    await binanceExecutor.cancelProtectionOrder(extraStop.id, symbol, exchangeName, client);
-                  }
-                }
-              }
               logger.info(`[RECONCILER] Stop Loss sincronizado com sucesso para ${symbol} @ ${trade.stopLoss} com lote ${contracts}.`);
             }
+          }
+
+          if (recoveredPendingPosition) {
+            // Recovery requires the same price/quantity confirmation as a new entry.
+            // Merely seeing a STOP-shaped row is not enough to release an ERROR trade.
+            const recoveryProtected = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, trade.stopLoss, contracts, null, exchangeName, trade, positionGuard);
+            if (!recoveryProtected) continue;
+            if (trade.monitor?.entryPending && trade.monitor?.entryReservation) {
+              const entry = await lookupOrderByClientId(client, symbol, trade.clientOrderId).catch(() => null);
+              const filled = Number(entry?.filled);
+              if (!isTerminalOrder(entry) || !(filled > 0) || Math.abs(filled - contracts) > Math.max(1e-10, contracts * 1e-8)) continue;
+              if (!await executionCoordinator.isLaneAvailable(executionScopeKey(trade), `position:${trade._id}`)) continue;
+              trade.orderId = entry.id;
+              trade.monitor.entryPending = false;
+              trade.markModified('monitor');
+            }
+            trade.status = 'OPEN';
+            trade.orderState = 'PROTECTED_WITH_TP_PENDING';
+            trade.closedAt = null;
+            await trade.save();
+            if (trade.monitor?.entryReservation) await executionCoordinator.release(trade.monitor.entryReservation).catch(() => null);
           }
 
           // 4. Take Profit Reconciliation
@@ -1231,9 +1336,10 @@ class TradeMonitorEngine {
           const currentPrice = ticker ? ticker.last : null;
 
           let tpNeedsSync = false;
+          let expectedTargets = [];
           let expectedPlacedTargets = [];
           if (currentPrice) {
-            const expectedTargets = targets.filter(target => {
+            expectedTargets = targets.filter(target => {
               if (trade.type === 'LONG') {
                 return target.price > currentPrice;
               } else {
@@ -1277,9 +1383,10 @@ class TradeMonitorEngine {
 
           if (tpNeedsSync) {
             logger.info(`[RECONCILER] Divergencia de Take Profits em ${symbol}. Sincronizando e substituindo ordens fisicas...`);
-            const replacementIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, contracts, expectedTargets, exchangeName, trade.tpOrderIds);
-            if (Array.isArray(replacementIds)) {
+            const replacementIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, contracts, expectedTargets, exchangeName, trade.tpOrderIds, positionGuard);
+            if (Array.isArray(replacementIds) && replacementIds.length === expectedPlacedTargets.length) {
               trade.tpOrderIds = replacementIds;
+              trade.orderState = 'PROTECTED';
               trade.monitor = {
                 ...(trade.monitor || {}),
                 tpReconciliationWarnedAt: null,
@@ -1290,12 +1397,17 @@ class TradeMonitorEngine {
               await trade.save();
               logger.info(`[RECONCILER] TPs realinhados com sucesso para ${symbol}.`);
             } else {
+              if (Array.isArray(replacementIds)) trade.tpOrderIds = replacementIds;
+              trade.orderState = 'PROTECTED_WITH_TP_PENDING';
+              await trade.save();
               logger.error(`[RECONCILER] Falha ao substituir TPs divergentes para ${symbol}.`);
             }
           }
 
         } catch (err) {
           logger.error(`[RECONCILER] Erro ao reconciliar trade ${trade.symbol}: ${err.message}`);
+        } finally {
+          if (positionLock && !positionGuard?.mutationStarted) await executionCoordinator.release(positionLock).catch(() => null);
         }
       }
     } catch (error) {
@@ -1304,6 +1416,7 @@ class TradeMonitorEngine {
   }
 
   async runCycle({ source = 'scheduler' } = {}) {
+    if (isObservationOnly()) return observationOrderRefusal();
     if (this.running) {
       if (source === 'manual_api') {
         logger.info(`[TRADE-MONITOR] Varredura manual solicitada mas outra varredura está em execução. Aguardando finalização...`);
@@ -1350,6 +1463,10 @@ class TradeMonitorEngine {
   }
 
   async monitorTrade(trade, { source = 'manual' } = {}) {
+    if (isObservationOnly()) return observationOrderRefusal();
+    if (needsExposureRecovery(trade) || trade.monitor?.physicalExit || trade.monitor?.entryPending) {
+      return { success: false, skipped: true, reason: 'EXPOSURE_RECONCILIATION_REQUIRED', plannedActions: [], executedActions: [] };
+    }
     const exchangeName = trade.exchange || 'binance';
     const marketType = inferTradeMarketType(trade);
     const marketData = await this.fetchMarketData(trade.symbol, exchangeName, marketType);
@@ -1449,7 +1566,21 @@ class TradeMonitorEngine {
     };
   }
 
+  async markProtectionUnknown(trade, reason) {
+    if (trade.status === 'OPEN') trade.orderState = 'DESYNC_REQUIRES_ATTENTION';
+    trade.monitor = { ...(trade.monitor || {}), physicalProtectionReviewRequired: true, physicalProtectionReason: reason };
+    trade.markModified('monitor');
+    await trade.save();
+  }
+
   async persistAssessment(trade, assessment, previousScore, actions = [], source = 'scheduler') {
+    return this.withPhysicalExitLock(trade, () => {
+      if (trade.status !== 'OPEN' || trade.monitor?.physicalExit || trade.monitor?.entryPending) return false;
+      return this.persistAssessmentUnderLock(trade, assessment, previousScore, actions, source);
+    });
+  }
+
+  async persistAssessmentUnderLock(trade, assessment, previousScore, actions, source) {
     const monitor = trade.monitor || {};
     const actionLog = Array.isArray(monitor.actionLog) ? monitor.actionLog : [];
     const newActionEntries = actions.map(action => ({
@@ -1520,6 +1651,7 @@ class TradeMonitorEngine {
     const skipPhysical = !modifySlTpAuto;
 
     for (const action of actions) {
+      if (trade.status === 'CLOSED' || trade.monitor?.physicalExit || needsExposureRecovery(trade)) break;
       try {
         let result = false;
         if (action.type === 'MOVE_STOP') result = await this.moveStop(trade, action.stopPrice, action.reason, skipPhysical);
@@ -1544,12 +1676,18 @@ class TradeMonitorEngine {
   }
 
   async moveStop(trade, stopPrice, reason, skipPhysical = false) {
+    if (isObservationOnly()) return false;
+    return this.withPhysicalExitLock(trade, guard => this.moveStopUnderLock(trade, stopPrice, reason, skipPhysical, guard));
+  }
+
+  async moveStopUnderLock(trade, stopPrice, reason, skipPhysical, guard) {
+    if (trade.status !== 'OPEN' || trade.monitor?.physicalExit || (trade.mode === 'REAL' && skipPhysical)) return false;
     if (!isFiniteNumber(stopPrice) || stopPrice <= 0) return false;
     const oldStop = numberOr(trade.stopLoss);
     const exchangeName = trade.exchange || 'binance';
 
     if (trade.mode === 'REAL' && !skipPhysical) {
-      const ok = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, stopPrice, null, oldStop || null, exchangeName);
+      const ok = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, stopPrice, null, oldStop || null, exchangeName, trade, guard);
       if (!ok) return false;
     }
 
@@ -1560,28 +1698,46 @@ class TradeMonitorEngine {
       dynamicStopLoss: stopPrice
     };
     trade.markModified('monitor');
+    await trade.save();
     logger.info(`[TRADE-MONITOR] Stop ajustado em ${trade.symbol}: ${oldStop} -> ${stopPrice}. Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 
   async reducePosition(trade, pct, reason, skipPhysical = false) {
+    if (isObservationOnly()) return false;
+    return this.withPhysicalExitLock(trade, guard => this.reducePositionVerified(trade, pct, reason, skipPhysical, guard));
+  }
+
+  async reducePositionVerified(trade, pct, reason, skipPhysical = false, guard = null) {
+    if (isObservationOnly()) return false;
+    if (trade.status !== 'OPEN') return false;
+    if (trade.monitor?.entryPending) return false;
+    if (trade.mode === 'TEST') {
+      trade.pnlReliable = false;
+      trade.orderState = 'DESYNC_REQUIRES_ATTENTION';
+      trade.monitor = { ...(trade.monitor || {}), simulatedExitUnreconciled: true };
+      trade.markModified('monitor');
+      await trade.save();
+      return false;
+    }
+    if (trade.mode === 'REAL' && skipPhysical) return false;
     const reducePct = clamp(numberOr(pct), 0.05, 0.5);
     let openAmount = numberOr(trade.amount);
     const exchangeName = trade.exchange || 'binance';
 
     if (trade.mode === 'REAL' && !skipPhysical) {
-      const client = binanceExecutor.getClient(exchangeName);
+      const client = binanceExecutor.getRealPositionClient(exchangeName);
       if (!client) return false;
-      const position = await this.fetchPosition(client, trade.symbol);
+      const position = await this.fetchPosition(client, trade.symbol, trade.type);
+      if (!position.reliable) return false;
       openAmount = numberOr(position.amount);
       if (openAmount <= 0) return false;
 
       const amount = Number(client.amountToPrecision(trade.symbol, openAmount * reducePct));
       if (!amount || amount <= 0) return false;
-      const side = trade.type === 'LONG' ? 'sell' : 'buy';
-      await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
-      trade.amount = Math.max(0, openAmount - amount);
-      trade.remainingAmount = trade.amount;
+      const reduction = await this.executePhysicalReduction(trade, client, amount, 'REDUCE', { reason });
+      if (!reduction.confirmed || !(reduction.filled > 0)) return false;
+      if (reduction.remainingAmount === 0) return false;
 
       // Usar pesos da estratégia stateless do trade
       const strategy = trade.monitor?.strategy || { tp1_weight: 0.50, tp2_weight: 0.30, tp3_weight: 0.20 };
@@ -1589,7 +1745,7 @@ class TradeMonitorEngine {
         { price: trade.takeProfit, pct: strategy.tp1_weight, label: 'TP1 realinhado apos parcial defensiva' },
         { price: trade.takeProfit2, pct: strategy.tp2_weight, label: 'TP2 realinhado apos parcial defensiva' },
         { price: trade.takeProfit3, pct: strategy.tp3_weight, label: 'TP3 realinhado apos parcial defensiva' }
-      ], exchangeName, trade.tpOrderIds);
+      ], exchangeName, trade.tpOrderIds, guard);
       if (Array.isArray(replacementIds)) {
         trade.tpOrderIds = replacementIds;
       } else {
@@ -1599,6 +1755,8 @@ class TradeMonitorEngine {
       const amount = openAmount * reducePct;
       trade.amount = Math.max(0, openAmount - amount);
       trade.remainingAmount = trade.amount;
+      trade.pnlReliable = false;
+      trade.monitor = { ...(trade.monitor || {}), unreconciledVirtualPartial: true };
     }
 
     trade.partialApplied = true;
@@ -1609,28 +1767,49 @@ class TradeMonitorEngine {
       tpOrdersRealignedAt: (trade.mode === 'REAL' && !skipPhysical) ? new Date() : trade.monitor?.tpOrdersRealignedAt
     };
     trade.markModified('monitor');
+    await trade.save();
     logger.warn(`[TRADE-MONITOR] Parcial defensiva em ${trade.symbol} (${(reducePct * 100).toFixed(0)}%). Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 
   async closeTrade(trade, assessment, reason, blockReentry = true, skipPhysical = false) {
+    if (isObservationOnly()) return false;
+    return this.withPhysicalExitLock(trade, () => this.closeTradeVerified(trade, assessment, reason, blockReentry, skipPhysical));
+  }
+
+  async closeTradeVerified(trade, assessment, reason, blockReentry = true, skipPhysical = false) {
+    if (isObservationOnly()) return false;
+    if (trade.status === 'CLOSED') return false;
+    if (trade.mode !== 'REAL' && trade.mode !== 'TEST') return false;
+    if (trade.monitor?.entryPending) return false;
+    if (trade.mode === 'TEST') {
+      trade.pnlReliable = false;
+      trade.orderState = 'DESYNC_REQUIRES_ATTENTION';
+      trade.monitor = { ...(trade.monitor || {}), simulatedExitUnreconciled: true };
+      trade.markModified('monitor');
+      await trade.save();
+      return false;
+    }
+    if (trade.mode === 'REAL' && skipPhysical) return false;
     const currentPrice = numberOr(assessment.currentPrice, trade.entryPrice);
     let closeAmount = numberOr(trade.amount);
     let pnlResult = null;
+    let protectionCleanupPending = [];
     const exchangeName = trade.exchange || 'binance';
 
     if (trade.mode === 'REAL' && !skipPhysical) {
-      const client = binanceExecutor.getClient(exchangeName);
+      const client = binanceExecutor.getRealPositionClient(exchangeName);
       if (!client) return false;
-      const position = await this.fetchPosition(client, trade.symbol);
-      closeAmount = numberOr(position.amount);
+      const pendingExit = trade.monitor?.physicalExit;
+      const position = pendingExit ? { reliable: true, amount: pendingExit.beforeAmount } : await this.fetchPosition(client, trade.symbol, trade.type);
+      if (!position.reliable) return false;
+      closeAmount = position.amount;
       if (closeAmount <= 0) return false;
-
-      const amount = Number(client.amountToPrecision(trade.symbol, closeAmount));
+      const amount = pendingExit?.requestedAmount ?? Number(client.amountToPrecision(trade.symbol, closeAmount));
       if (!amount || amount <= 0) return false;
-      const side = trade.type === 'LONG' ? 'sell' : 'buy';
-      await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
-      await this.cancelRemainingOrders(client, trade.symbol, exchangeName);
+      const reduction = await this.executePhysicalReduction(trade, client, amount, 'CLOSE', { reason, blockReentry, referencePrice: currentPrice });
+      if (!reduction.confirmed || reduction.remainingAmount !== 0 || !(reduction.filled > 0)) return false;
+      protectionCleanupPending = await this.cancelRemainingOrders(client, trade, exchangeName);
       pnlResult = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, {
         currentPrice,
         amount: closeAmount
@@ -1648,8 +1827,8 @@ class TradeMonitorEngine {
     trade.orderState = (trade.mode === 'REAL' && skipPhysical) ? 'CLOSED_VIRTUAL_BY_TRADE_MONITOR' : 'CLOSED_BY_TRADE_MONITOR';
     trade.pnl = pnl;
     trade.feesPaid = pnlResult?.fees || trade.feesPaid || 0;
-    trade.realizedPnlSource = pnlResult?.source || (trade.mode === 'REAL' ? (skipPhysical ? 'VIRTUAL_MONITOR_ESTIMATE' : 'TRADE_MONITOR_ESTIMATE') : 'SIMULATION');
-    trade.pnlReliable = trade.mode === 'REAL' ? (skipPhysical ? true : Boolean(pnlResult?.reliable)) : true;
+    trade.realizedPnlSource = pnlResult?.source || (trade.mode === 'REAL' ? (skipPhysical ? 'VIRTUAL_MONITOR_ESTIMATE' : 'TRADE_MONITOR_ESTIMATE') : 'SIMULATION_UNRECONCILED_ESTIMATE');
+    trade.pnlReliable = trade.mode === 'REAL' ? (skipPhysical ? false : Boolean(pnlResult?.reliable)) : false;
     trade.remainingAmount = 0;
     trade.lastSyncAt = new Date();
     trade.closedAt = new Date();
@@ -1659,15 +1838,25 @@ class TradeMonitorEngine {
     }
     trade.monitor = {
       ...(trade.monitor || {}),
+      physicalExit: null,
+      protectionCleanupPending,
       closeReason: reason,
       reentryBlockedUntil: trade.reentryBlockedUntil
     };
     trade.markModified('monitor');
 
-    recordTradeOutcome({
+    // Commit lifecycle before publishing outcomes. A save failure must not fabricate a close.
+    await trade.save();
+
+    if (trade.pnlReliable) recordTradeOutcome({
       symbol: trade.symbol,
       direction: trade.type,
       pnl,
+      pnlUnit: String(trade.symbol || '').split('/')[1]?.split(':')[0] || null,
+      pnlSource: trade.realizedPnlSource,
+      pnlReliable: trade.pnlReliable === true,
+      pnlBasis: 'UNVERIFIED_COSTS',
+      measurementKind: trade.mode === 'REAL' && !skipPhysical ? 'EXECUTION_REPORTED' : 'SIMULATED_EXECUTION',
       outcome: pnl >= 0 ? 'TP' : 'SL',
       mfe: trade.type === 'LONG'
         ? ((trade.highestPrice || currentPrice) - trade.entryPrice) * closeAmount
@@ -1675,7 +1864,14 @@ class TradeMonitorEngine {
       mae: trade.type === 'LONG'
         ? ((trade.lowestPrice || currentPrice) - trade.entryPrice) * closeAmount
         : (trade.entryPrice - (trade.highestPrice || currentPrice)) * closeAmount,
-      timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now())
+      timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
+      marketType: trade.marketType,
+      exchange: trade.exchange,
+      executionTF: trade.executionTF,
+      signalId: trade.journalSignalId,
+      orderId: trade.orderId,
+      clientOrderId: trade.clientOrderId,
+      opportunityId: trade.opportunityId
     });
     if (pnl < 0 || /STOP|SL|LOSS/i.test(String(reason || ''))) {
       auditClosedTradeStopLoss(trade, {
@@ -1686,7 +1882,7 @@ class TradeMonitorEngine {
 
     const closeSourceLabel = trade.isManual ? 'MANUAL' : 'NEXUS';
 
-    if (!trade.isManual) {
+    if (!trade.isManual && trade.pnlReliable) {
       await riskGuard.reportTradeResult(pnl, pnl >= 0, {
         userId: trade.userId || null,
         exchangeAccountId: trade.exchangeAccountId || null,
@@ -1698,15 +1894,17 @@ class TradeMonitorEngine {
         logger.warn(`[TRADE-MONITOR] RiskGuard nao recebeu fechamento de ${trade.symbol}: ${error.message}`);
       });
     } else {
-      logger.info(`[TRADE-MONITOR][MANUAL] ${trade.symbol} fechado fora das metricas do Nexus. RiskGuard nao sera atualizado.`);
+      logger.info(`[TRADE-MONITOR] ${trade.symbol} encerrado sem resultado elegivel para o RiskGuard.`);
     }
 
     await telegramService.notifyTradeClose({
       symbol: trade.symbol,
       type: trade.type,
       pnl,
+      pnlReliable: trade.pnlReliable,
+      pnlSource: trade.realizedPnlSource,
       entryPrice: trade.entryPrice,
-      closePrice: currentPrice,
+      closePrice: trade.monitor?.lastPhysicalExit?.average,
       mode: trade.mode
     }).catch(() => {});
 
@@ -1715,6 +1913,12 @@ class TradeMonitorEngine {
   }
 
   async expandTargets(trade, targets, reason, skipPhysical = false) {
+    if (isObservationOnly()) return false;
+    return this.withPhysicalExitLock(trade, guard => this.expandTargetsUnderLock(trade, targets, reason, skipPhysical, guard));
+  }
+
+  async expandTargetsUnderLock(trade, targets, reason, skipPhysical, guard) {
+    if (trade.status !== 'OPEN' || trade.monitor?.physicalExit || (trade.mode === 'REAL' && skipPhysical)) return false;
     if (!targets?.takeProfit2 || !targets?.takeProfit3) return false;
 
     const previousTakeProfit2 = trade.takeProfit2;
@@ -1724,16 +1928,17 @@ class TradeMonitorEngine {
     const exchangeName = trade.exchange || 'binance';
 
     if (trade.mode === 'REAL' && !skipPhysical) {
-      const client = binanceExecutor.getClient(exchangeName);
+      const client = binanceExecutor.getRealPositionClient(exchangeName);
       if (!client) return false;
-      const position = await this.fetchPosition(client, trade.symbol);
+      const position = await this.fetchPosition(client, trade.symbol, trade.type);
+      if (!position.reliable) return false;
       const openAmount = numberOr(position.amount, numberOr(trade.amount));
       if (openAmount <= 0) return false;
       const replacementIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, openAmount, [
         { price: trade.takeProfit, pct: 0.20, label: 'TP1 mantido apos expansao' },
         { price: trade.takeProfit2, pct: 0.15, label: 'TP2 expandido' },
         { price: trade.takeProfit3, pct: 0.15, label: 'TP3 expandido' }
-      ], exchangeName, trade.tpOrderIds);
+      ], exchangeName, trade.tpOrderIds, guard);
       if (!Array.isArray(replacementIds)) {
         trade.takeProfit2 = previousTakeProfit2;
         trade.takeProfit3 = previousTakeProfit3;
@@ -1751,37 +1956,143 @@ class TradeMonitorEngine {
       tpOrdersRealignedAt: (trade.mode === 'REAL' && !skipPhysical) ? new Date() : trade.monitor?.tpOrdersRealignedAt
     };
     trade.markModified('monitor');
+    await trade.save();
     logger.info(`[TRADE-MONITOR] TP2/TP3 expandidos em ${trade.symbol}. Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 
-  async fetchPosition(client, symbol) {
-    const positions = await client.fetchPositions([symbol]);
-    const compact = symbol.replace('/', '').replace(':USDT', '');
-    const position = (positions || []).find(p =>
-      p.symbol === symbol ||
-      p.info?.symbol === compact ||
-      p.info?.symbol === compact.replace(':USDT', '')
-    );
-    const amount = Math.abs(numberOr(position?.contracts ?? position?.size ?? position?.info?.positionAmt));
-    return { position, amount };
+  async withPhysicalExitLock(trade, action) {
+    if (isObservationOnly()) return false;
+    const key = `${trade.mode}:${trade.exchange || 'binance'}:${trade._id || trade.symbol}`;
+    if (this.physicalExitLocks.has(key)) return false;
+    this.physicalExitLocks.add(key);
+    let lock = null;
+    let guard = null;
+    try {
+      if (trade.mode === 'REAL') {
+        if (!trade._id || trade.executionScope === 'PERSONAL_REAL' || trade.exchangeAccountId || inferTradeMarketType(trade) !== 'futures') return false;
+        lock = await executionCoordinator.acquire(executionScopeKey(trade), `position:${trade._id}`);
+        if (!lock) {
+          const pending = trade.monitor?.physicalExit;
+          if (pending?.clientOrderId) await lookupOrderByClientId(binanceExecutor.getRealPositionClient(trade.exchange || 'binance'), trade.symbol, pending.clientOrderId, 'EXIT').catch(() => null);
+          return false;
+        }
+        const fresh = await Trade.findOne({ _id: trade._id });
+        if (!fresh || fresh.monitor?.entryPending || fresh.mode !== trade.mode || fresh.symbol !== trade.symbol || fresh.type !== trade.type ||
+          String(fresh.exchange || 'binance') !== String(trade.exchange || 'binance') || fresh.exchangeAccountId || fresh.executionScope === 'PERSONAL_REAL') return false;
+        if (executionScopeKey(fresh) !== executionScopeKey(trade) || inferTradeMarketType(fresh) !== 'futures') return false;
+        for (const field of ['amount', 'remainingAmount', 'status', 'orderState', 'monitor', 'partialApplied', 'stopOrderId', 'tpOrderIds']) trade[field] = fresh[field];
+        guard = { scope: executionScopeKey(trade), tradeId: String(trade._id), mutationStarted: false, readOnly: false };
+      }
+      return await action(guard);
+    } finally {
+      if (lock) {
+        const saved = await Trade.findOne({ _id: trade._id }).catch(() => null);
+        if (saved && !saved.monitor?.physicalExit && !guard?.mutationStarted) await executionCoordinator.release(lock).catch(() => null);
+        else if (saved?.monitor?.physicalExit) await executionCoordinator.park(lock).catch(() => null);
+      }
+      this.physicalExitLocks.delete(key);
+    }
   }
 
-  async cancelRemainingOrders(client, symbol, exchangeName = 'binance') {
-    try {
-      if (client.has?.cancelAllOrders) {
-        await client.cancelAllOrders(symbol);
-      } else {
-        const orders = await client.fetchOpenOrders(symbol);
-        await Promise.all((orders || []).map(order => client.cancelOrder(order.id, symbol).catch(() => null)));
+  async executePhysicalReduction(trade, client, requestedAmount, kind, details = {}) {
+    if (isObservationOnly()) return { confirmed: false, error: 'OBSERVATION_ONLY' };
+    if (trade.mode !== 'REAL' || trade.executionScope === 'PERSONAL_REAL' || trade.exchangeAccountId || inferTradeMarketType(trade) !== 'futures') return { confirmed: false };
+    let exit = trade.monitor?.physicalExit;
+    if (exit && exit.kind !== kind) return { confirmed: false };
+    let order = null;
+    if (!exit) {
+      const snapshot = await this.fetchPosition(client, trade.symbol, trade.type);
+      if (!snapshot.reliable || !(snapshot.amount > 0) || !(requestedAmount > 0) || requestedAmount > snapshot.amount) return { confirmed: false };
+      const identity = [String(trade._id), kind, snapshot.amount, requestedAmount];
+      exit = { kind, requestedAmount, beforeAmount: snapshot.amount, previousOrderState: trade.orderState, state: 'PENDING', at: new Date(), ...details };
+      trade.orderState = 'CLOSING';
+      trade.monitor = { ...(trade.monitor || {}), physicalExit: exit };
+      trade.markModified('monitor');
+      await trade.save();
+      try {
+        const side = trade.type === 'LONG' ? 'sell' : 'buy';
+        const response = await executionCoordinator.submit({
+          scope: executionScopeKey(trade), kind: 'EXIT', identity,
+          request: { symbol: trade.symbol, side, amount: Number(requestedAmount), reduceOnly: true },
+          beforeSend: async id => { exit.clientOrderId = id; trade.markModified('monitor'); await trade.save(); },
+          send: async id => {
+            const raw = await client.createMarketOrder(trade.symbol, side, requestedAmount, { reduceOnly: true, clientOrderId: id });
+            return { success: Boolean(raw?.id), orderId: raw?.id, raw };
+          },
+          lookup: id => lookupOrderByClientId(client, trade.symbol, id, 'EXIT')
+        });
+        if (!response.success) throw new Error('EXIT_STATUS_UNKNOWN');
+        order = response.raw;
+        exit.orderId = order?.id || null;
+        exit.state = 'SUBMITTED';
+      } catch {
+        exit.state = 'UNKNOWN';
+        trade.markModified('monitor');
+        await trade.save();
+        return { confirmed: false };
       }
-      const protectionsCancelled = await binanceExecutor.cancelAllProtectionOrders(symbol, exchangeName, client);
-      if (!protectionsCancelled) {
-        logger.warn(`[TRADE-MONITOR] Nem todas as ordens condicionais de ${symbol} tiveram cancelamento confirmado.`);
-      }
-    } catch (error) {
-      logger.warn(`[TRADE-MONITOR] Nao foi possivel cancelar ordens restantes em ${symbol}: ${error.message}`);
+      trade.markModified('monitor');
+      await trade.save();
+    } else {
+      // No blind retry, including after restart or an ambiguous timeout without an ID.
+      if (exit.clientOrderId) order = await lookupOrderByClientId(client, trade.symbol, exit.clientOrderId, 'EXIT');
+      else if (exit.orderId && client.fetchOrder) order = await client.fetchOrder(exit.orderId, trade.symbol);
+      else return { confirmed: false };
     }
+    const filled = confirmedExitFill(order, exit.requestedAmount);
+    if (filled === null) return { confirmed: false };
+    const after = await this.fetchPosition(client, trade.symbol, trade.type);
+    if (!after.reliable || Math.abs((exit.beforeAmount - filled) - after.amount) > Math.max(1e-10, exit.beforeAmount * 1e-8)) {
+      exit.state = 'POSITION_DELTA_UNVERIFIED';
+      trade.markModified('monitor');
+      await trade.save();
+      return { confirmed: false };
+    }
+    trade.amount = after.amount;
+    trade.remainingAmount = after.amount;
+    trade.orderState = filled > 0 ? (after.amount > 0 ? 'PARTIALLY_CLOSED' : 'CLOSING') : (exit.previousOrderState || 'OPEN');
+    const average = Number(order.average ?? order.info?.avgPrice);
+    const receipt = { ...exit, orderId: order.id ?? exit.orderId, filled, remainingAmount: after.amount, state: 'CONFIRMED',
+      average: Number.isFinite(average) && average > 0 ? average : null };
+    trade.monitor = { ...(trade.monitor || {}), physicalExit: kind === 'CLOSE' && filled > 0 && after.amount === 0 ? receipt : null, lastPhysicalExit: receipt };
+    if (kind === 'REDUCE' && filled > 0) {
+      trade.partialApplied = true;
+      trade.monitor.adaptivePartialApplied = true;
+    }
+    trade.markModified('monitor');
+    await trade.save();
+    return { confirmed: true, filled, remainingAmount: after.amount };
+  }
+
+  async fetchPosition(client, symbol, expectedDirection = null) {
+    const positions = await client.fetchPositions([symbol]);
+    const snapshot = readPositionSnapshot(positions, symbol);
+    if (!snapshot.reliable || snapshot.active.length > 1) return { reliable: false, amount: null };
+    const position = snapshot.position;
+    if (position) {
+      const direction = String(position.side || '').toUpperCase();
+      const hedgeSide = String(position.info?.positionSide || 'BOTH').toUpperCase();
+      if (position.hedged === true || hedgeSide !== 'BOTH' || (expectedDirection && direction !== expectedDirection)) return { reliable: false, amount: null };
+    }
+    return snapshot;
+  }
+
+  async cancelRemainingOrders(client, trade, exchangeName) {
+    const ids = new Set([trade.stopOrderId, ...(trade.tpOrderIds || [])].filter(Boolean));
+    const closingSide = trade.type === 'LONG' ? 'sell' : 'buy';
+    const unresolved = [];
+    for (const id of ids) {
+      const { order, reliable } = await binanceExecutor.fetchProtectionOrderById(trade.symbol, id, exchangeName, client);
+      if (!reliable) { unresolved.push(id); continue; }
+      if (isTerminalOrder(order)) continue;
+      const side = String(order.side ?? order.info?.side ?? '').toLowerCase();
+      const reducing = [true, 'true'].includes(order.reduceOnly ?? order.info?.reduceOnly) ||
+        [true, 'true'].includes(order.closePosition ?? order.info?.closePosition);
+      if (side !== closingSide || !reducing ||
+          !await binanceExecutor.cancelProtectionOrder(id, trade.symbol, exchangeName, client)) unresolved.push(id);
+    }
+    return unresolved;
   }
 
   async recordLog(type, message) {
@@ -1793,7 +2104,7 @@ class TradeMonitorEngine {
   }
 
   async getStatus() {
-    const openTrades = await Trade.find({ status: 'OPEN' }).sort({ timestamp: -1 }).limit(25).lean();
+    const openTrades = await Trade.find(activeExposureFilter()).sort({ timestamp: -1 }).limit(25).lean();
     return {
       running: this.running,
       lastRunAt: this.lastRunAt,
@@ -1810,6 +2121,10 @@ class TradeMonitorEngine {
         side: trade.side,
         mode: trade.mode,
         amount: trade.amount,
+        remainingAmount: trade.remainingAmount ?? null,
+        status: trade.status,
+        orderState: trade.orderState,
+        physicalProtectionReviewRequired: trade.monitor?.physicalProtectionReviewRequired === true,
         requestedAmount: trade.requestedAmount || trade.amount,
         partialApplied: trade.partialApplied || false,
         entryPrice: trade.entryPrice,

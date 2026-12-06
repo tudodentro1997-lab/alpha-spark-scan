@@ -11,7 +11,14 @@ const STAGE_RANK = {
 function keyFor(signal) {
   const symbol = String(signal?.symbol || '').toUpperCase();
   const direction = signal?.rawSignal || signal?.signal || 'NO_TRADE';
-  return `${symbol}:${direction}`;
+  const timeframe = String(
+    signal?.decisionTimeframe ||
+    signal?.analysisTimeframe ||
+    signal?.executionTF ||
+    signal?.timeframe ||
+    '15m'
+  ).toLowerCase();
+  return `${symbol}:${direction}:${timeframe}`;
 }
 
 export function canPublishSignal(signal, options = {}) {

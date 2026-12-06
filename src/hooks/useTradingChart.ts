@@ -1,6 +1,7 @@
-// @ts-nocheck
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { matchingIndicatorSnapshot, officialPoints, type OfficialIndicatorSnapshot } from '@/lib/official-indicator-snapshot';
 import { getApiBaseUrl, type SupportedMarketType } from "@/lib/exchange-hub-api";
+import type { ProviderCandle, HistoricalLiquidationPayload } from '@/lib/exchange-payload-types';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,6 +40,7 @@ export interface LiquidationEvent {
 
 export interface TradingChartData {
   candles: OHLCBar[];
+  historyKey?: string;
   volume: VolumeBar[];
   ema14: IndicatorPoint[];
   ema24: IndicatorPoint[];
@@ -65,168 +67,11 @@ function wsBase(market: SupportedMarketType) {
     : "wss://stream.binance.com:9443/ws";
 }
 
-// ─── Technical Analysis ───────────────────────────────────────────────────────
-
-function calcEMASeries(closes: number[], times: number[], period: number): IndicatorPoint[] {
-  if (closes.length < period) return [];
-  const k = 2 / (period + 1);
-  const result: IndicatorPoint[] = [];
-  let ema = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  result.push({ time: times[period - 1], value: ema });
-  for (let i = period; i < closes.length; i++) {
-    ema = closes[i] * k + ema * (1 - k);
-    result.push({ time: times[i], value: ema });
-  }
-  return result;
-}
-
-function calcRSISeries(closes: number[], times: number[], period = 14): IndicatorPoint[] {
-  if (closes.length < period + 1) return [];
-  const result: IndicatorPoint[] = [];
-  let avgGain = 0;
-  let avgLoss = 0;
-
-  for (let i = 1; i <= period; i++) {
-    const diff = closes[i] - closes[i - 1];
-    if (diff > 0) avgGain += diff;
-    else avgLoss -= diff;
-  }
-  avgGain /= period;
-  avgLoss /= period;
-
-  const rsiVal = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-  result.push({ time: times[period], value: rsiVal });
-
-  for (let i = period + 1; i < closes.length; i++) {
-    const diff = closes[i] - closes[i - 1];
-    const gain = diff > 0 ? diff : 0;
-    const loss = diff < 0 ? -diff : 0;
-    avgGain = (avgGain * (period - 1) + gain) / period;
-    avgLoss = (avgLoss * (period - 1) + loss) / period;
-    const rsi = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
-    result.push({ time: times[i], value: rsi });
-  }
-  return result;
-}
-
-function calcMACDSeries(
-  closes: number[],
-  times: number[],
-  fast = 12,
-  slow = 26,
-  signal = 9
-): { macdLine: IndicatorPoint[]; signalLine: IndicatorPoint[]; histogram: IndicatorPoint[] } {
-  if (closes.length < slow + signal) {
-    return { macdLine: [], signalLine: [], histogram: [] };
-  }
-
-  const emaAligned = (values: number[], period: number): Array<number | null> => {
-    if (values.length < period) return Array(values.length).fill(null);
-    const k = 2 / (period + 1);
-    const out: Array<number | null> = Array(values.length).fill(null);
-    let ema = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
-    out[period - 1] = ema;
-    for (let i = period; i < values.length; i++) {
-      ema = values[i] * k + ema * (1 - k);
-      out[i] = ema;
-    }
-    return out;
-  };
-
-  const emaFast = emaAligned(closes, fast);
-  const emaSlow = emaAligned(closes, slow);
-  const macdValues: Array<number | null> = closes.map((_, i) =>
-    emaFast[i] != null && emaSlow[i] != null ? emaFast[i]! - emaSlow[i]! : null
-  );
-
-  const compactMacd = macdValues.filter((v): v is number => v != null);
-  const compactSignal = emaAligned(compactMacd, signal);
-  const signalValues: Array<number | null> = Array(closes.length).fill(null);
-  let compactIndex = 0;
-  macdValues.forEach((value, i) => {
-    if (value != null) {
-      signalValues[i] = compactSignal[compactIndex] ?? null;
-      compactIndex += 1;
-    }
-  });
-
-  const macdLine: IndicatorPoint[] = [];
-  const signalLine: IndicatorPoint[] = [];
-  const histogram: IndicatorPoint[] = [];
-
-  for (let i = 0; i < closes.length; i++) {
-    const macd = macdValues[i];
-    const sig = signalValues[i];
-    if (macd == null || sig == null) continue;
-    macdLine.push({ time: times[i], value: macd });
-    signalLine.push({ time: times[i], value: sig });
-    histogram.push({ time: times[i], value: macd - sig });
-  }
-
-  return { macdLine, signalLine, histogram };
-}
-
-function calcBollingerBandsSeries(closes: number[], times: number[], period = 20, stdDev = 2): { upper: IndicatorPoint[]; lower: IndicatorPoint[]; middle: IndicatorPoint[] } {
-  if (closes.length < period) return { upper: [], lower: [], middle: [] };
-  
-  const upper: IndicatorPoint[] = [];
-  const lower: IndicatorPoint[] = [];
-  const middle: IndicatorPoint[] = [];
-
-  for (let i = period - 1; i < closes.length; i++) {
-    const slice = closes.slice(i - period + 1, i + 1);
-    const avg = slice.reduce((a, b) => a + b, 0) / period;
-    const variance = slice.reduce((a, b) => a + Math.pow(b - avg, 2), 0) / period;
-    const sd = Math.sqrt(variance);
-    
-    middle.push({ time: times[i], value: avg });
-    upper.push({ time: times[i], value: avg + sd * stdDev });
-    lower.push({ time: times[i], value: avg - sd * stdDev });
-  }
-
-  return { upper, lower, middle };
-}
-
-function calcVWAPSeries(candles: OHLCBar[]): IndicatorPoint[] {
-  if (candles.length === 0) return [];
-  
-  let cumulativePV = 0;
-  let cumulativeV = 0;
-  const vwap: IndicatorPoint[] = [];
-
-  // Reset VWAP on each new day (typical institutional standard)
-  let lastDay = -1;
-
-  for (const c of candles) {
-    const date = new Date(c.time * 1000);
-    const day = date.getUTCDate();
-    
-    if (day !== lastDay) {
-      cumulativePV = 0;
-      cumulativeV = 0;
-      lastDay = day;
-    }
-
-    const typicalPrice = (c.high + c.low + c.close) / 3;
-    cumulativePV += typicalPrice * c.volume;
-    cumulativeV += c.volume;
-    
-    vwap.push({ 
-      time: c.time, 
-      value: cumulativeV === 0 ? typicalPrice : cumulativePV / cumulativeV 
-    });
-  }
-  return vwap;
-}
 
 // ─── Main Hook ────────────────────────────────────────────────────────────────
 
-export function useTradingChart(
-  symbol: string,
-  interval: ChartInterval,
-  market: SupportedMarketType
-): TradingChartData {
-  const [data, setData] = useState<TradingChartData>({
+function createEmptyChartData(): TradingChartData {
+  return {
     candles: [],
     volume: [],
     ema14: [],
@@ -246,7 +91,18 @@ export function useTradingChart(
     isConnected: false,
     lastPrice: null,
     lastChange: null,
-  });
+  };
+}
+
+export function useTradingChart(
+  symbol: string,
+  interval: ChartInterval,
+  market: SupportedMarketType,
+  official?: OfficialIndicatorSnapshot | null
+): TradingChartData {
+  const [data, setData] = useState<TradingChartData>(createEmptyChartData);
+  const sourceExchange = official?.exchange;
+  const historyKey = JSON.stringify([symbol, interval, market, sourceExchange]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const liqWsRef = useRef<WebSocket | null>(null);
@@ -255,16 +111,7 @@ export function useTradingChart(
 
   const recompute = useCallback((candles: OHLCBar[]) => {
     const closes = candles.map((c) => c.close);
-    const times = candles.map((c) => c.time);
 
-    const ema14 = calcEMASeries(closes, times, 14);
-    const ema24 = calcEMASeries(closes, times, 24);
-    const ema100 = calcEMASeries(closes, times, 100);
-    const ema200 = calcEMASeries(closes, times, 200);
-    const rsiSeries = calcRSISeries(closes, times);
-    const { macdLine, signalLine, histogram } = calcMACDSeries(closes, times);
-    const { upper: bbUpper, lower: bbLower, middle: bbMiddle } = calcBollingerBandsSeries(closes, times);
-    const vwap = calcVWAPSeries(candles);
 
     const lastPrice = closes[closes.length - 1] ?? null;
     const lastChange =
@@ -275,9 +122,6 @@ export function useTradingChart(
         : null;
 
     return { 
-      ema14, ema24, ema100, ema200, rsiSeries, 
-      macdLine, macdSignal: signalLine, macdHistogram: histogram,
-      bbUpper, bbLower, bbMiddle, vwap,
       lastPrice, lastChange 
     };
   }, []);
@@ -287,25 +131,29 @@ export function useTradingChart(
     let cancelled = false;
     let refreshTimer: ReturnType<typeof setInterval> | null = null;
     const traditionalMarket = ["forex", "stock", "commodity"].includes(market);
+    const pair = symbol.split(':')[0];
+    const settlement = symbol.split(':')[1];
+    const quote = pair.includes('/') ? pair.split('/')[1] : '';
+    const nonDefaultSettlement = market === 'futures' && Boolean(settlement) && (!quote || settlement !== quote);
 
-    setData((prev) => ({ ...prev, isLoading: true, isConnected: false }));
+    setData(createEmptyChartData());
     candlesRef.current = [];
+    liquidationsRef.current = [];
 
-    const formattedSymbol = symbol
-      .split(':')[0]
-      .replace('/', '-')
-      .toUpperCase();
-    const url = `${getApiBaseUrl()}/market/candles/${formattedSymbol}?timeframe=${interval}&limit=500&market=${market}`;
+    const formattedSymbol = encodeURIComponent(symbol.replace('/', '-').toUpperCase());
+    const params = new URLSearchParams({ timeframe: interval, limit: '500', market });
+    if (sourceExchange) params.set('exchange', sourceExchange);
+    const url = `${getApiBaseUrl()}/market/candles/${formattedSymbol}?${params}`;
 
     const loadCandles = () => fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } })
       .then((r) => r.json())
-      .then((response: any) => {
+      .then((response: { data?: ProviderCandle[] }) => {
         if (cancelled) return;
         
         // Unwrap data from { success, data }
         const raw = Array.isArray(response.data) ? response.data : [];
         
-        const candles: OHLCBar[] = raw.map((k: any) => ({
+        const candles: OHLCBar[] = raw.map((k) => ({
           time: Math.floor(k.openTime / 1000),
           open: k.open,
           high: k.high,
@@ -314,7 +162,7 @@ export function useTradingChart(
           volume: k.volume,
         }));
 
-        const volumes: VolumeBar[] = raw.map((k: any) => ({
+        const volumes: VolumeBar[] = raw.filter(k => typeof k.volume === 'number' && Number.isFinite(k.volume)).map((k) => ({
           time: Math.floor(k.openTime / 1000),
           value: k.volume,
           color: k.close >= k.open ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
@@ -323,13 +171,15 @@ export function useTradingChart(
         candlesRef.current = candles;
         const computed = recompute(candles);
 
-        setData({
+        setData((prev) => ({
+          ...prev,
           candles,
+          historyKey,
           volume: volumes,
           ...computed,
           isLoading: false,
           isConnected: traditionalMarket,
-        });
+        }));
       })
       .catch((err) => {
         if (!cancelled) {
@@ -339,7 +189,7 @@ export function useTradingChart(
       });
 
     loadCandles();
-    if (traditionalMarket) {
+    if (traditionalMarket || nonDefaultSettlement) {
       refreshTimer = setInterval(loadCandles, 60_000);
     }
 
@@ -347,19 +197,29 @@ export function useTradingChart(
       cancelled = true;
       if (refreshTimer) clearInterval(refreshTimer);
     };
-  }, [symbol, interval, market, recompute]);
+  }, [symbol, interval, market, recompute, sourceExchange, historyKey]);
 
   // ── WebSocket for real-time updates ──────────────────────────────────────
   useEffect(() => {
     if (data.isLoading) return; // wait for history first
     if (["forex", "stock", "commodity"].includes(market)) return;
+    const pair = symbol.split(':')[0];
+    const settlement = symbol.split(':')[1];
+    const quote = pair.includes('/') ? pair.split('/')[1] : '';
+    if (market === 'futures' && settlement && (!quote || settlement !== quote)) return;
+    if (official?.exchange && official.exchange !== 'binance') {
+      setData(prev => prev.isConnected ? { ...prev, isConnected: false } : prev);
+      return;
+    }
 
     const wsSymbol = symbol.split(':')[0].toLowerCase().replace('/', '');
     const wsUrl = `${wsBase(market)}/${wsSymbol}@kline_${interval}`;
 
-    let reconnectTimeout: any;
+    let cancelled = false;
+    let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
+      if (cancelled) return;
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -369,11 +229,13 @@ export function useTradingChart(
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (cancelled) return;
         console.log(`🔌 Chart WS Connected: ${wsSymbol} @ ${interval}`);
         setData((prev) => ({ ...prev, isConnected: true }));
       };
 
       ws.onmessage = (event) => {
+        if (cancelled) return;
         try {
           const msg = JSON.parse(event.data);
           const k = msg.k;
@@ -429,14 +291,19 @@ export function useTradingChart(
       };
 
       ws.onclose = (e) => {
+        if (cancelled) return;
         setData((prev) => ({ ...prev, isConnected: false }));
         if (e.code !== 1000 && !reconnectTimeout) {
           console.warn("WS disconnected. Reconnecting in 3s...");
-          reconnectTimeout = setTimeout(connect, 3000);
+          reconnectTimeout = setTimeout(() => {
+            reconnectTimeout = null;
+            connect();
+          }, 3000);
         }
       };
 
       ws.onerror = (err) => {
+        if (cancelled) return;
         console.error("WS error:", err);
         setData((prev) => ({ ...prev, isConnected: false }));
       };
@@ -445,15 +312,26 @@ export function useTradingChart(
     connect();
 
     return () => {
+      cancelled = true;
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
-      if (wsRef.current) wsRef.current.close();
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.isLoading, symbol, interval, market]);
+  }, [data.isLoading, symbol, interval, market, official?.exchange]);
 
   // ── Liquidation WebSocket & Initial Fetch ──
   useEffect(() => {
     if (data.isLoading || market !== "futures") return;
+    if (official?.exchange && official.exchange !== 'binance') return;
+    const pair = symbol.split(':')[0];
+    const settlement = symbol.split(':')[1];
+    const quote = pair.includes('/') ? pair.split('/')[1] : '';
+    if (settlement && (!quote || settlement !== quote)) return;
+
+    let cancelled = false;
 
     const currentSymbolClean = symbol.split(':')[0].toUpperCase().replace('/', '');
     
@@ -464,10 +342,10 @@ export function useTradingChart(
         const resp = await fetch(url);
         if (!resp.ok) return;
         const raw = await resp.json();
-        
-        if (!Array.isArray(raw)) return;
 
-        const mapped: LiquidationEvent[] = raw.map((o: any) => ({
+        if (cancelled || !Array.isArray(raw)) return;
+
+        const mapped: LiquidationEvent[] = raw.map((o: HistoricalLiquidationPayload) => ({
           symbol: o.symbol,
           side: o.side,
           price: parseFloat(o.price),
@@ -495,6 +373,7 @@ export function useTradingChart(
     liqWsRef.current = liqWs;
 
     liqWs.onmessage = (event) => {
+      if (cancelled) return;
       try {
         const msg = JSON.parse(event.data);
         const o = msg.o;
@@ -514,16 +393,28 @@ export function useTradingChart(
           liquidationsRef.current = updatedLiqs;
           setData(prev => ({ ...prev, liquidations: updatedLiqs }));
         }
-      } catch (err) {}
+      } catch (err) { /* Optional operation: retain the existing fallback. */ }
     };
 
     return () => {
+      cancelled = true;
       if (liqWsRef.current) {
         liqWsRef.current.close();
         liqWsRef.current = null;
       }
     };
-  }, [data.isLoading, symbol, market]);
+  }, [data.isLoading, symbol, market, official?.exchange]);
 
-  return data;
+  const confirmed = useMemo(() => {
+    const snapshot = matchingIndicatorSnapshot(official, symbol, market, interval);
+    const points = (key: string) => officialPoints(snapshot, key).map(p => ({ time: Number(p.time), value: p.value }));
+    return { ema14: points('ema14'), ema24: points('ema24'), ema100: points('ema100'), ema200: points('ema200'),
+    rsiSeries: points('rsi'), macdLine: points('macd'), macdSignal: points('macdSignal'), macdHistogram: points('macdHistogram'),
+    bbUpper: points('bbUpper'), bbLower: points('bbLower'), bbMiddle: points('bbMiddle'), vwap: points('vwap') };
+  }, [official, symbol, market, interval]);
+  return useMemo(() => ({
+    ...data,
+    ...confirmed,
+    historyKey: data.historyKey === historyKey ? historyKey : undefined,
+  }), [data, confirmed, historyKey]);
 }

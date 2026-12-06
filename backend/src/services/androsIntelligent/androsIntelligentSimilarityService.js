@@ -1,5 +1,4 @@
-import { AndrosIntelligentMarketStatePattern } from '../../models/AndrosIntelligentMarketStatePattern.js';
-import { AndrosIntelligentPatternAggregate } from '../../models/AndrosIntelligentPatternAggregate.js';
+import { AndrosIntelligentMarketStatePattern, AndrosIntelligentPatternAggregate } from './androsIntelligentStorageModels.js';
 
 const NUMERIC_FIELDS = [
   'rsi',

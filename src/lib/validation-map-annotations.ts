@@ -6,6 +6,9 @@ export interface ValidationMapScenario {
   enabled?: boolean;
   scenarioQuality?: ScenarioQuality;
   title?: string;
+  invalidationCondition?: string;
+  confirmationRules?: string[];
+  rejectedBecause?: string[];
   breakoutLevel?: number | null;
   breakdownLevel?: number | null;
   resistanceLevel?: number | null;
@@ -30,8 +33,17 @@ export interface ValidationMapContextZone {
 
 export interface ValidationMapLike {
   currentPrice?: number | null;
+  symbol?: string;
+  currentDecision?: { message?: string; mainReason?: string; missingConfirmations?: string[] };
   marketContext?: {
     relevantZones?: ValidationMapContextZone[];
+    trend1D?: string;
+    trend4H?: string;
+    trend1H?: string;
+    volumeState?: string;
+    volatilityState?: string;
+    structureQuality?: string;
+    notes?: string[];
   };
   longScenario?: ValidationMapScenario | null;
   shortScenario?: ValidationMapScenario | null;

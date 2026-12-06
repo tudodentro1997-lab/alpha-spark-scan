@@ -3,8 +3,7 @@ import assert from 'node:assert';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import { PatternHunterDetection } from '../models/PatternHunterDetection.js';
-import { AndrosIntelligentCandle } from '../models/AndrosIntelligentCandle.js';
-import { AndrosIntelligentAsset } from '../models/AndrosIntelligentAsset.js';
+import { AndrosIntelligentCandle, AndrosIntelligentAsset } from '../services/androsIntelligent/androsIntelligentStorageModels.js';
 import { User } from '../models/User.js';
 import { UserCredit } from '../models/UserCredit.js';
 import { runPatternHunterCycle, generatePatternContextAnalysis } from '../services/patternHunterAgent.js';
@@ -22,6 +21,8 @@ describe('PatternHunterAgent Tests', () => {
 
   after(async () => {
     await mongoose.disconnect();
+    const { closeDatabase } = await import('../services/androsIntelligent/androsIntelligentLocalStore.js');
+    closeDatabase();
   });
 
   beforeEach(async () => {
@@ -141,6 +142,7 @@ describe('PatternHunterAgent Tests', () => {
     await UserCredit.create({
       userId: user._id,
       monthlyCredits: 100,
+      dailyCredits: 0,
       purchasedCredits: 0,
       lastDailyReset: new Date()
     });

@@ -7,6 +7,7 @@
 
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
+import { prepareTraditionalTechnicalData } from './traditionalTechnicalData.js';
 import { buildUnavailableMarketAnalysis, canUseDevelopmentMock } from './marketDataFallback.js';
 
 /**
@@ -26,7 +27,7 @@ function calculateEMA(prices, period) {
  * Calculates Relative Strength Index (RSI).
  */
 function calculateRSI(prices, period = 14) {
-  if (prices.length <= period) return 50;
+  if (prices.length <= period) return null;
   let gains = 0;
   let losses = 0;
   for (let i = 1; i <= period; i++) {
@@ -104,6 +105,11 @@ export async function analyzeStock(symbol, options = {}) {
   }
 
   const mockFallback = getMockFallback(symbol);
+  const technicalData = prepareTraditionalTechnicalData(candlesData || [], timeframe, options.asOfTime ?? Date.now());
+  if (candlesData?.length && !technicalData.readiness.ready && !tickerData) return {
+    ...buildUnavailableMarketAnalysis({ symbol, marketType: 'stock', reason: 'Historico fechado insuficiente ou invalido.' }), technicalReadiness: technicalData.readiness
+  };
+  candlesData = technicalData.candles;
 
   const hasRealTicker = !!tickerData;
   const hasRealCandles = candlesData && candlesData.length > 0;
@@ -138,7 +144,7 @@ export async function analyzeStock(symbol, options = {}) {
   let finalBias = 'neutral';
   let trend = 'neutral';
 
-  if (hasRealTicker || hasRealCandles) {
+  if (hasRealCandles) {
     let score = 50;
     let rsi = 50;
     let ema9Value = null;
@@ -155,8 +161,8 @@ export async function analyzeStock(symbol, options = {}) {
       ema21Value = calculateEMA(closePrices, 21);
       supRes = calculateSupportResistance(candlesData);
 
-      const isAboveEma9 = currentPrice > (ema9Value || 0);
-      const isAboveEma21 = currentPrice > (ema21Value || 0);
+      const isAboveEma9 = Number.isFinite(ema9Value) && currentPrice > ema9Value;
+      const isAboveEma21 = Number.isFinite(ema21Value) && currentPrice > ema21Value;
 
       if (isAboveEma9 && isAboveEma21) {
         trend = rsi > 70 ? 'bullish' : 'bullish_weak';
@@ -199,7 +205,7 @@ export async function analyzeStock(symbol, options = {}) {
       trend,
       indicators: {
         rsi: Math.round(rsi),
-        price: tickerData?.last || (hasRealCandles ? candlesData[candlesData.length - 1].close : null),
+        price: hasRealCandles ? candlesData[candlesData.length - 1].close : null,
         change24h: tickerData?.percentage ?? null,
         ...(ema9Value && { ema9: Number(ema9Value.toFixed(2)) }),
         ...(ema21Value && { ema21: Number(ema21Value.toFixed(2)) })
@@ -314,11 +320,12 @@ export async function analyzeStock(symbol, options = {}) {
     flowAnalysis = {
       score: finalBias === 'bullish' ? 70 : finalBias === 'bearish' ? 40 : 50,
       summary: finVol > 0
-        ? `Volume diário negociado estimado em $${finVol.toLocaleString()}, com participação institucional expressiva de investidores institucionais.`
-        : `Volume de negociação diário estável sem anomalias nas ordens de compra/venda.`,
+        ? `Volume financeiro estimado: $${finVol.toLocaleString()}. Nao identifica participantes ou agressores.`
+        : 'Volume indisponivel; nao ha evidencia para afirmar ausencia de anomalias.',
       orderFlow: finalBias === 'bullish' ? 'bullish' : finalBias === 'bearish' ? 'bearish' : 'equilibrado',
-      volumeProfile: finVol > 0 ? `Suporte de volume financeiro acumulado na região de preço recente.` : 'dados indisponíveis',
-      institutionalParticipation: 'alta'
+      institutionalParticipation: 'indisponivel',
+      evidenceType: 'OHLCV_PRICE_PROXY',
+      volumeProfile: 'Perfil volume-at-price nao medido'
     };
   }
 
@@ -362,6 +369,8 @@ export async function analyzeStock(symbol, options = {}) {
     isMock: false,
     source: 'dados_tempo_real',
     technicalAnalysis,
+    technicalReadiness: technicalData.readiness,
+    intrabarObservation: technicalData.observation,
     fundamentalAnalysis,
     dividendAnalysis,
     macroSectorAnalysis,

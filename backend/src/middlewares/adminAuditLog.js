@@ -1,61 +1,45 @@
 import logger from '../utils/logger.js';
 
-/**
- * Função utilitária para recursivamente mascarar chaves sensíveis
- */
-function redactSensitive(obj, depth = 0) {
-  if (depth > 10) return '[NESTING_LIMIT_REACHED]';
-  if (obj === null || obj === undefined) return obj;
-  
-  if (Array.isArray(obj)) {
-    return obj.map(item => redactSensitive(item, depth + 1));
-  }
-  
-  if (typeof obj === 'object') {
-    const copy = {};
-    const sensitiveKeys = new Set([
-      'password', 'newpassword', 'token', 'idtoken', 'refreshtoken', 
-      'apikey', 'apisecret', 'secret', 'otpcode', 'code'
-    ]);
-    
-    for (const key of Object.keys(obj)) {
-      if (sensitiveKeys.has(key.toLowerCase())) {
-        copy[key] = '[REDACTED]';
-      } else {
-        copy[key] = redactSensitive(obj[key], depth + 1);
-      }
-    }
-    return copy;
-  }
-  
-  return obj;
+const BOOLEAN_FIELDS = ['active', 'enabled', 'autoManage', 'isTestMode'];
+const NUMBER_FIELDS = ['riskPerTrade', 'riskPerTradePct', 'maxDailyLossPct', 'maxConcurrentTrades'];
+const ENUM_FIELDS = { mode: ['TEST', 'REAL', 'PAPER', 'safe', 'aggressive'],
+  market: ['spot', 'futures', 'forex', 'stock', 'commodity'], action: ['build', 'dev-all', 'ngrok'],
+  tradingProfile: ['CONSERVATIVE', 'MODERATE', 'OPPORTUNITY'] };
+
+export function summarizeAdminAction(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return {};
+  const summary = {};
+  for (const field of BOOLEAN_FIELDS) if (typeof body[field] === 'boolean') summary[field] = body[field];
+  for (const field of NUMBER_FIELDS) if (typeof body[field] === 'number' && Number.isFinite(body[field])) summary[field] = body[field];
+  for (const [field, allowed] of Object.entries(ENUM_FIELDS)) if (allowed.includes(body[field])) summary[field] = body[field];
+  summary.omittedFieldCount = Math.max(0, Object.keys(body).length - Object.keys(summary).length);
+  return summary;
 }
 
 /**
  * Middleware de log de auditoria para ações administrativas.
- * Registra: admin, ação, IP, timestamp e body resumido recursivamente mascarado.
+ * Registra identidade local e somente metadados operacionais permitidos.
  *
  * Usar APÓS requireAdmin para garantir que req.user já está preenchido.
  */
 export function adminAuditLog(req, res, next) {
-  const adminEmail = req.user?.email || 'unknown';
+  const actor = req.user?.userId || 'authenticated-admin';
   const method = req.method;
   
-  // SECURITY: Remove a query string do caminho registrado para evitar vazamentos na URL
-  const path = (req.originalUrl || req.url || '').split('?')[0];
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  // Route templates exclude client-controlled path and query values.
+  const path = `${req.baseUrl || ''}${typeof req.route?.path === 'string' ? req.route.path : ''}` || '[admin-route]';
 
   let bodySummary = '{}';
   if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
     try {
-      const sanitizedBody = redactSensitive(req.body);
+      const sanitizedBody = summarizeAdminAction(req.body);
       bodySummary = JSON.stringify(sanitizedBody).slice(0, 500);
     } catch {
       bodySummary = '[unserializable]';
     }
   }
 
-  logger.info(`[ADMIN_AUDIT] ${method} ${path} | admin=${adminEmail} | ip=${ip} | body=${bodySummary}`);
+  logger.info(`[ADMIN_AUDIT] ${method} ${path} | actor=${actor} | body=${bodySummary}`);
 
   return next();
 }

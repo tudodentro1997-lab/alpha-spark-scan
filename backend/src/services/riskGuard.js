@@ -35,6 +35,7 @@ let CONFIG = {
  * Carrega as configurações de risco do banco de dados
  */
 export async function loadConfig() {
+  operationalState.configLoaded = false;
   try {
     const saved = await Settings.findOne({ key: 'risk_config' });
     if (saved && saved.value) {
@@ -51,6 +52,10 @@ export async function loadConfig() {
     // NUNCA permitir que o sistema perca mais que 10% no dia ou 20% na semana
     CONFIG.DAILY_LOSS_LIMIT_PCT = Math.min(CONFIG.DAILY_LOSS_LIMIT_PCT || 3, 10);
     CONFIG.WEEKLY_LOSS_LIMIT_PCT = Math.min(CONFIG.WEEKLY_LOSS_LIMIT_PCT || 8, 20);
+    for (const key of ['DAILY_LOSS_LIMIT_PCT', 'WEEKLY_LOSS_LIMIT_PCT', 'MAX_CONSECUTIVE_LOSSES',
+      'MAX_TRADES_PER_DAY', 'PAUSE_DURATION_HOURS', 'MAX_MARGIN_PCT_PER_TRADE']) {
+      if (!Number.isFinite(Number(CONFIG[key])) || Number(CONFIG[key]) <= 0) throw new Error('RISK_CONFIG_UNVERIFIED');
+    }
 
     operationalState.configLoaded = true;
     operationalState.lastConfigLoadAt = Date.now();
@@ -186,6 +191,14 @@ export async function reportTradeResult(pnl, isWin, context = {}) {
  * @returns {{ allowed: boolean, reason: string }}
  */
 export function canTrade(context = {}) {
+  if (!operationalState.configLoaded || !operationalState.databaseInitialized || operationalState.lastError) {
+    return { allowed: false, reason: 'Estado de risco nao confirmado.', code: 'RISK_STATE_UNVERIFIED' };
+  }
+  // Global REAL recovery does not restore a separate Gate Testnet account ledger.
+  if (['gate', 'gateio'].includes(String(context.exchange || '').toLowerCase().trim()) &&
+      String(context.mode || '').toUpperCase().trim() === 'TEST') {
+    return { allowed: false, reason: 'Historico de risco da conta Gate demo ainda nao reconciliado.', code: 'GATE_DEMO_RISK_NOT_RECOVERED' };
+  }
   const targetState = getRiskState(context);
   checkDailyReset(targetState);
 
@@ -351,17 +364,18 @@ export async function resetCircuitBreaker() {
  * Carrega o PnL real do dia a partir do MongoDB (recovery após restart)
  */
 export async function initFromDatabase() {
+  operationalState.databaseInitialized = false;
   try {
     checkDailyReset();
     const startOfDay = new Date();
     startOfDay.setUTCHours(0, 0, 0, 0);
 
-    const todayTrades = await Trade.find({
+    const recoverable = {
       status: 'CLOSED',
-      timestamp: { $gte: startOfDay },
-      isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
-    });
+      mode: 'REAL',
+      isManual: { $ne: true }
+    };
+    const todayTrades = await Trade.find({ ...recoverable, closedAt: { $gte: startOfDay } });
 
     state.dailyPnl    = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
     state.dailyTrades = todayTrades.length;
@@ -373,21 +387,14 @@ export async function initFromDatabase() {
     startOfWeek.setUTCDate(diff);
     startOfWeek.setUTCHours(0, 0, 0, 0);
 
-    const weeklyTrades = await Trade.find({
-      status: 'CLOSED',
-      timestamp: { $gte: startOfWeek },
-      isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
-    });
+    const weeklyTrades = await Trade.find({ ...recoverable, closedAt: { $gte: startOfWeek } });
+    if (weeklyTrades.some(trade => trade.pnlReliable !== true || !Number.isFinite(trade.pnl))) {
+      throw new Error('RISK_LEDGER_UNRECONCILED');
+    }
     state.weeklyPnl = weeklyTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
 
     // Verificar losses consecutivos nas últimas trades
-    const recentTrades = await Trade.find({
-      status: 'CLOSED',
-      timestamp: { $gte: startOfDay },
-      isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
-    }).sort({ timestamp: -1 }).limit(10);
+    const recentTrades = [...todayTrades].sort((a, b) => new Date(b.closedAt) - new Date(a.closedAt)).slice(0, 10);
     let consecutiveLosses = 0;
     for (const t of recentTrades) {
       if ((t.pnl || 0) < 0) consecutiveLosses++;

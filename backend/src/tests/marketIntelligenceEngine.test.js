@@ -146,6 +146,11 @@ test('Market Intelligence Engine - Validações do Contrato de Análise', async 
     assert.deepStrictEqual(result.dividendAnalysis, { dividendYield: '8%' });
     assert.deepStrictEqual(result.valuationAnalysis, { score: 80, peRatio: 4.5 });
     assert.strictEqual(result.unavailableData.length, 0);
+    assert.strictEqual(result.scoreType, 'TRADITIONAL_RESEARCH_SCORE');
+    assert.strictEqual(result.executionVenue, 'analysis_only');
+    assert.strictEqual(result.operationalCapability, 'ANALYSIS_ONLY');
+    assert.strictEqual(result.isExecutable, false);
+    assert.ok(result.analysisDepth.availableBlocks.includes('technical'));
   });
 
   await t.test('Deve omitir dividendos e valuation para Forex na formatação', () => {

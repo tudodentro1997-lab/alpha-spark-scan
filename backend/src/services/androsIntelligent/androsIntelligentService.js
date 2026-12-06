@@ -1,14 +1,16 @@
-import { AndrosIntelligentAsset } from '../../models/AndrosIntelligentAsset.js';
-import { AndrosIntelligentCandle } from '../../models/AndrosIntelligentCandle.js';
-import { AndrosIntelligentSnapshot } from '../../models/AndrosIntelligentSnapshot.js';
-import { AndrosIntelligentObservation } from '../../models/AndrosIntelligentObservation.js';
-import { AndrosIntelligentOutcome } from '../../models/AndrosIntelligentOutcome.js';
-import { AndrosIntelligentPattern } from '../../models/AndrosIntelligentPattern.js';
-import { AndrosIntelligentReport } from '../../models/AndrosIntelligentReport.js';
-import { AndrosIntelligentTimeline } from '../../models/AndrosIntelligentTimeline.js';
-import { AndrosIntelligentLearningStat } from '../../models/AndrosIntelligentLearningStat.js';
-import { AndrosIntelligentMarketStatePattern } from '../../models/AndrosIntelligentMarketStatePattern.js';
-import { AndrosIntelligentPatternAggregate } from '../../models/AndrosIntelligentPatternAggregate.js';
+import {
+  AndrosIntelligentAsset,
+  AndrosIntelligentCandle,
+  AndrosIntelligentSnapshot,
+  AndrosIntelligentObservation,
+  AndrosIntelligentOutcome,
+  AndrosIntelligentPattern,
+  AndrosIntelligentReport,
+  AndrosIntelligentTimeline,
+  AndrosIntelligentLearningStat,
+  AndrosIntelligentMarketStatePattern,
+  AndrosIntelligentPatternAggregate
+} from './androsIntelligentStorageModels.js';
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
 import {
@@ -29,7 +31,8 @@ import {
   buildAndrosIntelligentSnapshot,
   classifyLearnedPatternConfidence,
   detectAndrosIntelligentObservations,
-  evaluateAndrosIntelligentOutcome
+  evaluateAndrosIntelligentOutcome,
+  selectAndrosFutureCandles
 } from './androsIntelligentBrain.js';
 import { buildAndrosMovementTimeline } from './androsIntelligentTimeline.js';
 import {
@@ -46,6 +49,7 @@ import {
   updatePatternAggregatesFromTimeline
 } from './androsIntelligentPatternAggregateService.js';
 import { findSimilarHistoricalPatterns } from './androsIntelligentSimilarityService.js';
+import { getAndrosIntelligentLocalStorageStatus } from './androsIntelligentLocalStore.js';
 
 class AndrosIntelligentService {
   constructor() {
@@ -70,6 +74,7 @@ class AndrosIntelligentService {
       estimatedCyclesPerHour,
       estimatedAssetsPerHour: estimatedCyclesPerHour * maxAssetsPerCycle,
       providerHealth: androsIntelligentRateLimiter.getHealth(),
+      storage: getAndrosIntelligentLocalStorageStatus(),
       brain: 'andros_ia_inteligente',
       isolatedFrom: 'andros_ui_brand'
     };
@@ -140,11 +145,12 @@ class AndrosIntelligentService {
     const markets = normalizeMarkets(options.markets || options.market || ['crypto', 'forex', 'stock', 'commodity']);
     const maxAssets = Number(options.maxAssets || getAndrosIntelligentMaxAssetsPerCycle());
     const assetConcurrency = Number(options.assetConcurrency || getAndrosIntelligentAssetConcurrency());
-    const summary = { startedAt, markets, maxAssets, assetConcurrency, assetsProcessed: 0, snapshots: 0, observations: 0, outcomes: 0, patternsUpdated: 0, patternAggregatesUpdated: 0, patternAggregateSkipped: 0, errors: [] };
+    const summary = { startedAt, markets, maxAssets, assetConcurrency, assetsProcessed: 0, snapshots: 0, observations: 0, outcomes: 0, timelinesCompleted: 0, patternsUpdated: 0, patternAggregatesUpdated: 0, patternAggregateSkipped: 0, errors: [] };
 
     try {
       await this.ensureFixedAssets();
       await this.resolveOpenOutcomes({ limit: 300 });
+      summary.timelinesCompleted = await this.completePendingTimelines({ limit: 300 });
 
       const assets = await AndrosIntelligentAsset.find({ enabled: true, market: { $in: markets } })
         .sort({ fixed: -1, updatedAt: 1 })
@@ -169,6 +175,18 @@ class AndrosIntelligentService {
       summary.patternAggregatesUpdated = aggregateBackfill.updated;
       summary.patternAggregateSkipped = aggregateBackfill.skipped;
       summary.outcomes = await AndrosIntelligentOutcome.countDocuments({ createdAt: { $gte: startedAt } });
+
+      // Limpeza de candles baixados para economizar espaço
+      try {
+        const deleteCutoff = new Date(Date.now() - 10 * 60 * 1000); // Remove candles persistidos ha mais de 10 minutos
+        const deleteResult = await AndrosIntelligentCandle.deleteMany({ updatedAt: { $lt: deleteCutoff } });
+        if (deleteResult.deletedCount > 0) {
+          logger.info(`🧹 [ANDROS-IA] Limpeza: ${deleteResult.deletedCount} candles antigos deletados para liberar espaço.`);
+        }
+      } catch (err) {
+        logger.warn(`⚠️ [ANDROS-IA] Falha ao limpar candles antigos: ${err.message}`);
+      }
+
       this.lastCycle = { ...summary, finishedAt: new Date() };
       this.lastError = null;
       return { success: true, ...this.lastCycle };
@@ -220,6 +238,12 @@ class AndrosIntelligentService {
       timestamp: { $lt: snapshotPayload.timestamp }
     }).sort({ timestamp: -1 }).lean();
 
+    const currentOpenTime = Number(snapshotPayload.timeframes?.[snapshotPayload.primaryTimeframe]?.ohlcv?.openTime);
+    const previousOpenTime = Number(previousSnapshot?.timeframes?.[snapshotPayload.primaryTimeframe]?.ohlcv?.openTime);
+    if (Number.isFinite(currentOpenTime) && currentOpenTime === previousOpenTime) {
+      return { snapshot: null, observations: 0, skipped: 'PRIMARY_CANDLE_UNCHANGED' };
+    }
+
     const snapshot = await AndrosIntelligentSnapshot.create(snapshotPayload);
     const events = detectAndrosIntelligentObservations(snapshotPayload, previousSnapshot)
       .map(event => ({
@@ -246,7 +270,11 @@ class AndrosIntelligentService {
         createdAt: { $gte: new Date(Date.now() - dedupeMs) }
       }).lean();
       if (exists) continue;
-      await AndrosIntelligentObservation.create(event);
+      await AndrosIntelligentObservation.create({
+        ...event,
+        status: 'open',
+        outcomeId: null
+      });
       inserted += 1;
     }
 
@@ -293,8 +321,7 @@ class AndrosIntelligentService {
       const asset = await AndrosIntelligentAsset.findOne({ market: observation.market, symbol: observation.symbol }).lean();
       if (!asset) continue;
       const candles = await this.fetchCandlesWithCache(asset, observation.primaryTimeframe, 80);
-      const observationTime = new Date(observation.timestamp).getTime();
-      const futureCandles = candles.filter(c => Number(c.openTime || c.time) > observationTime).slice(0, 8);
+      const futureCandles = selectAndrosFutureCandles(observation, candles, 10);
       const outcomePayload = evaluateAndrosIntelligentOutcome(observation, futureCandles, { afterCandles: 5 });
       if (!outcomePayload) continue;
 
@@ -310,12 +337,60 @@ class AndrosIntelligentService {
         { status: outcomePayload.inconclusive ? 'inconclusive' : 'resolved', outcomeId: outcome._id }
       );
       const timeline = await this.createMovementTimeline({ observation, outcome });
-      await updateLearningStatsFromTimeline(timeline);
-      await updateMarketStatePatternsFromTimeline(timeline, observation);
-      await updatePatternAggregatesFromTimeline(timeline, observation);
+      if (timeline.status !== 'pending_future') {
+        await this.applyTimelineLearning(timeline, observation);
+      }
       resolved += 1;
     }
     return resolved;
+  }
+
+  async completePendingTimelines({ limit = 300 } = {}) {
+    const readyBefore = new Date(Date.now() - 240 * 60_000);
+    const pendingFuture = await AndrosIntelligentTimeline.find({
+      status: 'pending_future',
+      anchorTime: { $lte: readyBefore }
+    }).sort({ anchorTime: 1 }).limit(limit).lean();
+    const retryLimit = Math.max(0, limit - pendingFuture.length);
+    const retryable = retryLimit > 0
+      ? [
+          ...(await AndrosIntelligentTimeline.find({ status: 'complete_pending_learning' })
+            .sort({ anchorTime: 1 }).limit(retryLimit).lean()),
+          ...(await AndrosIntelligentTimeline.find({ status: 'complete_with_gaps_pending_learning' })
+            .sort({ anchorTime: 1 }).limit(retryLimit).lean())
+        ]
+      : [];
+    const pending = [...pendingFuture, ...retryable]
+      .filter((timeline, index, rows) => rows.findIndex(row => String(row._id) === String(timeline._id)) === index)
+      .slice(0, limit);
+    let completed = 0;
+    for (const current of pending) {
+      const observation = await AndrosIntelligentObservation.findById(current.observationId).lean();
+      const outcome = current.outcomeId
+        ? await AndrosIntelligentOutcome.findById(current.outcomeId).lean()
+        : null;
+      if (!observation || !outcome) continue;
+      const timeline = current.status === 'pending_future'
+        ? await this.createMovementTimeline({ observation, outcome })
+        : current;
+      if (timeline.status === 'pending_future') continue;
+      await this.applyTimelineLearning(timeline, observation);
+      completed += 1;
+    }
+    return completed;
+  }
+
+  async applyTimelineLearning(timeline, observation) {
+    await updateLearningStatsFromTimeline(timeline);
+    await updateMarketStatePatternsFromTimeline(timeline, observation);
+    await updatePatternAggregatesFromTimeline(timeline, observation);
+    const finalStatus = timeline.status === 'complete_with_gaps_pending_learning'
+      ? 'complete_with_gaps'
+      : 'complete';
+    await AndrosIntelligentTimeline.updateOne(
+      { _id: timeline._id },
+      { $set: { status: finalStatus, learningAppliedAt: new Date() } }
+    );
   }
 
   async backfillPatternAggregates({ limit = 250 } = {}) {
@@ -1838,11 +1913,13 @@ function fromMongoCandle(c) {
   return {
     time: new Date(c.openTime).getTime(),
     openTime: new Date(c.openTime).getTime(),
+    closeTime: c.closeTime ? new Date(c.closeTime).getTime() : null,
     open: c.open,
     high: c.high,
     low: c.low,
     close: c.close,
-    volume: c.volume
+    volume: c.volume,
+    isClosed: c.isClosed !== false
   };
 }
 

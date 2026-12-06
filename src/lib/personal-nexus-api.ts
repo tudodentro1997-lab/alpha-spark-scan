@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { authFetch, getApiBaseUrl } from "./exchange-hub-api";
 
 export type PersonalNexusRiskConfig = {
@@ -10,6 +9,16 @@ export type PersonalNexusRiskConfig = {
   allowScout: boolean;
 };
 
+export interface PersonalNexusTrade {
+  _id: string;
+  symbol: string;
+  type: string;
+  status: string;
+  mode: string;
+  pnl?: number | string | null;
+  pnlReliable?: boolean;
+}
+
 export type PersonalNexusDashboard = {
   phase: string;
   credentialStorageReady: boolean;
@@ -17,10 +26,26 @@ export type PersonalNexusDashboard = {
   statusNote: string;
   settings: {
     enabled: boolean;
-    mode: "PAPER";
-    realExecutionEnabled: false;
+    mode: "PAPER" | "AUTO";
+    realExecutionEnabled: boolean;
     tradingProfile: "CONSERVATIVE" | "MODERATE" | "OPPORTUNITY";
     riskConfig: PersonalNexusRiskConfig;
+  };
+  executionReadiness: {
+    ready: boolean;
+    canExecuteRealOrders: boolean;
+    accountConnected: boolean;
+    ownerPinnedByEnvironment: boolean;
+    allocationPct: number;
+    maxOpenTrades: number;
+    allowedSymbols: string[];
+    missing: string[];
+    rollout: {
+      mode: "VALIDATION" | "FULL";
+      maxOrderUsdt: number | string | null;
+      maxAllocationPct: number | string;
+      validationTargetTrades: number;
+    };
   };
   account: null | {
     id: string;
@@ -32,8 +57,14 @@ export type PersonalNexusDashboard = {
     permissionsVerified: boolean;
     verificationMessage: string;
     lastError?: string;
+    balance?: { total?: number; free?: number };
   };
-  activity: { openTrades: number; closedTrades: number };
+  activity: {
+    openTrades: number;
+    closedTrades: number;
+    validationTargetTrades: number;
+    validationComplete: boolean;
+  };
 };
 
 async function nexusRequest(path: string, init: RequestInit = {}) {
@@ -51,7 +82,7 @@ async function nexusRequest(path: string, init: RequestInit = {}) {
   return payload.data;
 }
 
-export const fetchPersonalNexusDashboard = () => nexusRequest("/status");
+export const fetchPersonalNexusDashboard = (): Promise<PersonalNexusDashboard> => nexusRequest("/status");
 
 export const updatePersonalNexusSettings = (settings: Record<string, unknown>) => (
   nexusRequest("/settings", { method: "PATCH", body: JSON.stringify(settings) })
@@ -72,4 +103,12 @@ export const removePersonalBinanceConnection = () => (
   nexusRequest("/exchanges/binance", { method: "DELETE" })
 );
 
-export const fetchPersonalNexusTrades = () => nexusRequest("/trades?limit=50");
+export const fetchPersonalNexusTrades = (): Promise<PersonalNexusTrade[]> => nexusRequest("/trades?limit=50");
+
+export const armPersonalSpotExecution = () => (
+  nexusRequest("/spot/arm", { method: "POST" })
+);
+
+export const disarmPersonalSpotExecution = () => (
+  nexusRequest("/spot/disarm", { method: "POST" })
+);

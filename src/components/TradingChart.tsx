@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -8,10 +7,19 @@ import {
   type CandlestickData,
   type LineData,
   type HistogramData,
+  type LineWidth,
+  type SeriesMarker,
+  type Time,
+  type IPriceLine,
   CrosshairMode,
   LineStyle,
 } from "lightweight-charts";
 import type { SupportedMarketType } from "@/lib/exchange-hub-api";
+import type { OfficialChartAnalysis, SmartMoneyChartData } from '@/lib/chart-types';
+import { IndicatorProvenance } from './IndicatorProvenance';
+import { AuxiliaryOpinion } from './AuxiliaryOpinion';
+import { officialPoints } from '@/lib/official-indicator-snapshot';
+import { useOfficialIndicatorSnapshot } from '@/hooks/useOfficialIndicatorSnapshot';
 import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type IndicatorPoint } from "@/hooks/useTradingChart";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -19,6 +27,10 @@ import { cn } from "@/lib/utils";
 import { formatAssetPrice, getChartPriceFormat } from "@/lib/price-format";
 import { buildChartAnnotations } from "@/lib/validation-map-annotations";
 import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2, TrendingUp, TrendingDown, Ruler } from "lucide-react";
+import type { KronosResult } from './KronosScenarios';
+import { matchesKronosChartAnchor, sameKronosSymbol } from '@/lib/kronos-identity';
+import { AssetSimulationDialog } from './AssetSimulationDialog';
+import type { SimulationContext } from '@/lib/chart-simulation';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -31,7 +43,10 @@ interface TradingChartProps {
   takeProfit2?: number;
   takeProfit3?: number;
   stopLoss?: number;
-  analysis?: any; // Passing detailedAnalysis for AI mode
+  analysis?: OfficialChartAnalysis;
+  kronos?: KronosResult | null;
+  compact?: boolean;
+  simulationContext?: SimulationContext;
 }
 
 type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text" | "channel" | "long" | "short" | "measure";
@@ -84,7 +99,7 @@ function formatPrice(n: number | null | undefined): string {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis }: TradingChartProps) {
+export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis, kronos, compact = false, simulationContext }: TradingChartProps) {
   const isMobile = useIsMobile();
   const [interval, setInterval] = useLocalStorage<ChartInterval>("chart_interval", "1h");
   const [showEMA14, setShowEMA14] = useLocalStorage("chart_show_ema14", true);
@@ -101,6 +116,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [showOrderBlocks, setShowOrderBlocks] = useLocalStorage("chart_show_ob", false);
   const [showFVG, setShowFVG] = useLocalStorage("chart_show_fvg", false);
   const [showStructure, setShowStructure] = useLocalStorage("chart_show_structure", false);
+  const [showKronos, setShowKronos] = useState(false);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const ohlcContainerRef = useRef<HTMLDivElement>(null);
@@ -117,25 +133,38 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const workspaceRef = useRef<HTMLDivElement>(null);
 
   const toggleFullscreen = useCallback(() => {
+    if (compact) {
+      setIsFullscreen((current) => !current);
+      return;
+    }
+
     const element = workspaceRef.current;
     if (!element) return;
 
     if (!document.fullscreenElement) {
-      element.requestFullscreen().catch((err) => {
-        console.error("Erro ao entrar em modo tela cheia:", err);
+      if (typeof element.requestFullscreen !== "function") {
         setIsFullscreen(true);
-      });
+        return;
+      }
+      void element.requestFullscreen()
+        .then(() => setIsFullscreen(true))
+        .catch((err) => {
+          console.error("Erro ao entrar em modo tela cheia:", err);
+          setIsFullscreen(true);
+        });
     } else {
       if (document.exitFullscreen) {
-        document.exitFullscreen().catch((err) => {
-          console.error("Erro ao sair do modo tela cheia:", err);
-          setIsFullscreen(false);
-        });
+        void document.exitFullscreen()
+          .then(() => setIsFullscreen(false))
+          .catch((err) => {
+            console.error("Erro ao sair do modo tela cheia:", err);
+            setIsFullscreen(false);
+          });
       } else {
         setIsFullscreen(false);
       }
     }
-  }, []);
+  }, [compact]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -168,26 +197,31 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const bbLowerRef = useRef<ISeriesApi<"Line"> | null>(null);
   const bbMiddleRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vwapRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const pocLineRef = useRef<any>(null);
-  const obSeriesRefs = useRef<any[]>([]);
-  const liqSeriesRefs = useRef<any[]>([]);
-  const fvgSeriesRefs = useRef<any[]>([]);
+  const kronosMedianRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const kronosP10Ref = useRef<ISeriesApi<"Line"> | null>(null);
+  const kronosP90Ref = useRef<ISeriesApi<"Line"> | null>(null);
+  const pocLineRef = useRef<IPriceLine>(null);
+  const obSeriesRefs = useRef<IPriceLine[]>([]);
+  const liqSeriesRefs = useRef<IPriceLine[]>([]);
+  const fvgSeriesRefs = useRef<IPriceLine[]>([]);
   
-  const entryLineRef = useRef<any>(null);
-  const tpLineRef = useRef<any>(null);
-  const tp2LineRef = useRef<any>(null);
-  const tp3LineRef = useRef<any>(null);
-  const slLineRef = useRef<any>(null);
-  const validationMapPriceLinesRef = useRef<any[]>([]);
-  const cockpitBuyZoneRef = useRef<any>(null);
-  const cockpitSellZoneRef = useRef<any>(null);
-  const cockpitEntryMarkerRef = useRef<any>(null);
+  const entryLineRef = useRef<IPriceLine>(null);
+  const tpLineRef = useRef<IPriceLine>(null);
+  const tp2LineRef = useRef<IPriceLine>(null);
+  const tp3LineRef = useRef<IPriceLine>(null);
+  const slLineRef = useRef<IPriceLine>(null);
+  const validationMapPriceLinesRef = useRef<IPriceLine[]>([]);
+  const cockpitBuyZoneRef = useRef<IPriceLine>(null);
+  const cockpitSellZoneRef = useRef<IPriceLine>(null);
+  const cockpitEntryMarkerRef = useRef<IPriceLine>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
 
   // Fetch data from hook
-  const chartData = useTradingChart(symbol, interval, market);
+  const confirmedSnapshot = useOfficialIndicatorSnapshot(symbol, market, interval, analysis?.chartIndicatorSnapshot);
+  const chartData = useTradingChart(symbol, interval, market, confirmedSnapshot);
+  const hasCandles = chartData.candles.length > 0;
 
   // Persistence for drawings
   useEffect(() => {
@@ -433,6 +467,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   useEffect(() => {
     if (!mainRef.current) return;
+    let disposed = false;
 
     // useIsMobile resolves after the first paint. Recreate the chart against
     // the DOM branch that is actually visible after that breakpoint resolves.
@@ -499,6 +534,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     // VWAP
     vwapRef.current = mainChart.addLineSeries({ color: "#ffeb3b", lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "VWAP", visible: showVWAP });
+    kronosMedianRef.current = mainChart.addLineSeries({ color: '#f9c74f', lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+    kronosP10Ref.current = mainChart.addLineSeries({ color: 'rgba(249,199,79,0.5)', lineWidth: 1, lineStyle: LineStyle.Dotted, priceLineVisible: false, lastValueVisible: false });
+    kronosP90Ref.current = mainChart.addLineSeries({ color: 'rgba(249,199,79,0.5)', lineWidth: 1, lineStyle: LineStyle.Dotted, priceLineVisible: false, lastValueVisible: false });
 
     mainChartRef.current = mainChart;
 
@@ -521,12 +559,12 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         }
 
         if (indValuesContainer) {
-          const ema14 = param.seriesData.get(ema14Ref.current!) as any;
-          const ema24 = param.seriesData.get(ema24Ref.current!) as any;
-          const ema100 = param.seriesData.get(ema100Ref.current!) as any;
-          const ema200 = param.seriesData.get(ema200Ref.current!) as any;
-          const rsi = param.seriesData.get(rsiSeriesRef.current!) as any;
-          const macd = param.seriesData.get(macdLineRef.current!) as any;
+          const ema14 = param.seriesData.get(ema14Ref.current!) as LineData;
+          const ema24 = param.seriesData.get(ema24Ref.current!) as LineData;
+          const ema100 = param.seriesData.get(ema100Ref.current!) as LineData;
+          const ema200 = param.seriesData.get(ema200Ref.current!) as LineData;
+          const rsi = param.seriesData.get(rsiSeriesRef.current!) as LineData;
+          const macd = param.seriesData.get(macdLineRef.current!) as LineData;
 
           const ema14Val = formatPrice(Number(ema14?.value || 0));
           const ema24Val = formatPrice(Number(ema24?.value || 0));
@@ -643,17 +681,23 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     // ── ResizeObserver ───────────────────────────────────────────────────────
     let resizeFrame: number | null = null;
     let lastMainSize = { width: 0, height: 0 };
+    const chartSizes = new WeakMap<IChartApi, { width: number; height: number }>();
 
     const resizeChartToContainer = (chart: IChartApi | null, container: HTMLDivElement | null) => {
       if (!chart || !container) return false;
       const width = Math.floor(container.clientWidth);
       const height = Math.floor(container.clientHeight);
       if (width < 2 || height < 2) return false;
-      chart.applyOptions({ width, height });
+      const previous = chartSizes.get(chart);
+      if (!previous || previous.width !== width || previous.height !== height) {
+        chart.applyOptions({ width, height });
+        chartSizes.set(chart, { width, height });
+      }
       return true;
     };
 
     const handleResize = () => {
+      if (disposed) return;
       resizeFrame = null;
       const mainContainer = mainRef.current;
       const mainReady = resizeChartToContainer(mainChart, mainContainer);
@@ -676,6 +720,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     };
 
     const scheduleResize = () => {
+      if (disposed) return;
       if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
       resizeFrame = requestAnimationFrame(handleResize);
     };
@@ -694,23 +739,58 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     document.addEventListener("visibilitychange", handleVisibilityRecovery);
 
     return () => {
+      disposed = true;
       resizeObserver.disconnect();
       recoveryTimers.forEach((timer) => window.clearTimeout(timer));
       if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
       window.removeEventListener("orientationchange", scheduleResize);
       window.removeEventListener("pageshow", scheduleResize);
       document.removeEventListener("visibilitychange", handleVisibilityRecovery);
-      mainChart.remove();
-      rsiChartRef.current?.remove();
-      macdChartRef.current?.remove();
-      volChartRef.current?.remove();
+      const chartsToRemove = [mainChart, rsiChartRef.current, macdChartRef.current, volChartRef.current];
       mainChartRef.current = null;
       rsiChartRef.current = null;
       macdChartRef.current = null;
       volChartRef.current = null;
       candleSeriesRef.current = null;
+      ema14Ref.current = null;
+      ema24Ref.current = null;
+      ema100Ref.current = null;
+      ema200Ref.current = null;
+      rsiSeriesRef.current = null;
+      macdLineRef.current = null;
+      macdSigRef.current = null;
+      macdHistRef.current = null;
+      volSeriesRef.current = null;
+      bbUpperRef.current = null;
+      bbLowerRef.current = null;
+      bbMiddleRef.current = null;
+      vwapRef.current = null;
+      kronosMedianRef.current = null;
+      kronosP10Ref.current = null;
+      kronosP90Ref.current = null;
+      pocLineRef.current = null;
+      obSeriesRefs.current = [];
+      liqSeriesRefs.current = [];
+      fvgSeriesRefs.current = [];
+      entryLineRef.current = null;
+      tpLineRef.current = null;
+      tp2LineRef.current = null;
+      tp3LineRef.current = null;
+      slLineRef.current = null;
+      validationMapPriceLinesRef.current = [];
+      cockpitBuyZoneRef.current = null;
+      cockpitSellZoneRef.current = null;
+      cockpitEntryMarkerRef.current = null;
+      chartsToRemove.forEach((chart) => {
+        try {
+          chart?.remove();
+        } catch (error) {
+          // Route changes/fullscreen transitions can make cleanup repeatable.
+          console.warn("[CHART] Instância já descartada durante cleanup:", error);
+        }
+      });
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMobile, isFullscreen]);
 
 
@@ -734,14 +814,14 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     ].forEach((series) => series?.applyOptions({ priceFormat }));
 
     const toCandle = (c: OHLCBar): CandlestickData => ({
-      time: c.time as any,
+      time: c.time as Time,
       open: c.open,
       high: c.high,
       low: c.low,
       close: c.close,
     });
 
-    const toLine = (p: IndicatorPoint): LineData => ({ time: p.time as any, value: p.value });
+    const toLine = (p: IndicatorPoint): LineData => ({ time: p.time as Time, value: p.value });
 
     // Detect if this is a full reload (interval changed or first load)
     const isFullReload = isFirstLoad.current || lastLoadedInterval.current !== interval;
@@ -754,12 +834,12 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       ema100Ref.current?.setData(chartData.ema100.map(toLine));
       ema200Ref.current?.setData(chartData.ema200.map(toLine));
       volSeriesRef.current?.setData(
-        chartData.volume.map((v) => ({ time: v.time as any, value: v.value, color: v.color }))
+        chartData.volume.map((v) => ({ time: v.time as Time, value: v.value, color: v.color }))
       );
       rsiSeriesRef.current?.setData(chartData.rsiSeries.map(toLine));
       macdHistRef.current?.setData(
         chartData.macdHistogram.map((p) => ({
-          time: p.time as any,
+          time: p.time as Time,
           value: p.value,
           color: p.value >= 0 ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
         }))
@@ -787,7 +867,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
       const lastVol = chartData.volume[chartData.volume.length - 1];
       if (lastVol) {
-        volSeriesRef.current?.update({ time: lastVol.time as any, value: lastVol.value, color: lastVol.color });
+        volSeriesRef.current?.update({ time: lastVol.time as Time, value: lastVol.value, color: lastVol.color });
       }
 
       const lastEma14 = chartData.ema14[chartData.ema14.length - 1];
@@ -826,7 +906,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       const lastHist = chartData.macdHistogram[chartData.macdHistogram.length - 1];
       if (lastHist) {
         macdHistRef.current?.update({
-          time: lastHist.time as any,
+          time: lastHist.time as Time,
           value: lastHist.value,
           color: lastHist.value >= 0 ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
         });
@@ -834,40 +914,39 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     }
   }, [chartData, interval, isMobile, isFullscreen]);
 
-  // ── AI Analysis Logic (Leitura Automática) ────────────────────────────────
   useEffect(() => {
-    if (!isAutoReading || chartData.isLoading) {
-      setAiInsights([]);
-      return;
+    const sameIdentity = kronos && kronos.identity.timeframe === interval && kronos.identity.market === market &&
+      sameKronosSymbol(kronos.identity.symbol, confirmedSnapshot?.symbol || '') && confirmedSnapshot?.exchange === kronos.identity.exchange &&
+      matchesKronosChartAnchor(confirmedSnapshot, kronos) && Date.now() < kronos.validUntil;
+    const step = ({ '5m': 300, '15m': 900, '1h': 3600, '4h': 14400 } as Record<string, number>)[interval];
+    const points = showKronos && sameIdentity && step ? kronos.summary.trajectory : [];
+    const range = mainChartRef.current?.timeScale().getVisibleRange();
+    for (const [ref, field] of [[kronosMedianRef, 'median'], [kronosP10Ref, 'p10'], [kronosP90Ref, 'p90']] as const) {
+      ref.current?.setData(points.map((point, index) => ({ time: (kronos!.lastClosedAt / 1000 + index * step) as Time, value: point[field] })));
     }
+    if (range) mainChartRef.current?.timeScale().setVisibleRange(range);
+  }, [kronos, showKronos, interval, market, symbol, confirmedSnapshot, isMobile]);
 
-    const insights: string[] = [];
-    const lastPrice = chartData.lastPrice;
-    const rsi = chartData.rsiSeries[chartData.rsiSeries.length - 1]?.value;
-    const ema14 = chartData.ema14[chartData.ema14.length - 1]?.value;
-    const ema200 = chartData.ema200[chartData.ema200.length - 1]?.value;
+  // Display backend evidence only; chart-side heuristics cannot create a verdict.
+  useEffect(() => {
+    setAiInsights(isAutoReading && analysis ? [analysis.publicExplanation || analysis.signalReason || analysis.noTradeReason || 'Sem explicacao oficial disponivel.'] : []);
+  }, [isAutoReading, analysis]);
 
-    if (rsi > 70) insights.push("⚠️ RSI > 70: Ativo em região de sobrecompra. Risco de correção alto.");
-    if (rsi < 30) insights.push("✅ RSI < 30: Ativo em região de sobrevenda. Oportunidade de repique.");
-    
-    if (lastPrice && ema200) {
-      if (lastPrice > ema200) insights.push("📈 Preço acima da EMA200: Tendência de alta institucional confirmada.");
-      else insights.push("📉 Preço abaixo da EMA200: Tendência de baixa macro. Cuidado com compras.");
-    }
-
-    if (ema14 && lastPrice) {
-      if (lastPrice > ema14) insights.push("⚡ Momentum de curto prazo forte (acima da EMA14).");
-    }
-
-    // Include backend analysis if available
-    if (analysis) {
-      if (analysis.bullishConditions && lastPrice > (ema200 || 0)) {
-        insights.push(`🎯 Alvo Alpha: ${analysis.bullishConditions.split('.')[0]}.`);
-      }
-    }
-
-    setAiInsights(insights);
-  }, [isAutoReading, chartData, analysis]);
+  useEffect(() => {
+    const line = (key: string) => officialPoints(confirmedSnapshot, key);
+    ema14Ref.current?.setData(line('ema14'));
+    ema24Ref.current?.setData(line('ema24'));
+    ema100Ref.current?.setData(line('ema100'));
+    ema200Ref.current?.setData(line('ema200'));
+    rsiSeriesRef.current?.setData(line('rsi'));
+    macdLineRef.current?.setData(line('macd'));
+    macdSigRef.current?.setData(line('macdSignal'));
+    macdHistRef.current?.setData(line('macdHistogram').map(p => ({ ...p, color: p.value >= 0 ? 'rgba(38,166,154,0.8)' : 'rgba(239,83,80,0.8)' })));
+    bbUpperRef.current?.setData(line('bbUpper'));
+    bbLowerRef.current?.setData(line('bbLower'));
+    bbMiddleRef.current?.setData(line('bbMiddle'));
+    vwapRef.current?.setData(line('vwap'));
+  }, [confirmedSnapshot, isFullscreen, isMobile]);
 
   // ── Smart Money Layers Rendering ──────────────────────────────────────────
   useEffect(() => {
@@ -878,14 +957,14 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     liqSeriesRefs.current = [];
     
     // We'll use price lines for Liquidity Zones
-    const numericPrice = (value: any) => {
+    const numericPrice = (value: unknown) => {
       const n = Number(value);
       return Number.isFinite(n) ? n : null;
     };
 
     if (showLiquidity) {
       const zones = (analysis.smartMoneyData.liquidityZones || []).slice(0, 5);
-      zones.forEach((z: any) => {
+      zones.forEach((z) => {
         const price = numericPrice(z.price);
         if (price == null) return;
         const isBsl = z.type?.includes('BSL');
@@ -908,7 +987,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     obSeriesRefs.current = [];
     if (showOrderBlocks) {
       const obs = (analysis.smartMoneyData.orderBlocks || []).slice(0, 3);
-      obs.forEach((ob: any) => {
+      obs.forEach((ob) => {
         const price = numericPrice(ob.midpoint ?? ob.price);
         if (price == null) return;
         const pl = candleSeriesRef.current?.createPriceLine({
@@ -926,7 +1005,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     fvgSeriesRefs.current.forEach(l => candleSeriesRef.current?.removePriceLine(l));
     fvgSeriesRefs.current = [];
     if (showFVG) {
-      const parseGap = (fvg: any) => {
+      const parseGap = (fvg: NonNullable<SmartMoneyChartData['fvgs']>[number]) => {
         const top = numericPrice(fvg.top);
         const bottom = numericPrice(fvg.bottom);
         if (top != null && bottom != null) return { top: Math.max(top, bottom), bottom: Math.min(top, bottom) };
@@ -936,7 +1015,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       };
 
       const fvgs = (analysis.smartMoneyData.fvgs || []).slice(0, 2);
-      fvgs.forEach((fvg: any) => {
+      fvgs.forEach((fvg) => {
         const gap = parseGap(fvg);
         if (!gap) return;
         [gap.top, gap.bottom].forEach((price) => {
@@ -953,7 +1032,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       });
     }
 
-  }, [analysis, showLiquidity, showOrderBlocks, showFVG, isFullscreen]);
+  }, [analysis, showLiquidity, showOrderBlocks, showFVG, isFullscreen, isMobile]);
 
   useEffect(() => {
     ema14Ref.current?.applyOptions({ visible: showEMA14 });
@@ -1050,7 +1129,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     }
 
     // ── Cockpit Zones & Entry (Removed to keep chart clean) ──
-  }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis, isFullscreen]);
+  }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis, isFullscreen, isMobile]);
 
   useEffect(() => {
     const candleSeries = candleSeriesRef.current;
@@ -1074,7 +1153,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       title: string,
       color: string,
       lineStyle = LineStyle.Dashed,
-      lineWidth = 1,
+      lineWidth: LineWidth = 1,
     ) => {
       if (!Number.isFinite(Number(price)) || Number(price) <= 0) return;
       const line = candleSeries.createPriceLine({
@@ -1114,7 +1193,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     annotations.stopLines.forEach((stop) => {
       addPriceLine(stop.price, `${stop.direction} stop cond.`, `rgba(239,83,80,${stop.opacity})`, LineStyle.Dashed, 1);
     });
-  }, [analysis, isFullscreen]);
+  }, [analysis, isFullscreen, isMobile]);
 
   // ── POC Visualization (Removed to keep chart clean) ───────────────────
   useEffect(() => {
@@ -1174,7 +1253,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     const timers = [0, 120, 360, 800].map((delay) => window.setTimeout(recoverLayout, delay));
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [chartData.candles.length, isMobile, symbol, interval, isFullscreen]);
+  }, [hasCandles, isMobile, symbol, interval, isFullscreen]);
 
   // ── Drawing tools helpers ────────────────────────────────────────────────
 
@@ -1188,31 +1267,63 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   // ─── Render ───────────────────────────────────────────────────────────────
 
-  const displaySymbol = symbol.includes("/") ? symbol : symbol.replace(/USDT$/, "") + "/USDT";
+  const displaySymbol = symbol.includes('/') || !['spot', 'futures'].includes(market) || !symbol.endsWith('USDT')
+    ? symbol : `${symbol.slice(0, -4)}/USDT`;
   const priceColor = (chartData.lastChange ?? 0) >= 0 ? "#26a69a" : "#ef5350";
-  const hasCandles = chartData.candles.length > 0;
+  const simulationAction = simulationContext && !isFullscreen && (
+    <div className="flex justify-end border-t border-[var(--ads-border)] bg-[var(--ads-bg)] px-3 py-2">
+      <AssetSimulationDialog
+        key={JSON.stringify([symbol, market, interval, simulationContext.analysisInterval, simulationContext.analysisRevision, analysis?.chartIndicatorSnapshot?.snapshotId])}
+        symbol={displaySymbol}
+        canonicalSymbol={symbol}
+        market={market}
+        interval={interval}
+        attached={analysis?.chartIndicatorSnapshot}
+        history={chartData.historyKey ? chartData.candles : []}
+        loading={!analysis?.chartIndicatorSnapshot && (chartData.isLoading || (!chartData.historyKey && chartData.candles.length > 0))}
+        context={simulationContext}
+      />
+    </div>
+  );
 
   if (isMobile) {
     const mobileContent = (
       <div ref={workspaceRef} className={cn(
         "flex flex-col w-full transition-all duration-300",
-        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f] rounded-none" : "h-[430px] min-h-[430px]"
+        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f] rounded-none" : compact ? "h-[176px] min-h-[176px]" : "h-[430px] min-h-[430px]"
       )} style={{ background: CHART_THEME.background }}>
+        {(!compact || isFullscreen) && <>
+          <IndicatorProvenance snapshot={confirmedSnapshot} />
+          <AuxiliaryOpinion opinion={analysis?.auxiliaryOpinion} snapshotId={confirmedSnapshot?.snapshotId} />
+        </>}
+        {kronos && <button type="button" onClick={() => setShowKronos(value => !value)} className="px-3 py-1 text-left text-xs text-amber-200" aria-pressed={showKronos}>Kronos mediana e P10–P90: {showKronos ? 'visível' : 'oculto'}</button>}
         {/* Compact Mobile Top Bar */}
-        <div className="flex items-center justify-between px-3 py-2 border-b border-white/5">
-           <div className="flex items-center gap-2">
-             <span className="text-[10px] font-black text-white/40 uppercase tracking-widest">{interval}</span>
-             <div className="w-1 h-1 rounded-full bg-white/10" />
-             <span className={cn("text-xs font-black number-mono", chartData.isConnected ? "text-success" : "text-warning")}>
+        {compact ? (
+          <div className="flex min-h-10 items-center justify-between gap-2 border-b border-white/5 px-2.5">
+            <span className="min-w-0 truncate text-[11px] font-medium text-white/75">Gráfico <span className="text-white/35">· {displaySymbol}</span></span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <select aria-label="Período do gráfico" value={interval} onChange={(event) => setInterval(event.target.value as ChartInterval)} className="h-8 rounded-md border border-white/10 bg-[#101317] px-2 text-[10px] font-medium text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8BE78]">
+                {TIMEFRAMES.map((timeframe) => <option key={timeframe.value} value={timeframe.value}>{timeframe.label}</option>)}
+              </select>
+              <button type="button" onClick={toggleFullscreen} title={isFullscreen ? "Sair da tela cheia" : "Expandir gráfico"} aria-label={isFullscreen ? "Sair da tela cheia" : "Expandir gráfico"} className="flex h-8 w-8 items-center justify-center rounded-md border border-white/10 text-white/75 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8BE78]">
+                {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between border-b border-white/5 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-white/40">{interval}</span>
+              <div className="h-1 w-1 rounded-full bg-white/10" />
+              <span className={cn("number-mono text-xs font-black", chartData.isConnected ? "text-success" : "text-warning")}>
                 {formatPrice(chartData.lastPrice ?? initialPrice)}
-             </span>
-           </div>
-           
-        </div>
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="relative min-h-0 flex-1">
-          {/* Floating Expand Button - Highly Visible */}
-          <button 
+          {!compact && <button
             onClick={toggleFullscreen}
             className={cn(
               "absolute top-4 right-4 z-[60] flex items-center gap-2 px-3 py-2 rounded-xl transition-all shadow-2xl",
@@ -1221,7 +1332,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             )}
           >
             {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-          </button>
+          </button>}
 
            {chartData.isLoading && (
               <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0d1117]/80">
@@ -1246,7 +1357,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     if (isFullscreen) {
       return createPortal(mobileContent, document.body);
     }
-    return mobileContent;
+    return <>{mobileContent}{simulationAction}</>;
   }
 
   const desktopContent = (
@@ -1255,7 +1366,24 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] rounded-none" : "rounded-lg overflow-hidden border"
     )} style={{ background: CHART_THEME.background, border: isFullscreen ? 'none' : `1px solid ${CHART_THEME.border}` }}>
 
+      {(!compact || isFullscreen) && <>
+        <IndicatorProvenance snapshot={confirmedSnapshot} />
+        <AuxiliaryOpinion opinion={analysis?.auxiliaryOpinion} snapshotId={confirmedSnapshot?.snapshotId} />
+        {kronos && <button type="button" onClick={() => setShowKronos(value => !value)} className="px-3 py-1 text-left text-xs text-amber-200" aria-pressed={showKronos}>Kronos mediana e P10–P90: {showKronos ? 'visível' : 'oculto'}</button>}
+      </>}
       {/* ── Top Bar ─────────────────────────────────────────────────────────── */}
+      {compact && !isFullscreen ? (
+        <div className="flex min-h-10 items-center justify-between gap-2 border-b border-white/5 px-3">
+          <span className="min-w-0 truncate text-[12px] font-medium text-white/75">Gráfico <span className="text-white/35">· {displaySymbol}</span></span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className={cn("hidden text-[10px] sm:inline", chartData.isConnected ? "text-emerald-300" : "text-white/35")}>{chartData.isConnected ? "Em tempo real" : chartData.isLoading ? "Carregando" : "Desconectado"}</span>
+            <select aria-label="Período do gráfico" value={interval} onChange={(event) => setInterval(event.target.value as ChartInterval)} className="h-8 rounded-md border border-white/10 bg-[#101317] px-2 text-[10px] font-medium text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8BE78]">
+              {TIMEFRAMES.map((timeframe) => <option key={timeframe.value} value={timeframe.value}>{timeframe.label}</option>)}
+            </select>
+            <button type="button" onClick={toggleFullscreen} title="Expandir gráfico" aria-label="Expandir gráfico" className="flex h-8 w-8 items-center justify-center rounded-md border border-white/10 text-white/75 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8BE78]"><Maximize2 size={15} /></button>
+          </div>
+        </div>
+      ) : (
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "10px 14px", borderBottom: `1px solid ${CHART_THEME.border}`, background: "#0d1117" }}>
         {/* Symbol + price */}
         <div style={{ display: "flex", alignItems: "baseline", gap: "8px", marginRight: "8px" }}>
@@ -1340,9 +1468,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           ))}
         </div>
       </div>
+      )}
 
       {/* ── Toolbar Superior (Fixa e Estabilizada) ────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-[#0d1117] border-b border-white/5 min-h-[52px] max-h-[52px] overflow-hidden">
+      {(!compact || isFullscreen) && <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-[#0d1117] border-b border-white/5 min-h-[52px] max-h-[52px] overflow-hidden">
         <div className="flex items-center gap-1 bg-black/40 p-1 rounded-lg">
           {[
             { label: "LIQ", value: showLiquidity, set: setShowLiquidity, tip: "Zonas de Liquidez SMC" },
@@ -1421,7 +1550,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
         {/* OHLC Hover display - Travado para não empurrar layout */}
         <div ref={ohlcContainerRef} className="ml-auto hidden sm:flex gap-3 text-[10px] number-mono font-bold min-w-[200px] justify-end" />
-      </div>
+      </div>}
 
       {/* ── Main Candlestick Chart ─────────────────────────────────────────── */}
       <div className={cn("relative", isFullscreen ? "flex-1 min-h-0" : "")}>
@@ -1506,7 +1635,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             const timeScale = mainChartRef.current.timeScale();
             const priceScale = candleSeriesRef.current;
             const coords = d.points.map(p => ({
-              x: timeScale.timeToCoordinate(p.time as any),
+              x: timeScale.timeToCoordinate(p.time as Time),
               y: priceScale.priceToCoordinate(p.price)
             })).filter(c => c.x !== null && c.y !== null);
 
@@ -1532,7 +1661,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
               style: { 
                 pointerEvents: activeTool === "none" ? "all" : "none", 
                 cursor: isSelected ? "grabbing" : "grab" 
-              } as any,
+              } as React.CSSProperties,
             };
 
             if (d.type === "trendline" && coords.length >= 2) {
@@ -1728,7 +1857,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             const timeScale = mainChartRef.current.timeScale();
             const priceScale = candleSeriesRef.current;
             const coords = d.points.map(p => ({
-              x: timeScale.timeToCoordinate(p.time as any),
+              x: timeScale.timeToCoordinate(p.time as Time),
               y: priceScale.priceToCoordinate(p.price)
             })).filter(c => c.x !== null && c.y !== null);
 
@@ -1787,18 +1916,25 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           />
         )}
 
-        <div ref={mainRef} style={{ width: "100%", height: isFullscreen ? "100%" : "380px" }} />
+        <div ref={mainRef} style={{ width: "100%", height: isFullscreen ? "100%" : compact ? "320px" : "380px" }} />
         
         {/* Dynamic Legend Overlays */}
-        <div ref={indValuesRef} className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
+        {(!compact || isFullscreen) && <div ref={indValuesRef} className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
           <div className="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
             <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
           </div>
-        </div>
+        </div>}
+
+        {compact && !chartData.isLoading && !hasCandles && (
+          <div aria-live="polite" className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-[#0d1117]/90 px-6 text-center">
+            <span className="text-[11px] font-black uppercase tracking-[0.22em] text-white/55">Sem candles carregados</span>
+            <span className="text-[10px] leading-relaxed text-white/35">Não houve retorno de candles para {symbol.split(":")[0]} em {market}. Tente trocar o mercado ou timeframe.</span>
+          </div>
+        )}
       </div>
 
       {/* ── RSI Panel ─────────────────────────────────────────────────────── */}
-      {showRSI && (
+      {(!compact || isFullscreen) && showRSI && (
         <div style={{ borderTop: `1px solid ${CHART_THEME.border}` }}>
           <div style={{ padding: "4px 14px", display: "flex", alignItems: "center", gap: "8px", background: "#0d1117" }}>
             <span style={{ fontSize: "10px", fontWeight: 700, color: "#4fc3f7", letterSpacing: "0.5px" }}>RSI (14)</span>
@@ -1808,7 +1944,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       )}
 
       {/* ── MACD Panel ────────────────────────────────────────────────────── */}
-      {showMACD && (
+      {(!compact || isFullscreen) && showMACD && (
         <div style={{ borderTop: `1px solid ${CHART_THEME.border}` }}>
           <div style={{ padding: "4px 14px", display: "flex", alignItems: "center", gap: "12px", background: "#0d1117" }}>
             <span style={{ fontSize: "10px", fontWeight: 700, color: "#8b949e", letterSpacing: "0.5px" }}>MACD (12, 26, 9)</span>
@@ -1824,7 +1960,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       )}
 
       {/* ── Volume Panel ──────────────────────────────────────────────────── */}
-      {showVolume && (
+      {(!compact || isFullscreen) && showVolume && (
         <div style={{ borderTop: `1px solid ${CHART_THEME.border}` }}>
           <div style={{ padding: "4px 14px", background: "#0d1117" }}>
             <span style={{ fontSize: "10px", fontWeight: 700, color: "#8b949e", letterSpacing: "0.5px" }}>VOLUME</span>
@@ -1841,5 +1977,5 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   if (isFullscreen) {
     return createPortal(desktopContent, document.body);
   }
-  return desktopContent;
+  return <>{desktopContent}{simulationAction}</>;
 }

@@ -1,14 +1,18 @@
+import { androsMetrics } from './observability/metrics.js';
+
 let activeManualAnalyses = 0;
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 export function beginManualAnalysis() {
   activeManualAnalyses += 1;
+  androsMetrics.setManualActive(activeManualAnalyses);
   return activeManualAnalyses;
 }
 
 export function endManualAnalysis() {
   activeManualAnalyses = Math.max(0, activeManualAnalyses - 1);
+  androsMetrics.setManualActive(activeManualAnalyses);
   return activeManualAnalyses;
 }
 

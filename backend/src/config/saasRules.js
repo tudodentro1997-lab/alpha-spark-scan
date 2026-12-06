@@ -1,7 +1,7 @@
 export const PLAN_LIMITS = {
   FREE: {
-    monthlyCredits: 35,
-    dailyCredits: 7,
+    monthlyCredits: 20,
+    dailyCredits: 20,
     maxCoins: 3,
     historyLimit: 3,
     autoExecution: false,
@@ -10,8 +10,8 @@ export const PLAN_LIMITS = {
     marketIntelligence: false
   },
   PLUS: {
-    monthlyCredits: 130,
-    dailyCredits: 26,
+    monthlyCredits: 260,
+    dailyCredits: 52,
     maxCoins: 10,
     historyLimit: 20,
     autoExecution: false,
@@ -20,8 +20,8 @@ export const PLAN_LIMITS = {
     marketIntelligence: true
   },
   PRO: {
-    monthlyCredits: 390,
-    dailyCredits: 39,
+    monthlyCredits: 780,
+    dailyCredits: 78,
     maxCoins: 30,
     historyLimit: 100,
     autoExecution: false,
@@ -58,5 +58,7 @@ export const FEATURE_COSTS = {
   'unlock_signal': 10,
   'unlock_auto_signals': 20,
   'unlock_nexus_radar': 30,
-  'unlock_pattern_hunter': 20
+  'unlock_pattern_hunter': 20,
+  'unlock_auto_signal': 20,
+  'unlock_nexus_premovement': 30
 };

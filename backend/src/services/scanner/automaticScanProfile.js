@@ -6,7 +6,7 @@ function boundedInteger(value, fallback, min, max) {
 
 export const GLOBAL_AUTOSCAN_LIMIT = boundedInteger(
   process.env.SCAN_FAST_DISCOVERY_LIMIT,
-  70,
+  20,
   10,
   120
 );
@@ -17,4 +17,7 @@ export const GLOBAL_AUTOSCAN_PROFILE = Object.freeze({
   fastDiscovery: true,
   fastDiscoveryLimit: GLOBAL_AUTOSCAN_LIMIT,
   respectFocus: false,
+  // The scheduled Futures scanner uses the fast 5m lane by default. The
+  // policy still requires a clean plan, closed candles and 15m alignment.
+  autoscan5mMode: process.env.AUTOSCAN_5M_MODE || 'operational',
 });

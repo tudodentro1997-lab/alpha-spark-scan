@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Coins, RefreshCw, Wallet, ChevronDown, ChevronUp } from "lucide-react";
 import { formatUSD, listPersonalHoldAssets, PersonalHoldAsset } from "@/lib/fundamental-api";
 import { cn } from "@/lib/utils";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
 function formatPct(value?: number | null) {
   const number = Number(value);
-  if (!Number.isFinite(number)) return "N/A";
+  if (!Number.isFinite(number)) return "Indisponível";
   return `${number >= 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
@@ -33,7 +34,7 @@ export function HoldPortfolioPanel({ onAnalyze }: { onAnalyze?: (symbol: string)
       const data = await listPersonalHoldAssets();
       setAssets(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Falha ao carregar sua carteira.");
+      setError(getUserFacingErrorMessage(err, "Não foi possível carregar sua carteira agora. Tente novamente."));
     } finally {
       setLoading(false);
       setRefreshing(false);

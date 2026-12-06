@@ -8,6 +8,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
 
 export interface PatternCard {
   id: string;
@@ -36,7 +37,27 @@ export interface PatternCard {
   currentDistanceToBreakout?: number;
   candlesSinceBreakout?: number;
   volumeConfirmation?: boolean;
-  multiTimeframeContext?: any;
+  multiTimeframeContext?: Record<string, { trend?: string; signal?: string }>;
+}
+
+export interface PatternHunterAnalysis {
+  patternName?: string;
+  hasDivergences?: boolean;
+  divergences?: Array<{ field: string; original: string | number; current: string | number; reason: string }>;
+  aggressiveEntry?: string;
+  conservativeEntry?: string;
+  candleCloseRequired?: string;
+  invalidationLevel?: string;
+  lowerTimeframeBias?: string[];
+  patternStillValid?: boolean;
+  patternValidityReason?: string;
+  requiredBreakout?: string;
+  retestZone?: string;
+  riskChange?: string;
+  stopSuggestion?: string;
+  technicalTargets?: string[];
+  trendStartedReason?: string;
+  volumeStatus?: string;
 }
 
 export function PatternHunterCards() {
@@ -48,7 +69,7 @@ export function PatternHunterCards() {
   // Modal de Detalhes / Análise Completa
   const [selectedCard, setSelectedCard] = useState<PatternCard | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [analysis, setAnalysis] = useState<any>(null);
+  const [analysis, setAnalysis] = useState<PatternHunterAnalysis>(null);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
 
   const loadCards = async (showSkeleton = false) => {
@@ -57,7 +78,7 @@ export function PatternHunterCards() {
     try {
       const data = await authApi.fetchPatternHunterCards();
       setCards(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao buscar cards do Pattern Hunter:", err);
     } finally {
       if (showSkeleton) setLoading(false);
@@ -93,8 +114,8 @@ export function PatternHunterCards() {
       if (updatedCard) {
         handleOpenAnalysis(updatedCard);
       }
-    } catch (err: any) {
-      toast.error(err.message || "Erro ao desbloquear padrão gráfico.");
+    } catch (err: unknown) {
+      toast.error(getUserFacingErrorMessage(err, "Não foi possível liberar este padrão. Confira seu saldo e tente novamente."));
     } finally {
       setUnlockingId(null);
     }
@@ -109,8 +130,8 @@ export function PatternHunterCards() {
     try {
       const data = await authApi.fetchPatternHunterAnalysis(card.id);
       setAnalysis(data);
-    } catch (err: any) {
-      toast.error(err.message || "Falha ao carregar análise do padrão.");
+    } catch (err: unknown) {
+      toast.error(getUserFacingErrorMessage(err, "Não foi possível carregar esta análise agora. Tente novamente."));
       setIsDetailOpen(false);
     } finally {
       setLoadingAnalysis(false);
@@ -118,7 +139,7 @@ export function PatternHunterCards() {
   };
 
   const formatPrice = (val: number | undefined) => {
-    if (val === undefined || val === null) return "N/D";
+    if (val === undefined || val === null) return "Indisponível";
     if (Math.abs(val) >= 1000) return val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (Math.abs(val) >= 1) return val.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
     return val.toLocaleString(undefined, { minimumFractionDigits: 6, maximumFractionDigits: 6 });
@@ -199,7 +220,7 @@ export function PatternHunterCards() {
                           <span className="font-semibold text-emerald-400/90">
                             {card.technicalTargets && card.technicalTargets.length > 0 
                               ? formatPrice(card.technicalTargets[0]) 
-                              : "N/D"}
+                              : "Indisponível"}
                           </span>
                         </div>
                       </>
@@ -207,18 +228,9 @@ export function PatternHunterCards() {
                   </div>
                 </div>
 
-                {/* Score de Força e Ação */}
-                <div className="mt-4 pt-4 border-t border-white/5 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-white/40">Força do Padrão:</span>
-                    <span className="font-bold text-amber-400">{card.strengthScore}/100</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-gradient-to-r from-amber-500 to-yellow-300"
-                      style={{ width: `${card.strengthScore}%` }}
-                    />
-                  </div>
+                <div className="mt-4 border-t border-white/5 pt-3 text-xs leading-relaxed text-white/45">
+                  O padrão é um ponto de partida, não uma previsão. Confira a confirmação, a invalidação e o risco antes de decidir.
+                </div>
 
                   {card.isUnlocked ? (
                     <Button 
@@ -246,7 +258,6 @@ export function PatternHunterCards() {
                     </Button>
                   )}
                 </div>
-              </div>
             );
           })}
         </div>
@@ -294,7 +305,7 @@ export function PatternHunterCards() {
                       Mudanças desde a detecção original
                     </h4>
                     <div className="space-y-1">
-                      {analysis.divergences.map((div: any, i: number) => (
+                      {analysis.divergences.map((div, i: number) => (
                         <p key={i} className="text-xs text-white/70">
                           • <strong>{div.field}</strong>: alterou de <span className="text-white/40">{div.original}</span> para <span className="text-white">{div.current}</span> ({div.reason})
                         </p>

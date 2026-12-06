@@ -1,0 +1,12 @@
+.ads-gallery { min-height: 100vh; padding: 24px; background: var(--ads-bg); color: var(--ads-text); font-family: var(--ads-font-sans); }
+.ads-gallery-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--ads-border); }
+.ads-gallery-header h1 { font-size: var(--ads-type-page); font-weight: 700; }
+.ads-gallery-eyebrow { color: var(--ads-gold); font-size: var(--ads-type-meta); font-weight: 700; }
+.ads-gallery section { max-width: 1100px; margin: 24px auto 0; }
+.ads-gallery h2 { margin-bottom: 12px; font-size: var(--ads-type-section); font-weight: 600; }
+.ads-gallery label { display: block; margin-bottom: 8px; color: var(--ads-text-muted); }
+.ads-gallery-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ads-gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.ads-gallery-panel { padding: 16px; }
+.ads-gallery-panel p { margin-top: 12px; color: var(--ads-text-muted); }
+.ads-gallery-levels { margin-top: 16px; }

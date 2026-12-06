@@ -1,5 +1,6 @@
 import ccxt from 'ccxt';
 import logger from '../../utils/logger.js';
+import { protectObservationClient } from './observationExecutionLock.js';
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -13,6 +14,7 @@ export class BaseExchangeAdapter {
     this.apiKey = apiKey;
     this.secret = secret;
     this.password = password;
+    this.isPaper = false;
     const requestedMarket = String(options.marketType || options.defaultType || 'swap').toLowerCase();
     this.marketType = requestedMarket === 'spot' ? 'spot' : 'futures';
 
@@ -33,7 +35,7 @@ export class BaseExchangeAdapter {
     }
 
     // Instanciação segura do cliente CCXT
-    this.ccxt = new ccxt[exchangeId](commonConfig);
+    this.ccxt = protectObservationClient(new ccxt[exchangeId](commonConfig));
   }
 
   /**
@@ -215,12 +217,14 @@ export class BaseExchangeAdapter {
     }
   }
 
-  async fetchMyTradesNormalized(symbol, since) {
+  async fetchMyTradesNormalized(symbol, since, params = {}) {
     const normalized = this.normalizeSymbol(symbol);
     try {
-      const trades = await this.ccxt.fetchMyTrades(normalized, since, 50);
+      const trades = await this.ccxt.fetchMyTrades(normalized, since, params.orderId ? 1000 : 50, params);
       return trades.map(t => ({
         id: t.id,
+        orderId: t.order ?? t.info?.orderId,
+        symbol: t.symbol,
         timestamp: t.timestamp,
         price: parseFloat(t.price),
         amount: parseFloat(t.amount),
@@ -239,8 +243,24 @@ export class BaseExchangeAdapter {
    */
   handleCcxtError(error, symbol, operationContext = '') {
     const errMsg = error.message?.toLowerCase() || '';
+    const orderSubmission = /^create/i.test(String(operationContext || ''));
+    const ambiguousSubmission = orderSubmission && (
+      error instanceof ccxt.RequestTimeout ||
+      error instanceof ccxt.NetworkError ||
+      error instanceof ccxt.ExchangeNotAvailable ||
+      /timeout|timed out|econnreset|socket hang up|network error|fetch failed|status unknown|execution status unknown|http 5\d\d/.test(errMsg)
+    );
     logger.error(`[${this.exchangeId.toUpperCase()}] Erro crítico em ${operationContext} para ${symbol}: ${error.message}`);
     
+    if (ambiguousSubmission) {
+      return {
+        success: false,
+        error: 'EXECUTION_STATUS_UNKNOWN',
+        reason: 'A exchange nao confirmou se a ordem foi aceita. Reconciliacao obrigatoria antes de repetir.',
+        ambiguous: true,
+        retriable: false
+      };
+    }
     if (error instanceof ccxt.InsufficientFunds || errMsg.includes('insufficient balance') || errMsg.includes('margin_not_enough')) {
       return { success: false, error: 'INSUFFICIENT_MARGIN', reason: 'Margem disponível insuficiente na exchange.' };
     }

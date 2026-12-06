@@ -1,5 +1,11 @@
 import { exchange } from '../services/exchange.js';
+import { sharedChartCandles } from '../services/quant/sharedChartCandles.js';
+import { kronosPublicHistory, needsKronosPublicHistory } from '../services/quant/kronosPublicHistory.js';
+import { resolveChartExchange, resolveChartSymbol } from '../services/quant/chartMarketIdentity.js';
 import { analyzeAsset } from '../services/analysis/index.js';
+import { ANALYSIS_FETCH_LIMITS, normalizeTickerVolume } from '../services/analysis/marketDataContract.js';
+import { inspectCandleSeries } from '../services/analysis/candleIntegrity.js';
+import { buildUnavailableDerivatives, markDerivativesAvailable } from '../services/scanner/marketDataAvailability.js';
 import { buildTraditionalTradePlan } from '../services/analysis/traditionalTradePlanEngine.js';
 import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { GLOBAL_AUTOSCAN_PROFILE } from '../services/scanner/automaticScanProfile.js';
@@ -9,22 +15,27 @@ import { getBacktestStats } from '../services/analysis/backtestService.js';
 import { getSignalMetrics, recordSignal } from '../services/signalJournal.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
+import { createOverviewMoversCache } from '../services/overviewMoversCache.js';
 import { fundamentalService } from '../services/fundamentalService.js';
 import { fundamentalEntryAnalysisService } from '../services/fundamentalEntryAnalysisService.js';
 import { createSharedLoader, loadManualSharedEnrichments } from '../services/manualAnalysisPipeline.js';
 import { beginManualAnalysis, endManualAnalysis } from '../services/analysisWorkloadCoordinator.js';
+import { androsMetrics } from '../services/observability/metrics.js';
 import { getAssetDnaProfile } from '../services/analysis/assetDnaProfile.js';
 import { getAutoSignalFeed } from '../services/autoSignalFeedService.js';
+import { getManualAnalysisRadarContext } from '../services/nexusRadarHistoryService.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
-import { geminiService } from '../services/analysis/geminiService.js';
+import { aiProvider } from '../services/ai/aiProvider.js';
 import { sendSuccess, sendError } from '../utils/response.js';
-import { analysisCache } from '../utils/cache.js';
+import { phase2AnnotateAutoSignalFeed, phase2AnnotateManual, phase2AnnotateSnapshot, phase2ExperimentalResponse } from '../services/phase2ExperimentalResponse.js';
+import { analysisCache, buildManualAnalysisCacheKey } from '../utils/cache.js';
 import { limitConcurrency } from '../utils/concurrency.js';
 import { isAdminUser } from '../middlewares/auth.js';
 import logger from '../utils/logger.js';
 import mongoose from 'mongoose';
 import { getLastDbWriteError } from '../utils/dbErrorTracker.js';
+import { readLastLines } from '../utils/fileTail.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -32,6 +43,7 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const RADAR_REPORTS_DIR = path.resolve(__dirname, '../../data/reports');
+const getOverviewMovers = createOverviewMoversCache(() => exchange.fetchTopMovers('binance', 100));
 
 const normalizeAnalysisTimeframe = (value = '1h') => {
   const tf = String(value || '1h').trim().toLowerCase();
@@ -71,9 +83,52 @@ const normalizeMarketForUser = (req, value = 'spot') => {
   return requested;
 };
 
+async function resolveManualRadarViewer(req) {
+  if (isAdminUser(req.user)) return { isAdmin: true, unlockedSignals: [] };
+  try {
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [
+        ...(req.user?.uid ? [{ uid: req.user.uid }] : []),
+        ...(req.user?.email ? [{ email: req.user.email }] : [])
+      ]
+    }).select('unlockedSignals').lean();
+    return { isAdmin: false, unlockedSignals: user?.unlockedSignals || [] };
+  } catch (error) {
+    // The enrichment fails closed, while the manual analysis remains usable.
+    logger.warn(`[ENGINE] Permissao do contexto Radar indisponivel: ${error.message}`);
+    return { isAdmin: false, unlockedSignals: [] };
+  }
+}
+
 const isTraditionalMarketType = (marketType = '') => (
   ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(String(marketType || '').toLowerCase())
 );
+
+// New public-pair coverage is observational until its execution path is validated.
+const restrictIsolatedMarketToObservation = (analysis = {}) => {
+  const reason = 'Mercado em observacao: entrada nao liberada ate a validacao operacional.';
+  const blockers = [...new Set([...(analysis.executionBlockers || []), 'ISOLATED_MARKET_OBSERVATION_ONLY'])];
+  const decision = {
+    ...(analysis.finalExecutionDecision || {}),
+    status: 'BLOCKED', isExecutable: false, authorizedMode: null,
+    fullAuthorized: false, scoutAuthorized: false,
+    primaryBlocker: { code: 'ISOLATED_MARKET_OBSERVATION_ONLY', suggestedNextAction: reason },
+    nextRequiredTrigger: reason
+  };
+  return {
+    ...analysis,
+    isExecutable: false, scoutReady: false, blockedByGuard: true,
+    signalStage: 'WATCHING', opportunityState: 'DIRECTION_ONLY', executionBlockers: blockers,
+    finalExecutionDecision: decision,
+    decisionTrace: analysis.decisionTrace ? { ...analysis.decisionTrace, finalDecision: decision, primaryBlocker: decision.primaryBlocker } : analysis.decisionTrace,
+    manualEntryVerdict: { ...(analysis.manualEntryVerdict || {}), entryNow: false, status: 'DIRECTION_ONLY', reason, nextAction: reason },
+    decisionFilter: { ...(analysis.decisionFilter || {}), action: 'Aguardar' },
+    cockpit: analysis.cockpit ? { ...analysis.cockpit, tradePlan: { ...(analysis.cockpit.tradePlan || {}), action: 'Aguardar' } } : analysis.cockpit,
+    scoutPlan: analysis.scoutPlan ? { ...analysis.scoutPlan, ready: false } : analysis.scoutPlan,
+    hybridTrigger: analysis.hybridTrigger ? { ...analysis.hybridTrigger, allowed: false, reason } : analysis.hybridTrigger
+  };
+};
 
 const buildSupportResistanceFromCandles = (candles = [], marketType = 'stock', symbol = '') => {
   const valid = (candles || [])
@@ -295,7 +350,7 @@ const buildApiValidationVerdict = (visualDirection, apiDirection, analysis) => {
   };
 };
 
-async function resolveTickerForAnalysis(rawSymbol, marketType = 'spot') {
+async function resolveTickerForAnalysis(rawSymbol, marketType = 'spot', requestedExchange) {
   await exchange.initExchange();
   const normalizedInput = exchange.normalizeSymbol(String(rawSymbol || '').replace('-', '/'), marketType);
   const baseSymbol = normalizedInput || String(rawSymbol || '').trim().toUpperCase();
@@ -306,7 +361,7 @@ async function resolveTickerForAnalysis(rawSymbol, marketType = 'spot') {
     `${baseSymbol.split(':')[0]}:USDT`
   ];
 
-  for (const exchangeId of ['binance', 'bybit']) {
+  for (const exchangeId of [requestedExchange]) {
     const client = exchange.getClient(exchangeId, marketType);
     for (const format of symbolFormats) {
       try {
@@ -327,29 +382,40 @@ async function resolveTickerForAnalysis(rawSymbol, marketType = 'spot') {
   throw new Error('Ativo nao encontrado para validar o print com API.');
 }
 
-async function validateScreenshotWithApi({ symbol, timeframe, marketType, visualResult }) {
-  const resolved = await resolveTickerForAnalysis(symbol, marketType);
+export function assessScreenshotCandles(candles, timeframe, now = Date.now()) {
+  const closed = Array.isArray(candles) ? candles.filter(c => c?.isClosed === true) : [];
+  const integrity = inspectCandleSeries(closed, timeframe, now);
+  return { valid: closed.length >= 30 && integrity.executionSafe, count: closed.length, integrity };
+}
+
+async function validateScreenshotWithApi({ symbol, timeframe, marketType, visualResult, exchangeId, researchAuthorized = false }) {
+  const resolved = await resolveTickerForAnalysis(symbol, marketType, exchangeId);
   const { ticker, activeExchange, finalSymbol } = resolved;
   const [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
-    exchange.fetchOHLCV(finalSymbol, '5m', 50, activeExchange, marketType),
-    exchange.fetchOHLCV(finalSymbol, '15m', 50, activeExchange, marketType),
-    exchange.fetchOHLCV(finalSymbol, '1h', 150, activeExchange, marketType),
-    exchange.fetchOHLCV(finalSymbol, '4h', 150, activeExchange, marketType),
-    exchange.fetchOHLCV(finalSymbol, '1d', 200, activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '5m', ANALYSIS_FETCH_LIMITS['5m'], activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '15m', ANALYSIS_FETCH_LIMITS['15m'], activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '1h', ANALYSIS_FETCH_LIMITS['1h'], activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '4h', ANALYSIS_FETCH_LIMITS['4h'], activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '1d', ANALYSIS_FETCH_LIMITS['1d'], activeExchange, marketType),
     exchange.fetchOHLCV(finalSymbol, '1w', 52, activeExchange, marketType).catch(() => [])
   ]);
 
-  let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+  const selectedCandles = { '5m': k5m, '15m': k15m, '1h': k1h, '4h': k4h, '1d': k1d }[timeframe];
+  if (!assessScreenshotCandles(selectedCandles, timeframe).valid) throw new Error('SCREENSHOT_CANDLES_INVALID');
+
+  let derivatives = buildUnavailableDerivatives();
   try {
     derivatives = await exchange.fetchDerivatives(finalSymbol, activeExchange, marketType);
     derivatives.orderFlow = await exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType);
   } catch (error) {}
 
+  derivatives = markDerivativesAvailable(derivatives);
+
   const analysisData = {
     ticker: {
+      ...normalizeTickerVolume(ticker, finalSymbol),
       lastPrice: ticker.last,
       priceChangePercent: ticker.percentage,
-      quoteVolume: ticker.quoteVolume || 0,
       high: ticker.high,
       low: ticker.low
     },
@@ -385,6 +451,16 @@ async function validateScreenshotWithApi({ symbol, timeframe, marketType, visual
     executionOutcome: 'VISUAL_VALIDATION_ONLY'
   });
 
+  const checkedAt = Date.now();
+  const lastClosed = selectedCandles.filter(c => c?.isClosed === true).at(-1);
+  const identity = { symbol:finalSymbol, exchange:activeExchange, marketType };
+  const experimentalPlanDiagnostic = await phase2ExperimentalResponse(analysis, 'SCREENSHOT', {
+    authorized:researchAuthorized, asOf:checkedAt,
+    verifiedPrice:Number.isFinite(lastClosed?.closeTime) && Number.isFinite(lastClosed?.close) && lastClosed.close > 0,
+    screenshotEvidence:{ identity, context:{ lastClosedAt:lastClosed?.closeTime, candles:lastClosed ? [lastClosed] : [] } },
+    screenshotValidation:{ available:true, screenshotCanExecute:false, ...identity, price:lastClosed?.close,
+      priceSource:'CLOSED_CANDLE', observedAt:checkedAt, priceAsOf:lastClosed?.closeTime }
+  });
   return {
     version: 'chart-screenshot-api-validation-v1',
     available: true,
@@ -413,7 +489,8 @@ async function validateScreenshotWithApi({ symbol, timeframe, marketType, visual
       'Captura de tela nao executa ordem.',
       'A decisao operacional oficial vem dos candles fechados e do Nexus/Radar.'
     ],
-    checkedAt: new Date().toISOString()
+    checkedAt: new Date().toISOString(),
+    ...(experimentalPlanDiagnostic ? { experimentalPlanDiagnostic } : {})
   };
 }
 
@@ -444,7 +521,7 @@ export const getHealth = (req, res) => {
 
 export const postChartScreenshotAnalysis = async (req, res) => {
   try {
-    const { image, symbol = '', timeframe = '1h', notes = '', market = 'spot' } = req.body || {};
+    const { image, symbol = '', timeframe = '1h', notes = '', market = '', exchange: requestedExchange = '' } = req.body || {};
 
     if (!image || typeof image !== 'string') {
       return sendError(res, 'Envie uma captura do grafico para analisar.', 400);
@@ -452,21 +529,31 @@ export const postChartScreenshotAnalysis = async (req, res) => {
 
     const normalizedTimeframe = normalizeAnalysisTimeframe(timeframe);
     const marketType = normalizeMarketForUser(req, market);
+    const identityConfirmed = ['binance', 'bybit'].includes(String(requestedExchange).toLowerCase()) && ['spot', 'futures'].includes(String(market).toLowerCase());
     const requestedSymbol = String(symbol || '').trim().slice(0, 32);
-    const result = await geminiService.analyzeChartScreenshot({
+    const result = await aiProvider.analyzeChartScreenshot({
       image,
       symbol: requestedSymbol,
       timeframe: normalizedTimeframe,
       notes: String(notes || '').trim().slice(0, 600)
     });
 
+    if (result?.available === false) {
+      const source = String(result.source || '');
+      const code = source === 'gemini_parse_error' ? 'VISUAL_RESPONSE_INVALID' : 'VISUAL_SERVICE_UNAVAILABLE';
+      return res.status(503).json({ success: false, code, message: 'Nao foi possivel concluir a leitura visual. Tente novamente.', timestamp: new Date().toISOString() });
+    }
+
     const journalSymbol = requestedSymbol || (result.symbol && String(result.symbol).toUpperCase() !== 'NAO_INFORMADO' ? result.symbol : '');
+    const symbolConflict = Boolean(requestedSymbol && result.visibility?.symbolVisible && result.symbol &&
+      exchange.normalizeSymbol(requestedSymbol, marketType) !== exchange.normalizeSymbol(result.symbol, marketType));
+    const timeframeConflict = result.visibility?.timeframeVisible && result.timeframe !== normalizedTimeframe;
     const visualJournalAnalysis = buildVisualJournalAnalysis(result, {
       symbol: journalSymbol,
       timeframe: normalizedTimeframe,
       marketType
     });
-    if (visualJournalAnalysis) {
+    if (visualJournalAnalysis && identityConfirmed && !symbolConflict && !timeframeConflict) {
       recordSignal(visualJournalAnalysis, {
         source: 'screenshot_visual',
         mode: 'screenshot',
@@ -494,27 +581,35 @@ export const postChartScreenshotAnalysis = async (req, res) => {
       warnings: ['Captura de tela nao executa ordem sozinha.']
     };
 
-    if (journalSymbol) {
+    if (symbolConflict || timeframeConflict || (journalSymbol && !identityConfirmed)) {
+      apiValidation.status = symbolConflict ? 'ATIVO_CONFLITANTE' : timeframeConflict ? 'TIMEFRAME_CONFLITANTE' : 'IDENTIDADE_NAO_CONFIRMADA';
+      apiValidation.summary = symbolConflict ? 'O ativo informado diverge do identificado no print.' : timeframeConflict ? 'O intervalo escolhido diverge do identificado no print.' : 'Confirme corretora e modalidade para comparar candles.';
+      apiValidation.recommendation = 'Confira os dados e tente novamente; nenhuma confirmacao por candles foi feita.';
+    }
+    if (journalSymbol && identityConfirmed && !symbolConflict && !timeframeConflict) {
       try {
         apiValidation = await validateScreenshotWithApi({
           symbol: journalSymbol,
           timeframe: normalizedTimeframe,
           marketType,
-          visualResult: result
+          visualResult: result,
+          exchangeId: String(requestedExchange).toLowerCase(),
+          researchAuthorized: isAdminUser(req.user)
         });
       } catch (validationError) {
-        logger.warn(`[CHART-SCREENSHOT] Validacao API indisponivel para ${journalSymbol}: ${validationError.message}`);
+        logger.warn('[CHART-SCREENSHOT] Validacao API indisponivel.');
         apiValidation = {
           ...apiValidation,
           status: 'VALIDACAO_API_FALHOU',
           summary: 'A leitura visual foi feita, mas nao consegui confirmar com candles reais agora.',
-          recommendation: 'Nao executar pelo print. Tente novamente ou confira o grafico ao vivo.',
-          error: validationError.message
+          recommendation: 'Nao executar pelo print. Tente novamente ou confira o grafico ao vivo.'
         };
       }
     }
 
     result.apiValidation = apiValidation;
+    const screenshotDiagnostic = apiValidation.experimentalPlanDiagnostic || await phase2ExperimentalResponse(null, 'SCREENSHOT', { authorized:isAdminUser(req.user) });
+    if (screenshotDiagnostic) result.experimentalPlanDiagnostic = screenshotDiagnostic;
     sendSuccess(res, result);
   } catch (error) {
     logger.error(`[CHART-SCREENSHOT] Falha na analise do print: ${error.message}`);
@@ -565,7 +660,11 @@ export const getCandles = async (req, res) => {
     
     await exchange.initExchange();
     
-    const normalizedSymbol = exchange.normalizeSymbol(symbol.replace('-', '/'), market);
+    let requestedExchange, normalizedSymbol;
+    try {
+      requestedExchange = resolveChartExchange(req.query.exchange, market);
+      normalizedSymbol = resolveChartSymbol(symbol, market, (value, type) => exchange.normalizeSymbol(value, type));
+    } catch { return res.status(400).json({ success: false, error: 'Identidade do gráfico inválida.' }); }
     
     logger.info(`📊 [CANDLES] Solicitado: ${symbol} -> ${normalizedSymbol} (${timeframe}) [${market}]`);
     
@@ -574,18 +673,21 @@ export const getCandles = async (req, res) => {
     let activeExchange = traditionalMarket ? 'yahoo' : 'binance';
     let candles = [];
 
-    if (traditionalMarket) {
-      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'yahoo', market);
+    if (requestedExchange) {
+      activeExchange = requestedExchange;
+      candles = await sharedChartCandles(normalizedSymbol, timeframe, parseInt(limit), requestedExchange, market);
+    } else if (traditionalMarket) {
+      candles = await sharedChartCandles(normalizedSymbol, timeframe, parseInt(limit), 'yahoo', market);
     } else {
       try {
-        candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'binance', market);
+        candles = await sharedChartCandles(normalizedSymbol, timeframe, parseInt(limit), 'binance', market);
         if (!candles || candles.length === 0) {
           logger.warn(`⚠️ [CANDLES] Binance retornou vazio para ${normalizedSymbol}`);
           throw new Error('No data on binance');
         }
       } catch (err) {
         logger.info(`🔄 [CANDLES] Tentando Bybit para ${normalizedSymbol}...`);
-        candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'bybit', market);
+        candles = await sharedChartCandles(normalizedSymbol, timeframe, parseInt(limit), 'bybit', market);
         activeExchange = 'bybit';
       }
     }
@@ -605,6 +707,14 @@ export const getCandles = async (req, res) => {
 
 export const getAnalyze = async (req, res) => {
   const requestStartedAt = Date.now();
+  // This timestamp belongs to the user's request, not to a cached analysis or
+  // a later Radar update. It is the temporal boundary for "already monitored".
+  const manualAnalysisRequestedAt = new Date(requestStartedAt);
+  const manualRadarViewerPromise = resolveManualRadarViewer(req);
+  let metricsMarket = 'unknown';
+  let metricsTimeframe = String(req.query?.timeframe || '1h');
+  let metricsResult = 'error';
+  let metricsReason = 'OTHER';
   beginManualAnalysis();
   try {
     let { symbol, market: marketType, timeframe = '1h' } = req.query;
@@ -619,6 +729,7 @@ export const getAnalyze = async (req, res) => {
     }
 
     marketType = normalizeMarketForUser(req, marketType);
+    metricsMarket = marketType;
     const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType);
 
     if (!symbol) {
@@ -627,7 +738,12 @@ export const getAnalyze = async (req, res) => {
 
     await exchange.initExchange();
     
-    symbol = exchange.normalizeSymbol(symbol, marketType);
+    const requestedSymbol = String(symbol).trim().toUpperCase();
+    const explicitSettlement = requestedSymbol.includes(':');
+    if (explicitSettlement && (marketType !== 'futures' || !/^[A-Z0-9_.-]+\/[A-Z0-9_.-]+:[A-Z0-9_.-]+$/.test(requestedSymbol))) {
+      return res.status(400).json({ success: false, error: 'Identidade do contrato inválida para este mercado.' });
+    }
+    symbol = explicitSettlement ? requestedSymbol : exchange.normalizeSymbol(symbol, marketType);
     if (!symbol) {
       return res.status(400).json({ success: false, error: "Símbolo inválido ou não suportado." });
     }
@@ -637,8 +753,9 @@ export const getAnalyze = async (req, res) => {
     let ticker = null;
     let activeExchange = traditionalMarket ? 'yahoo' : 'binance';
     let finalSymbol = symbol;
+    const isolatedPublicMarket = !traditionalMarket && needsKronosPublicHistory(symbol);
     
-    const symbolFormats = traditionalMarket
+    const symbolFormats = traditionalMarket || isolatedPublicMarket || explicitSettlement
       ? [symbol]
       : [
           symbol,
@@ -655,8 +772,10 @@ export const getAnalyze = async (req, res) => {
       for (const format of symbolFormats) {
         try {
           logger.info(`   - Tentando ${exchangeId}: ${format}`);
-          const foundTicker = await client.fetchTicker(format);
-          if (foundTicker && foundTicker.last) {
+          const foundTicker = isolatedPublicMarket
+            ? await kronosPublicHistory.fetchTicker(format, exchangeId, marketType)
+            : await client.fetchTicker(format);
+          if (foundTicker && foundTicker.last && (!explicitSettlement || foundTicker.symbol === format)) {
             ticker = foundTicker;
             activeExchange = exchangeId;
             finalSymbol = foundTicker.symbol || format;
@@ -674,37 +793,54 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, `Ativo não encontrado.`, 404);
     }
 
-    const cacheKey = `${finalSymbol}_${marketType}_multi_tf`;
-    const cachedResult = analysisCache.get(cacheKey);
+    const cacheKey = buildManualAnalysisCacheKey({ symbol: finalSymbol, market: marketType, exchange: activeExchange,
+      source: isolatedPublicMarket ? 'isolated' : 'standard' });
+    const cachedResult = analysisCache.get(cacheKey, { notBefore: Math.floor(Date.now() / 300000) * 300000 });
     if (cachedResult) {
-      return sendSuccess(res, {
+      androsMetrics.recordCache({ hit: true, operation: 'manual_analysis' });
+      metricsResult = 'cache_hit';
+      const viewer = await manualRadarViewerPromise;
+      const radarContext = await getManualAnalysisRadarContext({
+        exchange: activeExchange,
+        symbol: exchange.normalizeSymbol(finalSymbol, marketType),
+        marketType,
+        requestedAt: manualAnalysisRequestedAt,
+        currentPrice: ticker.last,
+        ...viewer
+      });
+      return sendSuccess(res, await phase2AnnotateManual({
         ...cachedResult,
+        radarContext,
         isCached: true,
         processingTimeMs: Date.now() - requestStartedAt
-      });
+      }, { authorized:isAdminUser(req.user) }));
     }
+    androsMetrics.recordCache({ hit: false, operation: 'manual_analysis' });
 
     let k1m, k5m, k15m, k1h, k4h, k1d, k1w;
+    const candleSource = isolatedPublicMarket ? kronosPublicHistory : exchange;
     try {
       [k1m, k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
-        exchange.fetchOHLCV(finalSymbol, '1m',  40,  activeExchange, marketType).catch(() => []),
-        exchange.fetchOHLCV(finalSymbol, '5m',  50,  activeExchange, marketType),
-        exchange.fetchOHLCV(finalSymbol, '15m', 50,  activeExchange, marketType),
-        exchange.fetchOHLCV(finalSymbol, '1h',  150, activeExchange, marketType),
-        exchange.fetchOHLCV(finalSymbol, '4h',  150, activeExchange, marketType),
-        exchange.fetchOHLCV(finalSymbol, '1d',  200, activeExchange, marketType),
-        exchange.fetchOHLCV(finalSymbol, '1w',  52,  activeExchange, marketType).catch(() => []),
+        candleSource.fetchOHLCV(finalSymbol, '1m',  40,  activeExchange, marketType).catch(() => []),
+        candleSource.fetchOHLCV(finalSymbol, '5m',  ANALYSIS_FETCH_LIMITS['5m'], activeExchange, marketType),
+        candleSource.fetchOHLCV(finalSymbol, '15m', ANALYSIS_FETCH_LIMITS['15m'], activeExchange, marketType),
+        candleSource.fetchOHLCV(finalSymbol, '1h',  ANALYSIS_FETCH_LIMITS['1h'], activeExchange, marketType),
+        candleSource.fetchOHLCV(finalSymbol, '4h',  ANALYSIS_FETCH_LIMITS['4h'], activeExchange, marketType),
+        candleSource.fetchOHLCV(finalSymbol, '1d',  ANALYSIS_FETCH_LIMITS['1d'], activeExchange, marketType),
+        candleSource.fetchOHLCV(finalSymbol, '1w',  52,  activeExchange, marketType).catch(() => []),
       ]);
     } catch (e) {
       return sendError(res, "Falha ao coletar dados históricos.", 500);
     }
 
-    let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+    let derivatives = buildUnavailableDerivatives();
     const analysisClient = exchange.getClient(activeExchange, marketType);
     const loadSharedOrderBook = createSharedLoader(async () => {
       if (!analysisClient) return Promise.resolve(null);
       try {
-        return await analysisClient.fetchOrderBook(finalSymbol, 100);
+        return isolatedPublicMarket
+          ? await kronosPublicHistory.fetchOrderBook(finalSymbol, activeExchange, marketType)
+          : await analysisClient.fetchOrderBook(finalSymbol, 100);
       } catch (error) {
         logger.warn(`[ENGINE] Order book compartilhado indisponivel para ${finalSymbol}: ${error.message}`);
         return null;
@@ -713,22 +849,22 @@ export const getAnalyze = async (req, res) => {
     const loadSharedAssetDna = createSharedLoader(() => getAssetDnaProfile(
       finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '')
     ));
-    const [derivativesResult, orderFlowResult] = await Promise.allSettled([
-      exchange.fetchDerivatives(finalSymbol, activeExchange, marketType),
-      exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType)
-    ]);
+    const [derivativesResult, orderFlowResult] = await Promise.allSettled(isolatedPublicMarket
+      ? [Promise.resolve(null), Promise.reject(new Error('FLOW_NOT_AVAILABLE_FOR_ISOLATED_MARKET'))]
+      : [exchange.fetchDerivatives(finalSymbol, activeExchange, marketType), exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType)]);
     if (derivativesResult.status === 'fulfilled' && derivativesResult.value) {
       derivatives = derivativesResult.value;
     }
     derivatives.orderFlow = orderFlowResult.status === 'fulfilled'
       ? orderFlowResult.value
       : { available: false, reason: orderFlowResult.reason?.message || 'Fluxo agressor indisponivel' };
+    derivatives = markDerivativesAvailable(derivatives);
 
     const analysisData = {
       ticker: {
+        ...normalizeTickerVolume(ticker, finalSymbol),
         lastPrice:          ticker.last,
         priceChangePercent: ticker.percentage,
-        quoteVolume:        ticker.quoteVolume || 0,
         high:               ticker.high,
         low:                ticker.low
       },
@@ -774,7 +910,7 @@ export const getAnalyze = async (req, res) => {
       assetDnaProfileLoader: loadSharedAssetDna,
       skipOrderBookFetch: true
     };
-    const scannerLikePromise = structureGate.pass
+    const scannerLikePromise = structureGate.pass && !isolatedPublicMarket
       ? analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, 'multi', {
         ...sharedAnalysisOptions,
         source: 'manual_scanner_equivalence',
@@ -823,6 +959,8 @@ export const getAnalyze = async (req, res) => {
               candles: candlesByTimeframe[tf] || []
             });
           }
+
+          if (isolatedPublicMarket) analysis = restrictIsolatedMarketToObservation(analysis);
 
           const [scannerLike, sharedEnrichments] = await Promise.all([
             scannerLikePromise,
@@ -876,7 +1014,7 @@ export const getAnalyze = async (req, res) => {
             }
           };
 
-          recordSignal(analysis, {
+          if (!isolatedPublicMarket) recordSignal(analysis, {
             source: `manual_${tf}`,
             mode: 'manual',
             marketType,
@@ -907,20 +1045,34 @@ export const getAnalyze = async (req, res) => {
         price: ticker.last,
         change24h: ticker.percentage || 0,
         marketType,
+        exchangeSource: activeExchange,
         summary,
         analyses,
         processingTimeMs: Date.now() - requestStartedAt
       };
 
-      analysisCache.set(cacheKey, responsePayload);
+      analysisCache.set(cacheKey, responsePayload, { createdAt: requestStartedAt });
+      const viewer = await manualRadarViewerPromise;
+      const radarContext = await getManualAnalysisRadarContext({
+        exchange: activeExchange,
+        symbol: exchange.normalizeSymbol(finalSymbol, marketType),
+        marketType,
+        requestedAt: manualAnalysisRequestedAt,
+        currentPrice: ticker.last,
+        ...viewer
+      });
+      metricsResult = 'success';
       logger.info(`[ENGINE] Analise manual concluida para ${finalSymbol} em ${responsePayload.processingTimeMs}ms.`);
-      sendSuccess(res, responsePayload);
+      sendSuccess(res, await phase2AnnotateManual({ ...responsePayload, radarContext }, { authorized:isAdminUser(req.user) }));
     } catch (error) {
+      metricsReason = error?.code || 'OTHER';
       sendError(res, error, 500);
     }
   } catch (error) {
+    metricsReason = error?.code || 'OTHER';
     sendError(res, error, 500);
   } finally {
+    androsMetrics.recordAnalysis({ market: metricsMarket, mode: 'manual', timeframe: metricsTimeframe, result: metricsResult, durationMs: Date.now() - requestStartedAt, reasonCode: metricsReason });
     endManualAnalysis();
   }
 };
@@ -1059,6 +1211,14 @@ export const getScore = async (req, res) => {
 };
 
 export const getScan = async (req, res) => {
+  const controller = new AbortController();
+  req.on('close', () => {
+    if (!res.writableFinished) {
+      logger.info(`[SCAN-V2] Requisição HTTP de varredura isolada fechada pelo cliente. Abortando...`);
+      controller.abort();
+    }
+  });
+
   try {
     const market = normalizeMarketForUser(req, req.query.market || 'spot');
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
@@ -1073,10 +1233,11 @@ export const getScan = async (req, res) => {
       source: 'rest_scan',
       refreshUniverse: true,
       forceRestart: false,
-      isolated: true
+      isolated: true,
+      signal: controller.signal
     });
     sendSuccess(res, {
-      results: scanResult?.results || [],
+      results: Array.isArray(scanResult?.results) ? await Promise.all(scanResult.results.map(item => phase2AnnotateSnapshot(item, 'AUTOSCAN', { authorized:isAdminUser(req.user) }))) : (scanResult?.results || []),
       stats: {
         analyzed: Number(scanResult?.analyzed || 0),
         total: Number(scanResult?.universe || scanResult?.routeSize || scanResult?.analyzed || 0),
@@ -1161,6 +1322,7 @@ export const getAutoSignals = async (req, res) => {
 
       let consolidatedSignals = [];
       let consolidatedWatchlist = [];
+      let consolidatedHistory = [];
       let totalAnalyzed = 0;
       let totalUniverse = 0;
       let totalCandidates = 0;
@@ -1174,6 +1336,7 @@ export const getAutoSignals = async (req, res) => {
 
           consolidatedSignals.push(...signalsWithMarket);
           consolidatedWatchlist.push(...watchlistWithMarket);
+          consolidatedHistory.push(...(f.history || []).map(item => ({ ...item, market: item.market || m })));
           totalAnalyzed += f.analyzed || 0;
           totalUniverse += f.universe || 0;
           totalCandidates += f.candidates || 0;
@@ -1197,6 +1360,7 @@ export const getAutoSignals = async (req, res) => {
         candidates: totalCandidates,
         signals: consolidatedSignals,
         watchlist: consolidatedWatchlist,
+        history: consolidatedHistory,
         published: consolidatedSignals.length,
         watching: consolidatedWatchlist.length,
         refreshing: isRefreshing
@@ -1215,6 +1379,8 @@ export const getAutoSignals = async (req, res) => {
       }
     }
 
+    feed = await phase2AnnotateAutoSignalFeed(feed, { authorized:isAdmin, asOf:Date.now() });
+
     // Limit returned signals and watchlist according to the user's plan
     if (!isAdmin && feed) {
       const { PLAN_LIMITS } = await import('../config/saasRules.js');
@@ -1228,6 +1394,7 @@ export const getAutoSignals = async (req, res) => {
       if (Array.isArray(feed.watchlist)) {
         feed.watchlist = feed.watchlist.slice(0, maxCoins);
       }
+      if (Array.isArray(feed.history)) feed.history = feed.history.slice(0, maxCoins);
       feed.published = feed.signals ? feed.signals.length : 0;
       feed.watching = feed.watchlist ? feed.watchlist.length : 0;
     }
@@ -1248,6 +1415,7 @@ export const getAutoSignals = async (req, res) => {
             score: s.score,
             stage: s.stage,
             readyToTrade: s.readyToTrade === true,
+            revalidationRequired: s.revalidationRequired === true,
             detectedAt: s.detectedAt,
             publishedAt: s.publishedAt,
             lastSeenAt: s.lastSeenAt,
@@ -1268,12 +1436,19 @@ export const getAutoSignals = async (req, res) => {
         }
       };
 
+      const visibleIds = new Set([...(feed.signals || []), ...(feed.watchlist || [])].map(item => item.id));
+      if (feed.tiers && typeof feed.tiers === 'object') {
+        feed.tiers = Object.fromEntries(Object.entries(feed.tiers).map(([key, items]) => [key,
+          Array.isArray(items) ? items.filter(item => visibleIds.has(item.id)).map(maskSignal) : []]));
+        feed.tierCounts = Object.fromEntries(Object.entries(feed.tiers).map(([key, items]) => [key, items.length]));
+      }
       if (Array.isArray(feed.signals)) {
         feed.signals = feed.signals.map(maskSignal);
       }
       if (Array.isArray(feed.watchlist)) {
         feed.watchlist = feed.watchlist.map(maskSignal);
       }
+      if (Array.isArray(feed.history)) feed.history = feed.history.map(maskSignal);
     }
 
     sendSuccess(res, feed);
@@ -1282,79 +1457,51 @@ export const getAutoSignals = async (req, res) => {
   }
 };
 
-export const unlockAutoSignal = async (req, res) => {
+async function unlockPaidResource(req, res, field, kind) {
   try {
-    const { signalId } = req.body;
-    if (!signalId) {
-      return res.status(400).json({ success: false, error: 'O ID do sinal é obrigatório.' });
+    const itemId = req.body?.[field];
+    if (typeof itemId !== 'string' || !itemId || itemId.length > 160 || itemId.trim() !== itemId) {
+      return res.status(400).json({ success: false, code: 'INVALID_UNLOCK_RESOURCE', error: 'Recurso invalido.' });
     }
-
-    const { User } = await import('../models/User.js');
-    const user = await User.findOne({
-      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
-    });
-
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-    }
-
-    const { UserUnlock } = await import('../models/UserUnlock.js');
-
-    // 1. Tentar criar o registro de desbloqueio pendente para travar concorrência
-    let unlock;
-    try {
-      unlock = await UserUnlock.create({
-        userId: user._id,
-        itemId: signalId,
-        type: 'signal',
-        cost: 10,
-        status: 'pending'
-      });
-    } catch (err) {
-      if (err.code === 11000) {
-        const existing = await UserUnlock.findOne({ userId: user._id, itemId: signalId });
-        if (existing && existing.status === 'completed') {
-          return res.json({ success: true, message: 'Sinal já desbloqueado anteriormente.' });
+    let type = 'signal', featureName = 'unlock_auto_signal';
+    if (kind === 'pattern') { type = 'pattern_hunter'; featureName = 'unlock_pattern_hunter'; }
+    else if (kind === 'opportunity' && itemId.startsWith('radar_')) { type = 'nexus_radar'; featureName = 'unlock_nexus_premovement'; }
+    if (type === 'signal' && /^(radar_|pattern_)/.test(itemId)) return res.status(400).json({ success: false, code: 'UNLOCK_RESOURCE_TYPE_MISMATCH' });
+    let exists = false;
+    if (type === 'nexus_radar') {
+      if (!/^radar_[0-9a-fA-F]{24}$/.test(itemId)) return res.status(400).json({ success: false, code: 'INVALID_UNLOCK_RESOURCE' });
+      const { Radar } = await import('../models/Radar.js');
+      const resource = await Radar.findById(itemId.slice(6)).select('_id').lean();
+      exists = Boolean(resource);
+    } else if (type === 'pattern_hunter') {
+      if (!/^pattern_[0-9a-fA-F]{24}$/.test(itemId)) return res.status(400).json({ success: false, code: 'INVALID_UNLOCK_RESOURCE' });
+      const { PatternHunterDetection } = await import('../models/PatternHunterDetection.js');
+      const resource = await PatternHunterDetection.findById(itemId.slice(8)).select('patternStatus expiresAt').lean();
+      exists = Boolean(resource && resource.patternStatus !== 'INVALIDATED' && resource.expiresAt > new Date());
+    } else {
+      const markets = ['spot', 'futures', 'forex', 'stock', 'commodity'];
+      for (const market of markets) {
+        for (const mode of ['safe', 'aggressive']) {
+          const feed = await getAutoSignalFeed({ market, mode });
+          if ((feed?.signals || []).some(signal => signal.id === itemId)) { exists = true; break; }
         }
-        return res.status(409).json({
-          success: false,
-          error: 'Desbloqueio em processamento. Tente novamente em instantes.',
-          code: 'UNLOCK_IN_PROGRESS'
-        });
+        if (exists) break;
       }
-      throw err;
     }
-
+    if (!exists) return res.status(404).json({ success: false, code: 'UNLOCK_RESOURCE_NOT_FOUND', error: 'Recurso indisponivel.' });
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne(req.user?.userId ? { _id: req.user.userId } : { uid: req.user?.uid });
+    if (!user) return res.status(401).json({ success: false, error: 'Usuario nao encontrado.' });
     const { saasManager } = await import('../services/saasManager.js');
-
-    // 2. Consome créditos de forma atômica
-    try {
-      await saasManager.consumeCredits(user._id, 'unlock_signal', signalId);
-      
-      // 3. Marca como completo e adiciona à lista do usuário
-      unlock.status = 'completed';
-      await unlock.save();
-
-      await User.updateOne(
-        { _id: user._id },
-        { $addToSet: { unlockedSignals: signalId } }
-      );
-
-      res.json({ success: true, message: 'Sinal desbloqueado com sucesso!' });
-    } catch (err) {
-      // 4. Se falhar a cobrança, limpa o bloqueador para permitir novas tentativas
-      await UserUnlock.deleteOne({ _id: unlock._id });
-      return res.status(402).json({
-        success: false,
-        error: err.message || 'Saldo de créditos insuficiente.',
-        code: 'INSUFFICIENT_CREDITS',
-        required: 10
-      });
-    }
+    const result = await saasManager.unlockResource(user._id, { itemId, type, featureName });
+    return res.json({ success: true, message: result.replayed ? 'Recurso ja desbloqueado.' : 'Recurso desbloqueado com sucesso.' });
   } catch (error) {
-    sendError(res, error);
+    return res.status(error.statusCode || 503).json({ success: false, code: error.code || 'CREDIT_STORAGE_UNAVAILABLE',
+      error: 'Nao foi possivel concluir o desbloqueio.', ...(error.required ? { required: error.required } : {}) });
   }
-};
+}
+
+export const unlockAutoSignal = (req, res) => unlockPaidResource(req, res, 'signalId', 'signal');
 
 export const getOpportunities = async (req, res) => {
   try {
@@ -1426,11 +1573,13 @@ export const getOpportunities = async (req, res) => {
 
     for (const asset of radarAssets) {
       if (!asset) continue;
+      const radarSignal = String(asset.signal || '').toUpperCase();
+      if (!['LONG', 'SHORT'].includes(radarSignal)) continue;
       const opId = `radar_${asset._id.toString()}`;
       const isUnlocked = isAdmin || unlockedSet.has(opId);
       
-      const direction = asset.signal === 'LONG' ? 'BUY' : asset.signal === 'SHORT' ? 'SELL' : 'BUY';
-      const status = asset.qualityLabel || asset.watcherState || 'Pré-movimento, confirmação parcial';
+      const direction = radarSignal === 'LONG' ? 'BUY' : 'SELL';
+      const status = 'Em observação';
 
       const entryVal = Number(asset.executionPlan?.levels?.entry || asset.keyLevel || asset.lastObservedPrice);
       const stopLossVal = Number(asset.executionPlan?.levels?.stopLoss || asset.invalidation);
@@ -1448,8 +1597,8 @@ export const getOpportunities = async (req, res) => {
         market: asset.symbol,
         direction,
         source: 'NEXUS_RADAR',
-        title: 'Pré-Movimento Detectado',
-        signalType: 'PRE_MOVEMENT',
+        title: 'Ativo em observação',
+        signalType: 'RADAR_WATCH',
         strength: Math.round(asset.score100 || asset.alphaScore || 0),
         status,
         riskLevel: 'HIGH',
@@ -1463,7 +1612,7 @@ export const getOpportunities = async (req, res) => {
         op.entry = Number.isFinite(entryVal) && entryVal > 0 ? entryVal : undefined;
         op.stopLoss = Number.isFinite(stopLossVal) && stopLossVal > 0 ? stopLossVal : undefined;
         op.takeProfits = tps;
-        op.aiReason = asset.reason || asset.triggerReason || 'Análise de pré-movimento identificada pelo Nexus.';
+        op.aiReason = 'A fase do movimento e a condição de entrada ainda precisam ser verificadas.';
         op.indicators = asset.dominantRegime ? [asset.dominantRegime] : [];
       }
       opportunities.push(op);
@@ -1487,88 +1636,11 @@ export const getOpportunities = async (req, res) => {
   }
 };
 
-export const unlockOpportunity = async (req, res) => {
-  try {
-    const { opportunityId } = req.body;
-    if (!opportunityId) {
-      return res.status(400).json({ success: false, error: 'O ID da oportunidade é obrigatório.' });
-    }
-
-    const { User } = await import('../models/User.js');
-    const user = await User.findOne({
-      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
-    });
-
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-    }
-
-    const isRadar = opportunityId.startsWith('radar_');
-    const featureName = isRadar ? 'unlock_nexus_radar' : 'unlock_auto_signals';
-    const cost = isRadar ? 30 : 20;
-    const type = isRadar ? 'nexus_radar' : 'auto_signals';
-
-    const { UserUnlock } = await import('../models/UserUnlock.js');
-
-    // 1. Tentar criar o registro de desbloqueio pendente para travar concorrência
-    let unlock;
-    try {
-      unlock = await UserUnlock.create({
-        userId: user._id,
-        itemId: opportunityId,
-        type,
-        cost,
-        status: 'pending'
-      });
-    } catch (err) {
-      if (err.code === 11000) {
-        const existing = await UserUnlock.findOne({ userId: user._id, itemId: opportunityId });
-        if (existing && existing.status === 'completed') {
-          return res.json({ success: true, message: 'Oportunidade já desbloqueada anteriormente.' });
-        }
-        return res.status(409).json({
-          success: false,
-          error: 'Desbloqueio em processamento. Tente novamente em instantes.',
-          code: 'UNLOCK_IN_PROGRESS'
-        });
-      }
-      throw err;
-    }
-
-    const { saasManager } = await import('../services/saasManager.js');
-
-    // 2. Consumir créditos
-    try {
-      await saasManager.consumeCredits(user._id, featureName, opportunityId);
-      
-      // 3. Marca como completo e adiciona à lista do usuário
-      unlock.status = 'completed';
-      await unlock.save();
-
-      await User.updateOne(
-        { _id: user._id },
-        { $addToSet: { unlockedSignals: opportunityId } }
-      );
-
-      res.json({ success: true, message: 'Oportunidade desbloqueada com sucesso!' });
-    } catch (err) {
-      // 4. Se falhar a cobrança, limpa o bloqueador para permitir novas tentativas
-      await UserUnlock.deleteOne({ _id: unlock._id });
-      return res.status(402).json({
-        success: false,
-        error: err.message || 'Saldo de créditos insuficiente.',
-        code: 'INSUFFICIENT_CREDITS',
-        required: cost
-      });
-    }
-  } catch (error) {
-    sendError(res, error);
-  }
-};
+export const unlockOpportunity = (req, res) => unlockPaidResource(req, res, 'opportunityId', 'opportunity');
 
 export const getOverviewData = async () => {
   const macro = macroService.getMacroData();
-  const moversPromise = exchange.fetchTopMovers('binance', 100);
+  const moversPromise = getOverviewMovers();
   await exchange.initExchange();
   const btcTickerPromise = exchange.getClient('binance', 'spot').fetchTicker('BTC/USDT');
 
@@ -1579,10 +1651,11 @@ export const getOverviewData = async () => {
     logger.warn(`[OVERVIEW] Alpha News indisponivel para resumo: ${error.message}`);
   }
 
-  const [movers, btcTicker] = await Promise.all([
-    moversPromise.catch(() => []),
+  const [moversSnapshot, btcTicker] = await Promise.all([
+    moversPromise,
     btcTickerPromise.catch(() => ({ last: null }))
   ]);
+  const movers = moversSnapshot.data;
 
   return {
     marketCap: macro.totalMarketCap ?? null,
@@ -1601,6 +1674,7 @@ export const getOverviewData = async () => {
     derivativesFallback: !macro.sources?.fundingRate || !macro.sources?.openInterest,
     topGainers: movers.filter(m => m.change > 0).slice(0, 30),
     topLosers: movers.filter(m => m.change < 0).slice(0, 30),
+    moversReceivedAt: moversSnapshot.receivedAt,
     btcCorrelation: macro.btcCorrelation ?? null,
     recommendedAction: macro.recommendedAction || 'Dados macro insuficientes.',
     dataSources: macro.sources || {},
@@ -1630,9 +1704,11 @@ export const getOverview = async (req, res) => {
 
 export const getLogs = (req, res) => {
   try {
-    const combined = fs.existsSync('backend/logs/combined.log') ? fs.readFileSync('backend/logs/combined.log', 'utf8') : '';
-    const errorLog = fs.existsSync('backend/logs/error.log') ? fs.readFileSync('backend/logs/error.log', 'utf8') : '';
-    res.json({ success: true, combined: combined.split('\n').slice(-50), errorLog: errorLog.split('\n').slice(-50) });
+    res.json({
+      success: true,
+      combined: readLastLines('backend/logs/combined.log', { maxLines: 50 }),
+      errorLog: readLastLines('backend/logs/error.log', { maxLines: 50 })
+    });
   } catch(e) { res.json({ error: e.message }); }
 };
 
@@ -1663,7 +1739,10 @@ export const getExchangeInfo = async (req, res) => {
 export const getNews = async (req, res) => {
   try {
     const news = await newsService.fetchAll();
-    sendSuccess(res, news);
+    res.status(200).json({ success: true, data: news, timestamp: new Date().toISOString(), meta: {
+      status: newsService.lastFetchStatus, failedSources: [...newsService.sourceFailures],
+      lastSuccessfulCollectionAt: newsService.cache.timestamp ? new Date(newsService.cache.timestamp).toISOString() : null
+    } });
   } catch (error) {
     sendError(res, error);
   }
@@ -1827,79 +1906,7 @@ export const getPatternHunterCards = async (req, res) => {
   }
 };
 
-export const unlockPatternHunterCard = async (req, res) => {
-  try {
-    const { cardId } = req.body;
-    if (!cardId) {
-      return res.status(400).json({ success: false, error: 'O ID do card é obrigatório.' });
-    }
-
-    const { User } = await import('../models/User.js');
-    const user = await User.findOne({
-      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
-    });
-
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-    }
-
-    const { UserUnlock } = await import('../models/UserUnlock.js');
-
-    // 1. Tentar criar o registro de desbloqueio pendente para travar concorrência
-    let unlock;
-    try {
-      unlock = await UserUnlock.create({
-        userId: user._id,
-        itemId: cardId,
-        type: 'pattern_hunter',
-        cost: 20,
-        status: 'pending'
-      });
-    } catch (err) {
-      if (err.code === 11000) {
-        const existing = await UserUnlock.findOne({ userId: user._id, itemId: cardId });
-        if (existing && existing.status === 'completed') {
-          return res.json({ success: true, message: 'Card já desbloqueado anteriormente.' });
-        }
-        return res.status(409).json({
-          success: false,
-          error: 'Desbloqueio em processamento. Tente novamente em instantes.',
-          code: 'UNLOCK_IN_PROGRESS'
-        });
-      }
-      throw err;
-    }
-
-    const { saasManager } = await import('../services/saasManager.js');
-
-    // 2. Consome créditos de forma atômica
-    try {
-      await saasManager.consumeCredits(user._id, 'unlock_pattern_hunter', cardId);
-      
-      // 3. Marca como completo e adiciona à lista do usuário
-      unlock.status = 'completed';
-      await unlock.save();
-
-      await User.updateOne(
-        { _id: user._id },
-        { $addToSet: { unlockedSignals: cardId } }
-      );
-
-      res.json({ success: true, message: 'Card desbloqueado com sucesso!' });
-    } catch (err) {
-      // 4. Se falhar a cobrança, limpa o bloqueador para permitir novas tentativas
-      await UserUnlock.deleteOne({ _id: unlock._id });
-      return res.status(402).json({
-        success: false,
-        error: err.message || 'Saldo de créditos insuficiente.',
-        code: 'INSUFFICIENT_CREDITS',
-        required: 20
-      });
-    }
-  } catch (error) {
-    sendError(res, error);
-  }
-};
+export const unlockPatternHunterCard = (req, res) => unlockPaidResource(req, res, 'cardId', 'pattern');
 
 export const getPatternHunterAnalysis = async (req, res) => {
   try {

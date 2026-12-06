@@ -7,10 +7,17 @@ const router = express.Router();
 router.use(requireAuth);
 
 function sendError(res, error) {
-  return res.status(error.statusCode || 500).json({
+  const publicErrors = {
+    INVALID_HOLD_ASSET: { status: 400, message: 'Confira os dados do ativo e tente novamente.' },
+    HOLD_ASSET_NOT_FOUND: { status: 404, message: 'Esse ativo não está na sua lista.' }
+  };
+  const known = publicErrors[error?.code];
+  const status = known?.status || 500;
+
+  return res.status(status).json({
     success: false,
-    error: error.code || 'HOLD_LIST_ERROR',
-    message: error.message
+    error: known ? error.code : 'HOLD_LIST_ERROR',
+    message: known?.message || 'Não foi possível atualizar sua lista agora. Tente novamente.'
   });
 }
 

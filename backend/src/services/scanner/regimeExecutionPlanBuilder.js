@@ -358,6 +358,11 @@ export function applyRegimeExecutionPlanToSignal({
     takeProfit: plan.takeProfit1,
     takeProfit2: plan.takeProfit2,
     takeProfit3: plan.takeProfit3,
+    targetMetadata: [plan.takeProfit1, plan.takeProfit2, plan.takeProfit3].map(price => {
+      const observed = analysis.tradePlan?.targets?.find(target => target.price === price && target.structural === true);
+      return observed || { price, source: 'SETUP_AWARE', mathematical: true, structural: false,
+        reason: 'Projecao do plano por regime; nao nivel estrutural observado' };
+    }),
     riskReward: plan.riskReward.toFixed(2),
     tpSource: plan.tpSource,
     stopLossReason: `Stop por ${plan.stopSource} para ${plan.profile}.`,
@@ -380,6 +385,7 @@ export function applyRegimeExecutionPlanToSignal({
       direction: plan.signal,
       entryPrice: plan.entry,
       stopLoss: plan.stopLoss,
+      takeProfit1: plan.takeProfit1,
       takeProfit: plan.takeProfit1,
       takeProfit2: plan.takeProfit2,
       takeProfit3: plan.takeProfit3,

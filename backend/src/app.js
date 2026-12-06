@@ -16,9 +16,12 @@ import chartRoutes from './routes/chartRoutes.js';
 import holdListRoutes from './routes/holdListRoutes.js';
 import androsIntelligentRoutes from './routes/androsIntelligentRoutes.js';
 import adminArchiveRoutes from './routes/adminArchiveRoutes.js';
+import whaleRoutes from './routes/whaleRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
 import { apiLimiter } from './middlewares/rateLimiter.js';
 import { mongoSanitize } from './middlewares/mongoSanitize.js';
+import { metricsHttpMiddleware, mountMetricsRoute } from './services/observability/metricsRoutes.js';
+import { mountBullBoard } from './services/observability/bullBoard.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -72,6 +75,7 @@ app.use((req, res, next) => {
   res.setTimeout(30000);
   next();
 });
+app.use(metricsHttpMiddleware);
 
 // Trust proxy for Render/Heroku
 app.set('trust proxy', 1);
@@ -91,6 +95,9 @@ app.use('/api/chart', chartRoutes);
 app.use('/api/hold-list', holdListRoutes);
 app.use('/api/admin/andros-intelligent', androsIntelligentRoutes);
 app.use('/api/admin/archive', adminArchiveRoutes);
+app.use('/api/whales', whaleRoutes);
+mountMetricsRoute(app);
+await mountBullBoard(app);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---
 const distPath = path.join(__dirname, '../../dist');
@@ -98,6 +105,13 @@ app.use(express.static(distPath));
 
 // SPA Fallback: Qualquer outra rota carrega o Index.html (compatível com todas as versões do Express)
 app.use((req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({
+      success: false,
+      code: 'API_ROUTE_NOT_FOUND',
+      message: 'Rota da API não encontrada.'
+    });
+  }
   res.sendFile(path.join(__dirname, '../../dist/index.html'));
 });
 

@@ -9,6 +9,7 @@ const envPath = path.resolve(__dirname, '../../.env');
 dotenv.config({ path: envPath });
 
 const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI;
+const normalizeEmailAppPassword = (value) => String(value || '').replace(/\s+/g, '');
 
 if (!mongoUri) {
   console.error('❌ ERRO CRÍTICO: Variável de ambiente MONGO_URI ou MONGODB_URI não definida!');
@@ -49,13 +50,38 @@ export const config = {
   isProduction: process.env.NODE_ENV === 'production',
   email: {
     user: process.env.GMAIL_USER,
-    pass: process.env.GMAIL_PASS
+    pass: normalizeEmailAppPassword(process.env.GMAIL_PASS)
   },
   ico: {
     cryptorankApiKey:  process.env.CRYPTORANK_API_KEY  || null,
     foundicoPublicKey: process.env.FOUNDICO_PUBLIC_KEY || null,
     foundicoPrivateKey:process.env.FOUNDICO_PRIVATE_KEY|| null,
     apifyToken:        process.env.APIFY_TOKEN         || null,
+  },
+  ai: {
+    provider: process.env.AI_PROVIDER || 'gemini',
+    geminiTimeoutMs: Number(process.env.AI_GEMINI_TIMEOUT_MS) || 15000,
+    ollamaBaseUrl: process.env.OLLAMA_BASE_URL || null,
+    ollamaModel: process.env.OLLAMA_MODEL || null,
+    ollamaTimeoutMs: Number(process.env.OLLAMA_TIMEOUT_MS) || 8000,
+    ollamaMaxPromptChars: Number(process.env.OLLAMA_MAX_PROMPT_CHARS) || 24000,
+  },
+  observability: {
+    metricsEnabled: ['1', 'true', 'yes', 'on'].includes(String(process.env.METRICS_ENABLED || '').toLowerCase()),
+    metricsRoute: process.env.METRICS_ROUTE || '/internal/metrics',
+    metricsRequireAdmin: !['0', 'false', 'no', 'off'].includes(String(process.env.METRICS_REQUIRE_ADMIN || 'true').toLowerCase()),
+    bullBoardEnabled: ['1', 'true', 'yes', 'on'].includes(String(process.env.BULL_BOARD_ENABLED || '').toLowerCase()),
+    bullBoardRoute: process.env.BULL_BOARD_ROUTE || '/admin/internal/queues',
+    bullBoardReadOnly: !['0', 'false', 'no', 'off'].includes(String(process.env.BULL_BOARD_READ_ONLY || 'true').toLowerCase())
+  },
+  nautilus: {
+    enabled: ['1', 'true', 'yes', 'on'].includes(String(process.env.NAUTILUS_ENABLED || '').toLowerCase()),
+    mode: process.env.NAUTILUS_MODE || 'disabled',
+    baseUrl: process.env.NAUTILUS_BASE_URL || 'http://127.0.0.1:8090',
+    timeoutMs: Number(process.env.NAUTILUS_TIMEOUT_MS) || 10000,
+    maxRetries: Number(process.env.NAUTILUS_MAX_RETRIES) || 2,
+    telegramAlertsEnabled: ['1', 'true', 'yes', 'on'].includes(String(process.env.NAUTILUS_TELEGRAM_ALERTS_ENABLED || '').toLowerCase()),
+    liveExecutionEnabled: false
   },
   corsOrigin: process.env.VITE_APP_URL || 'http://localhost:5173',
   stripeSecretKey: process.env.STRIPE_SECRET_KEY,

@@ -119,12 +119,12 @@ export function institutionalConfluence({
   // 🚀 RESULTADO FINAL
   // ─────────────────────────────
   const confluences = [];
-  if (oiExpansion) confluences.push("OI Confirmado");
+  if (oiExpansion) confluences.push('OI crescente (observado, sem direcao propria)');
   if (shortSqueeze) confluences.push("Short Squeeze");
   if (volumeExpanding) confluences.push("Expansão de Volume");
   if (breakout) confluences.push("Rompimento Chave");
-  if (rsiExpanding) confluences.push("Momentum RSI");
-  if (volumeMomentumBullish) confluences.push("Volume Momentum Bullish");
+  if (rsiExpanding) confluences.push('RSI crescente (diagnostico; sem pontos neste bloco)');
+  if (volumeMomentumBullish) confluences.push('Proxy OHLCV bullish; nao CVD institucional');
 
   return {
     signal: isStrongSignal ? 'STRONG_LONG' : isModerateSignal ? 'MODERATE_LONG' : 'WEAK_LONG',

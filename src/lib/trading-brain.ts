@@ -153,7 +153,7 @@ function scoreVolume(asset: CryptoAsset): { score: number; confluencias: string[
   const vol24h = asset.volume24h;
   if (vol24h > 500_000_000) {
     score += 1;
-    confluencias.push(`Volume 24h alto: $${(vol24h / 1e9).toFixed(1)}B — liquidez institucional`);
+    confluencias.push(`Volume negociado em 24h elevado: $${(vol24h / 1e9).toFixed(1)}B`);
   } else if (vol24h > 100_000_000) {
     score += 0.7;
     confluencias.push(`Volume 24h moderado: $${(vol24h / 1e6).toFixed(0)}M`);

@@ -5,17 +5,31 @@ import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { translateDecisionReason, translateRegime, translateReasonList } from './scanner/reasonTranslator.js';
 import { mapRouteToGroup } from './sharedEvaluator.js';
+import { calcClosedMetrics } from './outcomeMetrics.js';
 import { registerSimulatedTradeFromSignal } from './simulatedNexusAuditService.js';
+import { androsMetrics } from './observability/metrics.js';
+import { summarizeInputDataQuality } from './analysis/marketDataContract.js';
+import { validateExecutionAuthority } from './analysis/executionDecision.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../../data');
 const JOURNAL_PATH = path.join(DATA_DIR, 'signal_journal.json');
+const JOURNAL_ARCHIVE_PATH = path.join(DATA_DIR, 'signal_journal_measurements.jsonl');
 
 const MIN_VALIDATED_SAMPLE = 100;
 const OPPORTUNITY_AUDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MISSED_OPPORTUNITY_R_THRESHOLD = 1.0;
 const CORRECTLY_AVOIDED_R_THRESHOLD = -1.0;
+
+const OPPORTUNITY_WINDOW_BY_TIMEFRAME_MS = Object.freeze({
+  '1m': 60 * 60 * 1000,
+  '5m': 2 * 60 * 60 * 1000,
+  '15m': 6 * 60 * 60 * 1000,
+  '1h': 24 * 60 * 60 * 1000,
+  '4h': 72 * 60 * 60 * 1000,
+  '1d': 7 * 24 * 60 * 60 * 1000
+});
 
 function ensureDataFile() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -39,12 +53,126 @@ function writeJournal(records) {
   fs.writeFileSync(JOURNAL_PATH, JSON.stringify(records.slice(-1000), null, 2), 'utf8');
 }
 
+function shouldArchiveMeasurementRecord(record = {}) {
+  const decisionStatus = String(record.decisionStatus || '').toUpperCase();
+  const direction = normalizeDirection(record.direction);
+  return direction !== 'NO_TRADE' && decisionStatus !== 'REJECTED';
+}
+
+function hasTerminalMeasurementOutcome(record = {}) {
+  const outcome = String(record.outcome || '').toUpperCase();
+  return Boolean(outcome) && outcome !== 'PENDING';
+}
+
+function appendJournalMeasurementSnapshot(record, eventType) {
+  if (!record?.id || !shouldArchiveMeasurementRecord(record)) return;
+  try {
+    ensureDataFile();
+    const snapshot = {
+      version: 'signal-measurement-v1',
+      eventId: stableJournalId('measurement', [record.id, eventType, record.resolvedAt || record.timestamp]),
+      eventType,
+      recordedAt: Date.now(),
+      record
+    };
+    fs.appendFileSync(JOURNAL_ARCHIVE_PATH, `${JSON.stringify(snapshot)}\n`, 'utf8');
+  } catch (error) {
+    logger.warn(`[SIGNAL JOURNAL] Falha ao arquivar medicao: ${error.message}`);
+  }
+}
+
+function readJournalMeasurementArchive() {
+  try {
+    if (!fs.existsSync(JOURNAL_ARCHIVE_PATH)) return [];
+    const recordsById = new Map();
+    const lines = fs.readFileSync(JOURNAL_ARCHIVE_PATH, 'utf8').split(/\r?\n/).filter(Boolean);
+    for (const line of lines) {
+      try {
+        const event = JSON.parse(line);
+        if (event?.record?.id) recordsById.set(event.record.id, event.record);
+      } catch {
+        // A corrupt trailing line must not invalidate the measurement history.
+      }
+    }
+    return [...recordsById.values()];
+  } catch (error) {
+    logger.warn(`[SIGNAL JOURNAL] Falha ao ler arquivo de medicao: ${error.message}`);
+    return [];
+  }
+}
+
+export function mergeJournalMeasurementRecords(currentRecords = [], archivedRecords = []) {
+  const recordsById = new Map();
+  for (const record of archivedRecords) {
+    if (record?.id) recordsById.set(record.id, record);
+  }
+  for (const record of currentRecords) {
+    if (record?.id) recordsById.set(record.id, record);
+  }
+  return [...recordsById.values()].sort((left, right) => Number(left.timestamp || 0) - Number(right.timestamp || 0));
+}
+
 function stableJournalId(prefix, parts = []) {
   const digest = createHash('sha256')
     .update(parts.map(part => String(part ?? '')).join('|'))
     .digest('hex')
     .slice(0, 20);
   return `${prefix}_${digest}`;
+}
+
+function timestampMs(value, fallback = Date.now()) {
+  if (value instanceof Date) return value.getTime();
+  const numeric = Number(value);
+  if (Number.isFinite(numeric) && numeric > 0) return numeric;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function getOpportunityWindowMs(timeframe = '') {
+  const normalized = String(timeframe || '').trim().toLowerCase();
+  return OPPORTUNITY_WINDOW_BY_TIMEFRAME_MS[normalized] || OPPORTUNITY_WINDOW_BY_TIMEFRAME_MS['15m'];
+}
+
+export function buildJournalOpportunityId(analysis = {}, meta = {}) {
+  const explicit = meta.opportunityId || analysis?.opportunityId || analysis?.radarHandoff?.opportunityId ||
+    analysis?.executionPlan?.opportunityId;
+  if (explicit) return String(explicit);
+
+  const marketType = analysis?.marketType || meta.marketType || 'unknown';
+  const assetClass = normalizeJournalAssetClass({
+    marketType,
+    assetClass: analysis?.assetClass || analysis?.asset?.assetClass || meta.assetClass
+  });
+  const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN', { marketType, assetClass });
+  const executionPlan = analysis?.executionPlan || {};
+  const direction = normalizeDirection(executionPlan.direction || analysis?.rawSignal || analysis?.signal || meta.direction);
+  const routeKey = executionPlan.route?.key || analysis?.nexusAlphaRoute?.key || analysis?.setupType || 'UNCLASSIFIED';
+  const setupType = executionPlan.thesis?.setupType || analysis?.setupType || 'UNKNOWN';
+  const timeframe = analysis?.executionTF || analysis?.timeframe || meta.timeframe || '15m';
+  const detectedAt = timestampMs(
+    analysis?.firstDetectedAt || meta.firstDetectedAt || meta.thesisCreatedAt || meta.timestamp
+  );
+  const bucket = Math.floor(detectedAt / getOpportunityWindowMs(timeframe));
+  const keyLevel = positiveNumber(executionPlan.levels?.keyLevel, executionPlan.levels?.entry, analysis?.entryPrice);
+  const normalizedKeyLevel = keyLevel > 0 ? Math.round(Math.log(keyLevel) * 100) : 'no-key-level';
+
+  return stableJournalId('opportunity', [
+    analysis?.exchange || analysis?.exchangeSource || meta.exchange || 'unknown',
+    marketType,
+    symbol,
+    direction,
+    routeKey,
+    setupType,
+    normalizedKeyLevel,
+    timeframe,
+    bucket
+  ]);
+}
+
+export function buildJournalSnapshotId(opportunityId, analysis = {}, meta = {}) {
+  const observedAt = timestampMs(meta.timestamp || analysis?.lastObservedAt || analysis?.timestamp);
+  const price = getAnalysisAuditPrice(analysis);
+  return stableJournalId('snapshot', [opportunityId, observedAt, price || 'no-price', meta.source || 'unknown']);
 }
 
 function positiveNumber(...values) {
@@ -55,7 +183,24 @@ function positiveNumber(...values) {
   return 0;
 }
 
-export function normalizeJournalSymbol(symbol = '') {
+export function normalizeJournalAssetClass({ marketType = '', assetClass = '' } = {}) {
+  const explicit = String(assetClass || '').trim().toLowerCase();
+  if (explicit) return explicit === 'stocks' ? 'stock' : explicit === 'commodities' ? 'commodity' : explicit;
+  const market = String(marketType || '').trim().toLowerCase();
+  if (market === 'forex') return 'forex';
+  if (market === 'stock' || market === 'stocks') return 'stock';
+  if (market === 'commodity' || market === 'commodities') return 'commodity';
+  if (market === 'spot' || market === 'futures' || market === 'crypto') return 'crypto';
+  return 'unknown';
+}
+
+export function normalizeJournalSymbol(symbol = '', context = {}) {
+  const assetClass = normalizeJournalAssetClass(context);
+  const raw = String(symbol || '').trim().toUpperCase();
+  if (!raw) return 'UNKNOWN';
+  if (assetClass !== 'crypto' && assetClass !== 'unknown') {
+    return raw.replace(/:USDT$/i, '').replace(/\/USDT$/i, '');
+  }
   const cleaned = String(symbol)
     .toUpperCase()
     .replace(':USDT', '')
@@ -128,17 +273,32 @@ function resolveJournalExecutionReadiness({ analysis = {}, direction, entry, sto
   const hasNoBlockers = !Array.isArray(analysis?.executionBlockers) || analysis.executionBlockers.length === 0;
   const explicitlyExecuted = String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ||
     String(meta.decisionStatus || '').toUpperCase() === 'EXECUTED';
-  const requestedExecutable = analysis?.isExecutable === true ||
-    String(meta.decisionStatus || '').toUpperCase() === 'EXECUTABLE';
+  const requestedExecutable = analysis?.isExecutable === true;
 
-  const ready = explicitlyExecuted || (requestedExecutable && hasGeometry && hasNoBlockers);
-  const reason = !requestedExecutable || ready
+  const mode = String(meta.executionMode || analysis?.executionMode || analysis?.executionPlan?.executionMode || '').toUpperCase() === 'SCOUT' ? 'SCOUT' : 'FULL';
+  const finalDecision = analysis?.finalExecutionDecision;
+  const hasFinalDecision = finalDecision?.authority === 'final_execution_decision';
+  let authority = { allowed: false, reason: 'FINAL_AUTHORITY_NOT_AVAILABLE' };
+  if (hasFinalDecision) {
+    try { authority = validateExecutionAuthority(analysis, mode); }
+    catch { authority = { allowed: false, reason: 'FINAL_AUTHORITY_CHECK_FAILED' }; }
+  }
+  const technicalReady = requestedExecutable && hasGeometry && hasNoBlockers && authority.allowed === true;
+  const downstreamBlocked = ['REJECTED', 'BLOCKED', 'EXECUTION_BLOCKED'].includes(String(meta.decisionStatus || '').toUpperCase());
+  const ready = technicalReady && !downstreamBlocked;
+  const reason = downstreamBlocked ? meta.rejectionReason || meta.executionReason || 'DOWNSTREAM_EXECUTION_BLOCKED' : !requestedExecutable || ready
     ? null
     : !hasGeometry
       ? 'INCOMPLETE_TRADE_PLAN'
-      : 'EXECUTION_BLOCKERS_PRESENT';
+      : !hasNoBlockers ? 'EXECUTION_BLOCKERS_PRESENT' : authority.reason;
 
-  return { ready, requestedExecutable, hasGeometry, hasNoBlockers, reason };
+  return { ready, technicalReady, downstreamBlocked, requestedExecutable, explicitlyExecuted, hasGeometry, hasNoBlockers, reason,
+    mode, authorityStatus: !hasFinalDecision ? 'UNKNOWN' : authority.allowed === true ? 'AUTHORIZED' : 'NOT_AUTHORIZED',
+    authorityReason: authority.reason || null };
+}
+
+function journalScoutAuthorization(record = {}) {
+  return record.journalEvidence?.version === 'journal-authority-v2' ? record.journalEvidence.scoutAuthorization : 'UNKNOWN';
 }
 
 function isUsefulDiagnosticReason(reason) {
@@ -197,12 +357,13 @@ function getMissedReason(record = {}) {
 }
 
 function getMissedOpportunityKey(record = {}) {
+  if (record.opportunityId) return String(record.opportunityId);
   const entry = Number(record.entry || record.opportunityAudit?.entry || 0);
   const stop = Number(record.stopLoss || record.opportunityAudit?.stopLoss || 0);
   const entryKey = Number.isFinite(entry) && entry > 0 ? entry.toPrecision(10) : 'no-entry';
   const stopKey = Number.isFinite(stop) && stop > 0 ? stop.toPrecision(10) : 'no-stop';
   return [
-    normalizeJournalSymbol(record.symbol || ''),
+    normalizeJournalSymbol(record.symbol || '', record),
     normalizeDirection(record.direction),
     record.regimeAction || record.features?.marketRegime?.action || '',
     entryKey,
@@ -313,18 +474,26 @@ function updateOpportunityAuditForRecord(record = {}, currentPrice, now, analysi
 function updatePendingOpportunityAudits(records = [], analysis = {}, meta = {}) {
   const now = meta.timestamp || Date.now();
   const currentPrice = getAnalysisAuditPrice(analysis);
-  const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || '');
+  const symbolContext = {
+    marketType: analysis?.marketType || meta.marketType,
+    assetClass: analysis?.assetClass || analysis?.asset?.assetClass || meta.assetClass
+  };
+  const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || '', symbolContext);
   const direction = normalizeDirection(analysis?.rawSignal || analysis?.signal || meta.direction);
+  const opportunityId = buildJournalOpportunityId(analysis, meta);
   if (!currentPrice || !symbol || direction === 'NO_TRADE') return records;
 
   const currentIsExecution = String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ||
     String(meta.decisionStatus || '').toUpperCase() === 'EXECUTED';
 
   return records.map(record => {
-    const sameSymbol = normalizeJournalSymbol(record.symbol) === symbol;
+    const sameOpportunity = record.opportunityId && opportunityId
+      ? String(record.opportunityId) === String(opportunityId)
+      : true;
+    const sameSymbol = normalizeJournalSymbol(record.symbol, record) === symbol;
     const sameDirection = normalizeDirection(record.direction) === direction;
     const age = now - Number(record.timestamp || 0);
-    if (!sameSymbol || !sameDirection || age < 60_000 || age > OPPORTUNITY_AUDIT_WINDOW_MS) return record;
+    if (!sameOpportunity || !sameSymbol || !sameDirection || age < 60_000 || age > OPPORTUNITY_AUDIT_WINDOW_MS) return record;
     if (currentIsExecution) {
       return {
         ...record,
@@ -344,15 +513,25 @@ function updatePendingOpportunityAudits(records = [], analysis = {}, meta = {}) 
 
 export function buildSignalRecord(analysis, meta = {}) {
   const timestamp = meta.timestamp || Date.now();
-  const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN');
+  const marketType = analysis?.marketType || meta.marketType || 'unknown';
+  const assetClass = normalizeJournalAssetClass({
+    marketType,
+    assetClass: analysis?.assetClass || analysis?.asset?.assetClass || meta.assetClass
+  });
+  const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN', { marketType, assetClass });
   const executionPlan = analysis?.executionPlan || {};
-  const direction = executionPlan.direction || analysis?.rawSignal || analysis?.signal || 'NO_TRADE';
+  const direction = normalizeDirection(analysis?.rawSignal ?? analysis?.finalExecutionDecision?.direction ?? analysis?.signal ?? 'NO_TRADE');
+  const normalizedPlanDirection = normalizeDirection(executionPlan.direction);
+  const operationalPlanDirection = normalizedPlanDirection === 'NO_TRADE' ? null : normalizedPlanDirection;
+  const analyticalDirection = direction === 'NO_TRADE' ? null : direction;
+  const directionSource = analysis?.rawSignal != null ? 'rawSignal'
+    : analysis?.finalExecutionDecision?.direction != null ? 'finalExecutionDecision.direction'
+      : analysis?.signal != null ? 'signal' : null;
   const score = Number(analysis?.score100 ?? analysis?.confidenceScore ?? 0);
   const genericScore = Number(analysis?.genericScore ?? analysis?.confidenceScore ?? analysis?.score100 ?? 0);
   const routeScore = Number(executionPlan.routeEvidence?.opportunityScore ?? analysis?.routeScore ?? 0);
   const detectionPrice = getAnalysisAuditPrice(analysis);
   const id = `${timestamp}-${symbol.replace('/', '')}-${direction}-${score}`;
-  const marketType = analysis?.marketType || meta.marketType || 'unknown';
   const routeKey = executionPlan.route?.key || analysis?.setupType || 'UNCLASSIFIED';
   const setupType = executionPlan.thesis?.setupType || analysis?.setupType || null;
   const planCreatedAt = executionPlan.createdAt || analysis?.firstDetectedAt || meta.thesisCreatedAt || timestamp;
@@ -375,9 +554,9 @@ export function buildSignalRecord(analysis, meta = {}) {
       ? [executionReadiness.reason]
       : [])
   ];
-  const thesisId = meta.thesisId || analysis?.thesisId || executionPlan.thesis?.id || stableJournalId('thesis', [
-    marketType, symbol, direction, routeKey, setupType, planCreatedAt
-  ]);
+  const opportunityId = buildJournalOpportunityId(analysis, { ...meta, timestamp });
+  const snapshotId = meta.snapshotId || buildJournalSnapshotId(opportunityId, analysis, { ...meta, timestamp });
+  const thesisId = meta.thesisId || analysis?.thesisId || executionPlan.thesis?.id || stableJournalId('thesis', [opportunityId]);
   const planId = meta.planId || executionPlan.id || stableJournalId('plan', [
     thesisId, entry, stopLoss, takeProfit1, takeProfit2, takeProfit3, analysis?.executionTF
   ]);
@@ -385,33 +564,71 @@ export function buildSignalRecord(analysis, meta = {}) {
     planId, timestamp, meta.decisionStatus, meta.opportunityStage
   ]);
   const riskUnit = entry > 0 && stopLoss > 0 ? Math.abs(entry - stopLoss) : null;
-  const opportunityStage = meta.opportunityStage ||
+  const reportedOpportunityStage = meta.opportunityStage ||
     (String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ? 'EXECUTED'
-      : executionReadiness.ready ? 'FULL_READY'
+      : executionReadiness.ready ? (executionReadiness.mode === 'SCOUT' ? 'SCOUT_READY' : 'FULL_READY')
         : analysis?.executionPlan?.scoutReady === true || analysis?.scoutPlan?.ready === true ? 'SCOUT_READY'
           : analysis?.executionPlan?.candidateReady === true || analysis?.executionPlan?.scoutCandidate?.ready === true ? 'SCOUT_CANDIDATE'
             : meta.decisionStatus === 'REJECTED' ? 'BLOCKED_OR_REJECTED'
               : 'MONITORED');
+  const scoutReadinessValues = [analysis?.executionPlan?.scoutReady, analysis?.executionPlan?.scout?.ready, analysis?.scoutPlan?.ready];
+  const scoutTechnicallyReady = scoutReadinessValues.includes(true) ? true : scoutReadinessValues.includes(false) ? false : null;
+  const orderId = meta.orderId || meta.execution?.orderId || analysis?.orderId || null;
+  const executionReported = executionReadiness.explicitlyExecuted && Boolean(orderId);
+  const effectiveExecutionAuthorization = executionReadiness.downstreamBlocked ? 'BLOCKED' : executionReported ? 'EXECUTION_REPORTED' : 'NOT_EVALUATED';
+  const scoutAuthorization = executionReadiness.mode !== 'SCOUT' ? 'UNKNOWN'
+    : executionReadiness.authorityStatus === 'NOT_AUTHORIZED' || executionReadiness.downstreamBlocked ? 'NOT_AUTHORIZED'
+      : executionReported ? 'EXECUTION_REPORTED' : 'UNKNOWN';
+  const opportunityStage = reportedOpportunityStage === 'SCOUT_READY' && scoutAuthorization !== 'AUTHORIZED'
+    ? 'SCOUT_CANDIDATE'
+    : reportedOpportunityStage === 'FULL_READY' && !executionReadiness.ready ? 'MONITORED' : reportedOpportunityStage;
+  const outcomeReported = meta.outcome == null ? null : String(meta.outcome).toUpperCase() !== 'PENDING';
 
   return {
     id,
     eventId: id,
+    auxiliaryOpinion: analysis?.auxiliaryOpinion || null,
+    indicatorSnapshotId: analysis?.chartIndicatorSnapshot?.snapshotId || null,
+    opportunityId,
+    snapshotId,
     thesisId,
     planId,
     signalId,
-    orderId: meta.orderId || meta.execution?.orderId || analysis?.orderId || null,
+    orderId,
     timestamp,
     source: meta.source || 'unknown',
+    inputDataQuality: analysis?.inputDataQuality ? summarizeInputDataQuality(analysis.inputDataQuality, {
+      stage: ['REJECTED', 'BLOCKED'].includes(meta.decisionStatus) ? 'REJECTION'
+        : ['PUBLISHED', 'EXECUTABLE'].includes(meta.decisionStatus) ? 'PUBLICATION' : 'JOURNAL_EVENT',
+      observedAt: Date.now(), blockers: journalBlockers
+    }) : null,
     mode: meta.mode || meta.analysisMode || analysis?.mode || analysis?.requestMode || null,
     symbol,
     marketType,
-    exchangeSource: analysis?.exchangeSource || null,
+    assetClass,
+    exchangeSource: analysis?.exchangeSource || meta.exchangeSource || meta.exchange || null,
     direction,
+    directionEvidence: {
+      version: 'journal-direction-evidence-v1',
+      analytical: analyticalDirection,
+      analyticalSource: directionSource,
+      operationalPlan: operationalPlanDirection,
+      communicated: null,
+      consistency: analyticalDirection && operationalPlanDirection
+        ? analyticalDirection === operationalPlanDirection ? 'CONSISTENT' : 'CONFLICT'
+        : 'INDETERMINATE'
+    },
+    observationalDirection: analysis?.movementStageObservation?.direction ?? executionPlan.direction ?? null,
     signalStage: analysis?.signalStage || 'NEUTRAL',
     rawIsExecutable: analysis?.isExecutable === true,
     isExecutable: executionReadiness.ready,
     executionReadiness,
     score,
+    scoreSemantics: analysis?.scoreSemantics || {
+      version: 'technical-score-semantics-v1',
+      type: 'HEURISTIC_TECHNICAL_RANKING',
+      calibratedProbability: false
+    },
     priceSeen: detectionPrice,
     stage: analysis?.signalStage || meta.opportunityStage || 'WATCHING',
     route: mapRouteToGroup(routeKey, setupType),
@@ -424,8 +641,8 @@ export function buildSignalRecord(analysis, meta = {}) {
     scoreBucket: getScoreBucket(score),
     setupQuality: analysis?.setupQuality || null,
     decisionStatus: meta.decisionStatus === 'EXECUTABLE' && !executionReadiness.ready
-      ? 'PUBLISHED'
-      : meta.decisionStatus || (executionReadiness.ready ? 'EXECUTABLE' : 'PUBLISHED'),
+      ? 'OBSERVED'
+      : meta.decisionStatus || 'OBSERVED',
     rejectionReason: meta.rejectionReason || executionReadiness.reason || null,
     executionOutcome: meta.executionOutcome || null,
     executionReason: meta.executionReason || null,
@@ -453,13 +670,32 @@ export function buildSignalRecord(analysis, meta = {}) {
     executionBlockers: journalBlockers,
     executionWarnings: analysis?.executionWarnings || [],
     riskAdjustment: analysis?.riskAdjustment || null,
+    tradePlan: analysis?.tradePlan || null,
     opportunityStage,
+    reportedOpportunityStage,
+    journalEvidence: {
+      version: 'journal-authority-v2',
+      candidateIdentified: normalizeDirection(direction) !== 'NO_TRADE' && (scoutTechnicallyReady || executionReadiness.technicalReady ||
+        executionPlan.candidateReady === true || executionPlan.scoutCandidate?.ready === true || ['SCOUT_CANDIDATE', 'SCOUT_READY'].includes(reportedOpportunityStage)),
+      scoutTechnicallyReady,
+      scoutCentralAuthority: executionReadiness.mode === 'SCOUT' ? executionReadiness.authorityStatus : 'UNKNOWN',
+      scoutAuthorization,
+      technicalPlanApproved: executionReadiness.technicalReady,
+      signalApproved: executionReadiness.ready,
+      effectiveExecutionAuthorization,
+      publicationReported: typeof meta.publicationReported === 'boolean' ? meta.publicationReported
+        : String(meta.decisionStatus || '').toUpperCase() === 'PUBLISHED' ? true : null,
+      simulatedOrderReported: String(meta.mode || '').toUpperCase() === 'TEST' && executionReported ? true : null,
+      outcomeReported
+    },
     frozenPlan: {
       version: 'frozen-plan-v1',
       frozenAt: timestamp,
+      opportunityId,
+      snapshotId,
       thesisId,
       planId,
-      direction: normalizeDirection(direction),
+      direction: operationalPlanDirection,
       setupType,
       routeKey,
       executionTF: analysis?.executionTF || null,
@@ -475,6 +711,7 @@ export function buildSignalRecord(analysis, meta = {}) {
     missedReason: null,
     opportunityAudit: {
       version: 'opportunity-audit-v1',
+      opportunityId,
       tracked: normalizeDirection(direction) !== 'NO_TRADE' && entry > 0,
       firstSeenAt: timestamp,
       firstSeenPrice: detectionPrice,
@@ -608,6 +845,7 @@ export function recordSignal(analysis, meta = {}) {
       const isExecuted = meta.executionOutcome === 'EXECUTED' || 
                          String(meta.opportunityStage).toUpperCase() === 'EXECUTED';
       if (!isExecuted) {
+        androsMetrics.recordSignal({ published: false, market: meta.marketType, mode: meta.mode, timeframe: analysis?.timeframe || analysis?.executionTF, reasonCode: direction });
         return null; // Descarta registros sem execução real/auditada
       }
     }
@@ -619,11 +857,17 @@ export function recordSignal(analysis, meta = {}) {
       item.source === record.source &&
       Math.abs(item.timestamp - record.timestamp) < 60_000
     );
-    if (!exists) records.push(record);
+    if (!exists) {
+      records.push(record);
+      appendJournalMeasurementSnapshot(record, 'SIGNAL_RECORDED');
+    }
     writeJournal(records);
     registerSimulatedTradeFromSignal(record).catch(error => {
       logger.warn(`[SIGNAL JOURNAL] Falha ao criar trade simulado de auditoria: ${error.message}`);
     });
+    if (record.journalEvidence.publicationReported === true || ['REJECTED', 'BLOCKED', 'EXECUTION_BLOCKED'].includes(record.decisionStatus)) {
+      androsMetrics.recordSignal({ published: record.journalEvidence.publicationReported === true, market: record.marketType, mode: record.mode, timeframe: record.timeframe || record.executionTF });
+    }
     return record;
   } catch (error) {
     logger.warn(`[SIGNAL JOURNAL] Falha ao registrar sinal: ${error.message}`);
@@ -642,26 +886,122 @@ export function auditOpportunityProgress(analysis, meta = {}) {
   }
 }
 
-export function recordTradeOutcome({ symbol, direction, pnl, outcome, mfe = null, mae = null, timeToTargetMs = null }) {
-  try {
-    const normalized = normalizeJournalSymbol(symbol);
-    const records = readJournal();
-    const idx = [...records].reverse().findIndex(item =>
-      normalizeJournalSymbol(item.symbol) === normalized &&
-      String(item.direction).toUpperCase().includes(String(direction || '').toUpperCase()) &&
-      item.outcome === 'PENDING'
-    );
+function sameIdentityValue(left, right) {
+  if (left == null || right == null) return false;
+  return String(left).trim().toLowerCase() === String(right).trim().toLowerCase();
+}
 
-    if (idx === -1) return null;
-    const actualIndex = records.length - 1 - idx;
+export function findTradeOutcomeRecord(records = [], identity = {}) {
+  const signalId = identity.signalId || identity.journalSignalId || null;
+  const orderIds = [identity.orderId, identity.clientOrderId].filter(Boolean);
+  const opportunityId = identity.opportunityId || null;
+  const hasStableIdentity = Boolean(signalId || orderIds.length || opportunityId);
+  if (!hasStableIdentity) return { index: -1, reason: 'OUTCOME_IDENTITY_MISSING', candidates: 0 };
+
+  const normalizedSymbol = identity.symbol
+    ? normalizeJournalSymbol(identity.symbol, identity)
+    : null;
+  const expectedDirection = identity.direction ? normalizeDirection(identity.direction) : null;
+  const expectedMarket = identity.marketType ? String(identity.marketType).toLowerCase() : null;
+  const expectedExchange = identity.exchange || identity.exchangeSource || null;
+  const expectedTimeframe = identity.executionTF || identity.timeframe || null;
+
+  const matches = records.reduce((acc, record, index) => {
+    if (String(record.outcome || '').toUpperCase() !== 'PENDING') return acc;
+    const identifierMatch = signalId
+      ? sameIdentityValue(record.signalId, signalId)
+      : orderIds.length
+        ? orderIds.some(candidate => sameIdentityValue(record.orderId, candidate))
+        : sameIdentityValue(record.opportunityId, opportunityId) && String(record.decisionStatus || '').toUpperCase() === 'EXECUTED';
+    if (!identifierMatch) return acc;
+    if (normalizedSymbol && normalizeJournalSymbol(record.symbol, record) !== normalizedSymbol) return acc;
+    if (expectedDirection && normalizeDirection(record.direction) !== expectedDirection) return acc;
+    if (expectedMarket && String(record.marketType || '').toLowerCase() !== expectedMarket) return acc;
+    if (expectedExchange && !sameIdentityValue(record.exchangeSource, expectedExchange)) return acc;
+    if (expectedTimeframe && !sameIdentityValue(record.executionTF || record.timeframe, expectedTimeframe)) return acc;
+    acc.push(index);
+    return acc;
+  }, []);
+
+  if (matches.length !== 1) {
+    return {
+      index: -1,
+      reason: matches.length === 0 ? 'OUTCOME_IDENTITY_NOT_FOUND' : 'OUTCOME_IDENTITY_AMBIGUOUS',
+      candidates: matches.length
+    };
+  }
+  return { index: matches[0], reason: null, candidates: 1 };
+}
+
+export function recordTradeOutcome({
+  symbol,
+  direction,
+  pnl,
+  pnlUnit = null,
+  pnlBasis = 'UNVERIFIED_COSTS',
+  pnlSource = null,
+  pnlReliable = false,
+  measurementKind = 'UNVERIFIED',
+  outcome,
+  mfe = null,
+  mae = null,
+  timeToTargetMs = null,
+  marketType = null,
+  assetClass = null,
+  exchange = null,
+  executionTF = null,
+  signalId = null,
+  journalSignalId = null,
+  orderId = null,
+  clientOrderId = null,
+  opportunityId = null
+}) {
+  try {
+    const records = readJournal();
+    const match = findTradeOutcomeRecord(records, {
+      symbol,
+      direction,
+      marketType,
+      assetClass,
+      exchange,
+      executionTF,
+      signalId,
+      journalSignalId,
+      orderId,
+      clientOrderId,
+      opportunityId
+    });
+    if (match.index === -1) {
+      logger.warn(`[SIGNAL JOURNAL] Outcome ignorado para ${symbol || 'UNKNOWN'}: ${match.reason} (${match.candidates} candidato(s)).`);
+      return null;
+    }
+    const actualIndex = match.index;
     records[actualIndex] = {
       ...records[actualIndex],
+      ...(records[actualIndex].journalEvidence?.version === 'journal-authority-v2' ? {
+        journalEvidence: { ...records[actualIndex].journalEvidence, outcomeReported: true }
+      } : {}),
       outcome: outcome || (Number(pnl) >= 0 ? 'WIN' : 'LOSS'),
-      pnl: Number(pnl || 0),
+      pnl: pnl !== null && pnl !== undefined && pnl !== '' && Number.isFinite(Number(pnl)) ? Number(pnl) : null,
+      pnlUnit,
+      pnlBasis,
+      pnlSource,
+      pnlReliable,
+      measurementKind,
+      measurementVersion: 'outcome-v3',
       mfe,
       mae,
       timeToTargetMs,
       resolvedAt: Date.now(),
+      outcomeIdentity: {
+        signalId: signalId || journalSignalId || records[actualIndex].signalId || null,
+        orderId: orderId || clientOrderId || records[actualIndex].orderId || null,
+        opportunityId: opportunityId || records[actualIndex].opportunityId || null,
+        marketType: marketType || records[actualIndex].marketType || null,
+        exchange: exchange || records[actualIndex].exchangeSource || null,
+        executionTF: executionTF || records[actualIndex].executionTF || null,
+        matchedBy: signalId || journalSignalId ? 'signalId' : orderId || clientOrderId ? 'orderId' : 'opportunityId'
+      },
       missedOpportunity: false,
       opportunityAudit: {
         ...(records[actualIndex].opportunityAudit || {}),
@@ -671,6 +1011,7 @@ export function recordTradeOutcome({ symbol, direction, pnl, outcome, mfe = null
       }
     };
     writeJournal(records);
+    appendJournalMeasurementSnapshot(records[actualIndex], 'OUTCOME_RECORDED');
     return records[actualIndex];
   } catch (error) {
     logger.warn(`[SIGNAL JOURNAL] Falha ao registrar outcome: ${error.message}`);
@@ -678,39 +1019,19 @@ export function recordTradeOutcome({ symbol, direction, pnl, outcome, mfe = null
   }
 }
 
-function calcClosedMetrics(records) {
-  const terminalOutcomes = new Set(['TP', 'WIN', 'PROFIT', 'SL', 'LOSS']);
-  const closed = records.filter(r => {
-    const outcome = String(r.outcome || '').toUpperCase();
-    const hasRealPnl = r.pnl !== null && r.pnl !== undefined && Number.isFinite(Number(r.pnl));
-    return terminalOutcomes.has(outcome) || hasRealPnl;
-  });
-  const wins = closed.filter(r => ['TP', 'WIN', 'PROFIT'].includes(String(r.outcome).toUpperCase()) || Number(r.pnl) > 0);
-  const losses = closed.filter(r => ['SL', 'LOSS'].includes(String(r.outcome).toUpperCase()) || Number(r.pnl) < 0);
-  const grossProfit = wins.reduce((sum, r) => sum + Math.max(Number(r.pnl || 0), 0), 0);
-  const grossLoss = Math.abs(losses.reduce((sum, r) => sum + Math.min(Number(r.pnl || 0), 0), 0));
-  const totalPnl = closed.reduce((sum, r) => sum + Number(r.pnl || 0), 0);
-
-  return {
-    totalSignals: records.length,
-    pendingSignals: records.length - closed.length,
-    closedSignals: closed.length,
-    wins: wins.length,
-    losses: losses.length,
-    winRate: closed.length ? (wins.length / closed.length) * 100 : null,
-    profitFactor: grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : null),
-    expectancy: closed.length ? totalPnl / closed.length : null,
-    avgWin: wins.length ? grossProfit / wins.length : null,
-    avgLoss: losses.length ? grossLoss / losses.length : null,
-  };
-}
-
-export function getSignalMetrics({ symbol = null } = {}) {
-  const normalized = symbol ? normalizeJournalSymbol(symbol) : null;
-  const records = readJournal().filter(r => !normalized || normalizeJournalSymbol(r.symbol) === normalized);
+export function getSignalMetrics({ symbol = null, marketType = null, assetClass = null } = {}) {
+  const normalized = symbol ? normalizeJournalSymbol(symbol, { marketType, assetClass }) : null;
+  const currentJournalRecords = readJournal();
+  const archivedRecords = readJournalMeasurementArchive();
+  const allRecords = mergeJournalMeasurementRecords(currentJournalRecords, archivedRecords).filter(r =>
+    (!normalized || normalizeJournalSymbol(r.symbol, r) === normalized) &&
+    (!marketType || String(r.marketType || '').toLowerCase() === String(marketType).toLowerCase()) &&
+    (!assetClass || normalizeJournalAssetClass(r) === normalizeJournalAssetClass({ assetClass }))
+  );
+  const records = allRecords.filter(shouldArchiveMeasurementRecord);
   const bucketNames = ['65-75', '75-85', '85-95', '95-100'];
   const buckets = {};
-  const rejected = records.filter(r => r.decisionStatus === 'REJECTED');
+  const rejected = allRecords.filter(r => r.decisionStatus === 'REJECTED');
   const rejectedByReason = rejected.reduce((acc, r) => {
     const key = r.rejectionReason || r.executionBlockers?.[0] || r.setupQuality || 'UNKNOWN';
     acc[key] = (acc[key] || 0) + 1;
@@ -723,13 +1044,18 @@ export function getSignalMetrics({ symbol = null } = {}) {
 
   const summary = calcClosedMetrics(records);
   return {
-    available: summary.closedSignals >= MIN_VALIDATED_SAMPLE,
-    trusted: summary.closedSignals >= MIN_VALIDATED_SAMPLE,
+    available: summary.closedSignals >= MIN_VALIDATED_SAMPLE && !summary.mixedMeasurements,
+    trusted: false,
     minimumSample: MIN_VALIDATED_SAMPLE,
-    message: summary.closedSignals >= MIN_VALIDATED_SAMPLE
-      ? 'Metricas reais calculadas a partir do journal de sinais fechados.'
-      : `Sem amostra fechada suficiente para validar edge (${summary.closedSignals}/${MIN_VALIDATED_SAMPLE}).`,
+    message: 'Somente outcomes com unidade, origem e custos liquidos verificados. Coortes separadas; quantidade nao valida edge.',
     summary,
+    history: {
+      source: archivedRecords.length ? 'CURRENT_JOURNAL_PLUS_APPEND_ONLY_MEASUREMENT_ARCHIVE' : 'CURRENT_JOURNAL_WINDOW_ONLY',
+      currentJournalRecords: currentJournalRecords.length,
+      archivedUniqueRecords: archivedRecords.length,
+      measurementRecords: records.length,
+      archivePath: JOURNAL_ARCHIVE_PATH
+    },
     rejected: {
       total: rejected.length,
       byReason: rejectedByReason,
@@ -738,7 +1064,7 @@ export function getSignalMetrics({ symbol = null } = {}) {
       ),
     },
     buckets,
-    regimeMetrics: buildRegimeMetrics(records),
+    regimeMetrics: buildRegimeMetrics(allRecords),
     recent: records.slice(-25).reverse(),
   };
 }
@@ -806,8 +1132,8 @@ function buildRegimeMetrics(records = []) {
     bucket.avgScore += Number.isFinite(score) ? score : 0;
 
     if (record.scoutCandidateReady === true) bucket.scoutCandidates += 1;
-    if (record.executionMode === 'SCOUT' || record.scoutReady === true) bucket.scouts += 1;
-    if (record.executionMode === 'FULL' || record.isExecutable === true || record.decisionStatus === 'EXECUTABLE') bucket.full += 1;
+    if (journalScoutAuthorization(record) === 'EXECUTION_REPORTED') bucket.scouts += 1;
+    if (record.journalEvidence?.version === 'journal-authority-v2' && record.journalEvidence.effectiveExecutionAuthorization === 'EXECUTION_REPORTED' && record.executionReadiness?.mode === 'FULL') bucket.full += 1;
     if (record.executionOutcome === 'EXECUTED') bucket.executed += 1;
     const audit = record.opportunityAudit || {};
     if (Number.isFinite(Number(audit.mfeR))) {
@@ -898,8 +1224,8 @@ function buildDiagnosticWindow(records, now, hours) {
     incrementCounter(regimes, record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
   }
 
-  const published = scoped.filter(r => r.decisionStatus === 'PUBLISHED' || r.decisionStatus === 'EXECUTABLE');
-  const executable = scoped.filter(r => r.isExecutable === true || r.decisionStatus === 'EXECUTABLE');
+  const published = scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.publicationReported === true);
+  const executable = scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.signalApproved === true);
   const rejected = scoped.filter(r => r.decisionStatus === 'REJECTED');
   const missed = scoped.filter(r => r.missedOpportunity === true || r.opportunityAudit?.missedOpportunity === true);
   const uniqueMissed = dedupeMissedOpportunities(missed);
@@ -918,7 +1244,9 @@ function buildDiagnosticWindow(records, now, hours) {
     hours,
     total: scoped.length,
     published: published.length,
+    legacyUnverifiedPublished: scoped.filter(r => r.journalEvidence?.version !== 'journal-authority-v2' && ['PUBLISHED', 'EXECUTABLE'].includes(r.decisionStatus)).length,
     executable: executable.length,
+    legacyUnverifiedExecutable: scoped.filter(r => r.journalEvidence?.version !== 'journal-authority-v2' && (r.isExecutable === true || r.decisionStatus === 'EXECUTABLE')).length,
     rejected: rejected.length,
     blocked: scoped.filter(isRecordBlocked).length,
     missedOpportunities: uniqueMissed.length,
@@ -948,12 +1276,28 @@ function buildDiagnosticWindow(records, now, hours) {
     topScoreCaps: topEntries(scoreCaps),
     regimes: topEntries(regimes, 6),
     regimeMetrics: buildRegimeMetrics(scoped),
+    journalEvents: {
+      candidateIdentified: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.candidateIdentified === true).length,
+      scoutTechnicallyReady: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.scoutTechnicallyReady === true).length,
+      scoutCentralAuthorized: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.scoutCentralAuthority === 'AUTHORIZED').length,
+      scoutExecutionReported: scoped.filter(r => journalScoutAuthorization(r) === 'EXECUTION_REPORTED').length,
+      technicalSignalApproved: executable.length,
+      publicationReported: published.length,
+      simulatedOrderReported: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.simulatedOrderReported === true).length,
+      observationOutcomeReported: scoped.filter(r => r.observationOutcome != null).length,
+      financialOutcomeReported: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.outcomeReported === true).length,
+      legacyUnverified: scoped.filter(r => r.journalEvidence?.version !== 'journal-authority-v2').length
+    },
     opportunityFlow: {
       detected: scoped.filter(r => normalizeDirection(r.direction) !== 'NO_TRADE' && Number(r.score || 0) >= 50).length,
       monitored: published.length,
       scoutCandidates: scoped.filter(r => r.scoutCandidateReady === true || r.opportunityStage === 'SCOUT_CANDIDATE').length,
-      scouts: scoped.filter(r => r.executionMode === 'SCOUT' || r.scoutReady === true || r.opportunityStage === 'SCOUT_READY').length,
-      full: executable.length,
+      scouts: scoped.filter(r => journalScoutAuthorization(r) === 'EXECUTION_REPORTED').length,
+      scoutTechnicallyReady: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.scoutTechnicallyReady === true).length,
+      scoutCentralAuthorized: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.scoutCentralAuthority === 'AUTHORIZED').length,
+      scoutAuthorizationUnknown: scoped.filter(r => journalScoutAuthorization(r) === 'UNKNOWN' && (r.scoutReady === true || r.journalEvidence?.scoutTechnicallyReady === true || r.executionMode === 'SCOUT' || r.opportunityStage === 'SCOUT_READY')).length,
+      full: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.effectiveExecutionAuthorization === 'EXECUTION_REPORTED' && r.executionReadiness?.mode === 'FULL').length,
+      fullTechnicallyApproved: scoped.filter(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.signalApproved === true && r.executionReadiness?.mode === 'FULL').length,
       executed: scoped.filter(r => r.executionOutcome === 'EXECUTED').length,
       blocked: scoped.filter(isRecordBlocked).length,
       missed: uniqueMissed.length,
@@ -1095,8 +1439,8 @@ export function getOperationDiagnostics({ hours = 3, sampleLimit = 5000 } = {}) 
   const recent = [...records].sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
   const recentWindow = buildDiagnosticWindow(records, now, Number(hours) || 3);
   const fullSample = buildDiagnosticWindow(records, now, 24 * 365 * 20);
-  const lastPublished = recent.find(r => r.decisionStatus === 'PUBLISHED' || r.decisionStatus === 'EXECUTABLE') || null;
-  const lastExecutable = recent.find(r => r.isExecutable === true || r.decisionStatus === 'EXECUTABLE') || null;
+  const lastPublished = recent.find(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.publicationReported === true) || null;
+  const lastExecutable = recent.find(r => r.journalEvidence?.version === 'journal-authority-v2' && r.journalEvidence.signalApproved === true) || null;
 
   return {
     generatedAt: now,
@@ -1113,7 +1457,7 @@ export function getOperationDiagnostics({ hours = 3, sampleLimit = 5000 } = {}) 
     lastExecutable: summarizeJournalRecord(lastExecutable),
     notes: [
       'Publicado significa que o setup apareceu no radar/painel.',
-      'Executavel significa que passou score minimo, alvo estrutural, bloqueios de risco e regime.',
+      'Executavel registra prontidao tecnica central, nao permissao final do Risk Guard; ordem reportada nao comprova fill. Registros antigos sem evidencia nao sao contados como autorizados.',
       'Regime hard blocker mostra travas institucionais como range, squeeze watchlist ou reversao sem confirmacao.'
     ]
   };
@@ -1128,6 +1472,22 @@ export function getJournalRecords() {
   return readJournal();
 }
 
+export function seedJournalMeasurementArchive() {
+  const currentRecords = readJournal();
+  const archivedIds = new Set(readJournalMeasurementArchive().map(record => record.id));
+  let added = 0;
+  for (const record of currentRecords) {
+    if (!shouldArchiveMeasurementRecord(record) || archivedIds.has(record.id)) continue;
+    appendJournalMeasurementSnapshot(record, 'CURRENT_JOURNAL_BACKFILL');
+    added += 1;
+  }
+  return {
+    added,
+    currentMeasurementRecords: currentRecords.filter(shouldArchiveMeasurementRecord).length,
+    archivedUniqueRecords: readJournalMeasurementArchive().length
+  };
+}
+
 export function saveJournalRecords(records) {
   writeJournal(records);
 }
@@ -1136,7 +1496,20 @@ export function mergeJournalRecordSnapshots(currentRecords = [], updatedRecords 
   const baseIds = new Set(baseRecordIds);
   const updatesById = new Map(updatedRecords.filter(record => record?.id).map(record => [record.id, record]));
   const currentIds = new Set(currentRecords.filter(record => record?.id).map(record => record.id));
-  const merged = currentRecords.map(record => updatesById.get(record.id) || record);
+  const merged = currentRecords.map(record => {
+    const update = updatesById.get(record.id);
+    if (!update) return record;
+    if (hasTerminalMeasurementOutcome(record) && (!hasTerminalMeasurementOutcome(update) ||
+      Number(record.resolvedAt || 0) > Number(update.resolvedAt || 0))) {
+      return { ...record,
+        windowEvaluations: update.windowEvaluations ?? record.windowEvaluations,
+        observationOutcome: update.observationOutcome ?? record.observationOutcome,
+        observationResolvedAt: update.observationResolvedAt ?? record.observationResolvedAt,
+        opportunityAudit: { ...update.opportunityAudit, ...record.opportunityAudit }
+      };
+    }
+    return update;
+  });
 
   for (const record of updatedRecords) {
     if (!record?.id || currentIds.has(record.id) || baseIds.has(record.id)) continue;
@@ -1147,7 +1520,18 @@ export function mergeJournalRecordSnapshots(currentRecords = [], updatedRecords 
 }
 
 export function mergeJournalRecords(updatedRecords, { baseRecordIds = [] } = {}) {
-  const merged = mergeJournalRecordSnapshots(readJournal(), updatedRecords, baseRecordIds);
+  const currentRecords = readJournal();
+  const currentById = new Map(currentRecords.filter(record => record?.id).map(record => [record.id, record]));
+  const merged = mergeJournalRecordSnapshots(currentRecords, updatedRecords, baseRecordIds);
+  for (const record of merged) {
+    const previous = currentById.get(record?.id);
+    if (shouldArchiveMeasurementRecord(record) && hasTerminalMeasurementOutcome(record) && previous?.outcome !== record.outcome) {
+      appendJournalMeasurementSnapshot(record, 'OUTCOME_RECORDED');
+    }
+    if (record.observationResolvedAt && previous?.observationResolvedAt !== record.observationResolvedAt) {
+      appendJournalMeasurementSnapshot(record, 'OBSERVATION_RECORDED');
+    }
+  }
   writeJournal(merged);
   return merged;
 }

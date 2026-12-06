@@ -52,4 +52,3 @@ export function getFixedCycleAssets(masterList = [], marketType = 'spot') {
   }
   return fixed;
 }
-

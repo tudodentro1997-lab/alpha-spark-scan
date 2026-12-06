@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { analyzeMarketRegime } from '../services/analysis/marketRegimeEngine.js';
+import { analyzeMarketRegime, isSweepAligned } from '../services/analysis/marketRegimeEngine.js';
 import { detectPrefilterTurningPoint, structurePrefilter, tickerPrefilter } from '../services/scanner/prefilter.js';
 import { detectEarlyMove } from '../services/analysis/earlyMoveEngine.js';
 import { detectReversal } from '../services/analysis/reversalDetector.js';
 import { getMultiTFReversalConfluence } from '../services/analysis/multiTFConfluence.js';
 import { promoteReversalFormationForRadar } from '../services/scanner/radarPromotions.js';
+import { attachRadarObservation } from '../services/scanner/radarDecisionBoundary.js';
 
 const makeCompressionKlines = () => {
   const candles = [];
@@ -529,6 +530,35 @@ test('radar promotes reversal formation for watching without authorizing an entr
   assert.ok(promoted.score100 >= 55);
 });
 
+test('radar observation cannot rewrite the official decision', () => {
+  const official = {
+    symbol: 'BAN/USDT:USDT',
+    rawSignal: 'NO_TRADE',
+    signal: 'Aguardar',
+    score100: 12,
+    confidenceScore: 12,
+    signalStage: 'NEUTRAL',
+    isExecutable: false,
+    prefilterReversalCandidate: true,
+    prefilterTurningPoint: {
+      isTurningPointCandidate: true,
+      direction: 'SHORT',
+      score: 58,
+      evidence: ['preco_estendido', 'pavio_de_rejeicao']
+    }
+  };
+  const candidate = promoteReversalFormationForRadar(official);
+  const bounded = attachRadarObservation(official, candidate);
+
+  assert.strictEqual(bounded.rawSignal, 'NO_TRADE');
+  assert.strictEqual(bounded.signal, 'Aguardar');
+  assert.strictEqual(bounded.score100, 12);
+  assert.strictEqual(bounded.isExecutable, false);
+  assert.strictEqual(bounded.radarObservation.direction, 'SHORT');
+  assert.strictEqual(bounded.radarObservation.authority, 'OBSERVATIONAL_ONLY');
+  assert.strictEqual(bounded.decisionAuthority.observationCanExecute, false);
+});
+
 test('reversal detector uses fast response and momentum deterioration directionally', () => {
   const falling = Array.from({ length: 24 }, (_, index) => ({
     open: 120 - index,
@@ -571,4 +601,18 @@ test('multi timeframe reversal confluence does not score a bearish rejection as 
 
   assert.ok(result.shortScore > result.longScore);
   assert.strictEqual(result.direction, 'SHORT');
+});
+
+test('sweep direcional so favorece a direcao compativel', () => {
+  const bullish = [{ type: 'BULLISH_SWEEP' }];
+  const bearish = [{ type: 'BEARISH_SWEEP' }];
+  const mixed = [...bullish, ...bearish];
+
+  assert.equal(isSweepAligned('LONG', bullish), true);
+  assert.equal(isSweepAligned('LONG', bearish), false);
+  assert.equal(isSweepAligned('SHORT', bearish), true);
+  assert.equal(isSweepAligned('SHORT', bullish), false);
+  assert.equal(isSweepAligned('LONG', []), false);
+  assert.equal(isSweepAligned('LONG', mixed), true);
+  assert.equal(isSweepAligned('SHORT', mixed), true);
 });

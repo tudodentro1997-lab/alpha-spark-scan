@@ -14,8 +14,18 @@ export function buildAndrosMovementTimeline({ observation, outcome, snapshots = 
   const leadLag = classifyIndicatorLeadLag({ expectedDirection, windows });
   const movementClass = classifyMovement(outcome?.movePct);
   const candleIndicatorRead = buildCandleIndicatorRead({ expectedDirection, windows, leadLag, outcome });
+  const timelineReadyAt = new Date(anchorTime.getTime() + 240 * 60_000);
+  const futureWindowAvailable = windows.some(window => window.offsetMinutes === 240 && window.available);
+  const futureWindowMatured = Date.now() >= timelineReadyAt.getTime();
+  const availableWindows = windows.filter(window => window.available).length;
+  const status = !futureWindowMatured
+    ? 'pending_future'
+    : futureWindowAvailable
+      ? 'complete_pending_learning'
+      : 'complete_with_gaps_pending_learning';
 
   return {
+    schemaVersion: 'ANDROS_TIMELINE_V2',
     observationId: observation._id,
     outcomeId: outcome?._id || null,
     market: observation.market,
@@ -24,6 +34,11 @@ export function buildAndrosMovementTimeline({ observation, outcome, snapshots = 
     eventType: observation.eventType,
     expectedDirection,
     anchorTime,
+    timelineReadyAt,
+    status,
+    availableWindows,
+    requiredWindows: WINDOW_OFFSETS_MINUTES.length,
+    learningAppliedAt: null,
     anchorPrice: numberOrNull(observation.price),
     outcomeLabel: outcome?.outcomeLabel || null,
     confirmed: Boolean(outcome?.confirmed),

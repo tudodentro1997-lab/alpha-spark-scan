@@ -1,5 +1,6 @@
 import { webSocketService } from '../websocket/index.js';
 import { exchange } from '../exchange.js';
+import { isObservationOnly } from '../exchange/observationExecutionLock.js';
 import * as analysisService from './index.js';
 import { Settings } from '../../models/Settings.js';
 import logger from '../../utils/logger.js';
@@ -7,6 +8,7 @@ import { getEliteSignals } from '../scanner/ranking.js';
 import { canPublishSignal, markSignalPublished } from '../scanner/signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
 import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
+import { buildUnavailableDerivatives, markDerivativesAvailable } from '../scanner/marketDataAvailability.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let isStopRequested = false;
@@ -131,10 +133,13 @@ export async function runStreamingScan(options = {}) {
             exchange.fetchOHLCV(symbolFormatted, '1w', 52, assetObj.source, marketType)
           ]);
 
-          let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+          let derivatives = buildUnavailableDerivatives('NOT_FETCHED');
           try {
-            derivatives = await exchange.fetchDerivatives(symbolFormatted, assetObj.source, marketType);
+            derivatives = markDerivativesAvailable(
+              await exchange.fetchDerivatives(symbolFormatted, assetObj.source, marketType)
+            );
           } catch (derErr) {
+            derivatives = buildUnavailableDerivatives(derErr.message);
             // Se falhar derivativos, continua com 0 para não travar a varredura
           }
           try {
@@ -176,7 +181,7 @@ export async function runStreamingScan(options = {}) {
             }
             if (cooldown.allowed) {
               markSignalPublished(analysis);
-              recordSignal(analysis, { source: 'streaming_scanner' });
+              recordSignal(analysis, { source: 'streaming_scanner', decisionStatus: 'PUBLISHED' });
               logger.info(`🎯 [SCAN] ${shouldQueueForNexus ? 'EXECUTABLE' : analysis.signalStage}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
               // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
               analysis.fundamentals = null;
@@ -192,7 +197,7 @@ export async function runStreamingScan(options = {}) {
             // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva
-            if (eliteByUnifiedRule) {
+            if (eliteByUnifiedRule && !isObservationOnly()) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');

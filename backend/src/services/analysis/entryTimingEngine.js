@@ -1,6 +1,7 @@
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 function num(value, fallback = null) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -238,7 +239,7 @@ export function classifyEntryTiming({
     chaseWarning
   );
   const tooLate = movedInFavor && (
-    riskUsed >= 0.65 ||
+    (riskUsed >= 0.65 && atrUsed >= 1.0) ||
     atrUsed >= 1.75 ||
     (farFromOperationalZone && riskUsed >= 0.35) ||
     earlyMoveExtended ||

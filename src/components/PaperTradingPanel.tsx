@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { usePaperTrading } from '@/hooks/usePaperTrading';
+import { usePaperTrading, type Position } from '@/hooks/usePaperTrading';
 import { Wallet, TrendingUp, TrendingDown, X, History, RotateCcw, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
+import { getUserFacingErrorMessage } from '@/lib/public-messages';
 
 interface PaperTradingPanelProps {
   currentPrice?: number;
@@ -20,12 +21,12 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({ currentPri
     if (!currentPrice || !symbol) return;
     try {
       openPosition(symbol, type, currentPrice, amount);
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err: unknown) {
+      alert(getUserFacingErrorMessage(err, 'Não foi possível abrir a posição simulada. Confira os dados e tente novamente.'));
     }
   };
 
-  const calculatePnL = (pos: any) => {
+  const calculatePnL = (pos: Position) => {
     if (!currentPrice || pos.symbol !== symbol) return 0;
     let pnlPercent = 0;
     if (pos.type === 'LONG') {

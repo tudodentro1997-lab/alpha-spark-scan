@@ -1,0 +1,5 @@
+TradingView Lightweight Charts™
+Copyright (с) 2024 TradingView, Inc. https://www.tradingview.com/
+
+Source: https://github.com/tradingview/lightweight-charts/tree/v4.2.3
+License: Apache-2.0. See lightweight-charts-LICENSE.txt in this directory.

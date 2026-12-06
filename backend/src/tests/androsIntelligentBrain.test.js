@@ -34,6 +34,7 @@ import {
   ANDROS_INTELLIGENT_FIXED_ASSETS,
   ANDROS_INTELLIGENT_TIMEFRAMES
 } from '../services/androsIntelligent/androsIntelligentConfig.js';
+import { createAndrosIntelligentLocalModel } from '../services/androsIntelligent/androsIntelligentLocalStore.js';
 
 test('Andros IA Inteligente carrega o servico completo isolado', async () => {
   const mod = await import('../services/androsIntelligent/androsIntelligentService.js');
@@ -62,6 +63,18 @@ test('Andros IA Inteligente mantem universo fixo deterministico de 120 ativos', 
   assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.forex.length, 10);
   assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.stock.length, 10);
   assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.commodity.length, 10);
+});
+
+test('Andros IA Inteligente persiste e ordena dados no SQLite local', async () => {
+  const model = createAndrosIntelligentLocalModel('test_runtime');
+  await model.deleteMany({});
+  await model.create({ _id: 'older', timestamp: new Date('2026-01-01T00:00:00Z'), value: 1 });
+  await model.create({ _id: 'newer', timestamp: new Date('2026-01-02T00:00:00Z'), value: 2 });
+
+  const latest = await model.findOne({}).sort({ timestamp: -1 }).lean();
+  assert.equal(latest._id, 'newer');
+  assert.equal(await model.countDocuments({}), 2);
+  await model.deleteMany({});
 });
 
 function makeTrendCandles({ start = 100, count = 90, step = -0.2, volume = 1000 } = {}) {
@@ -170,11 +183,32 @@ test('Andros IA Inteligente resolve outcome posterior sem lookahead na observaca
   assert.ok(outcome.movePct < 0);
 });
 
+test('Andros IA Inteligente nao classifica o mesmo outcome como confirmado e falho', () => {
+  const future = [
+    { high: 101, low: 99, close: 100.8 },
+    { high: 100.9, low: 99.5, close: 100.1 },
+    { high: 100.2, low: 99.1, close: 99.4 },
+    { high: 100.1, low: 99.6, close: 99.9 },
+    { high: 100.2, low: 99.7, close: 100.0 }
+  ];
+  const outcome = evaluateAndrosIntelligentOutcome(
+    { market: 'crypto', eventType: 'start_up_move', price: 100 },
+    future,
+    { confirmThresholdPct: 0.35 }
+  );
+
+  assert.equal(outcome.confirmed, false);
+  assert.equal(outcome.failed, false);
+  assert.equal(outcome.inconclusive, true);
+});
+
 test('Andros IA Inteligente usa thresholds por mercado ao resolver outcome', () => {
   const future = [
     { high: 100.14, low: 99.96, close: 100.13 },
     { high: 100.16, low: 100.02, close: 100.15 },
-    { high: 100.15, low: 100.01, close: 100.12 }
+    { high: 100.15, low: 100.01, close: 100.12 },
+    { high: 100.14, low: 100.01, close: 100.11 },
+    { high: 100.13, low: 100.01, close: 100.10 }
   ];
 
   const forexOutcome = evaluateAndrosIntelligentOutcome({ market: 'forex', eventType: 'start_up_move', price: 100 }, future, {});

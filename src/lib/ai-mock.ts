@@ -12,15 +12,15 @@ const TRADER_PERSONAS = {
 };
 
 const GREETINGS = [
-  "Fala, mestre! Analisei aqui o cenário e a coisa tá interessante.",
-  "Opa, tudo certo? Dei uma olhada profunda no book e nos gráficos aqui.",
-  "Fala, trader! O motor Alpha terminou a varredura. Vamos ao que interessa.",
-  "Salve! Análise técnica na tela. O cenário mudou um pouco nos últimos minutos."
+  "Vamos conferir a leitura atual.",
+  "Aqui está o resumo dos dados disponíveis.",
+  "Vamos separar contexto, confirmação e risco.",
+  "Confira o que a análise exibida indica."
 ];
 
 const FILLERS = [
-  "Sinceramente,", "Sendo bem direto com você,", "Olha, para falar a verdade,", 
-  "Pelo que eu estou vendo aqui nas entrelinhas,", "Se a gente observar com calma,"
+  "Pelo cenário exibido,", "Com os dados disponíveis,", "Na leitura atual,",
+  "Considerando os indicadores mostrados,", "O ponto principal é:"
 ];
 
 /**
@@ -30,7 +30,7 @@ function currentPriceToDecimals(price: number): number {
   return price >= 1 ? 2 : 6;
 }
 
-export async function simulateAIResponse(message: string, asset: CryptoAsset, history: any[] = []): Promise<string> {
+export async function simulateAIResponse(message: string, asset: CryptoAsset, history: Array<{ role: string; content: string }> = []): Promise<string> {
   // Simular delay de processamento variável
   await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2500));
 
@@ -58,7 +58,7 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
       else if (asset.signal === "Short") response += `• ${da.bearishConditions}\n`;
       else response += `• ${da.continuationConditions}\n`;
     } else {
-      response += `O motor detectou uma confluência entre o RSI (${asset.rsi.toFixed(1)}) e o MACD (${asset.macdSignal}). A estrutura de ${asset.marketScenario.trend} está bem desenhada no H1.`;
+      response += `Os dados exibidos são RSI (${asset.rsi.toFixed(1)}), MACD (${asset.macdSignal}) e contexto ${asset.marketScenario.trend}. Esses fatores, isoladamente, não confirmam uma entrada.`;
     }
 
     return response;
@@ -66,34 +66,21 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
 
   // 2. Statistical Confidence & Backtest
   if (lowerMsg.includes("confiável") || lowerMsg.includes("assertividade") || lowerMsg.includes("chance")) {
-    const stats = asset.backtestStats;
-    let response = `${greeting} Cara, em trading nada e 100%. Aqui eu separo score operacional de edge provado.\n\n`;
-    
-    if (stats?.available && stats.trusted) {
-      response += `No backtest real salvo (**${stats.period}**), essa estrategia teve win rate de **${stats.winRate ?? 'N/D'}%** e Profit Factor de **${stats.profitFactor ?? 'N/D'}**.\n`;
-      response += `A amostra passou no criterio minimo, mas ainda precisa ser monitorada em producao e separada por regime.`;
-    } else if (stats?.available) {
-      response += `Existe um backtest real salvo, mas a amostra ainda e pequena. Win rate: **${stats.winRate ?? 'N/D'}%**, Profit Factor: **${stats.profitFactor ?? 'N/D'}**.\n`;
-      response += `${stats.sampleWarning || 'Nao trate isso como edge comprovado.'} O score do algoritmo e ranking de confluencia, nao probabilidade de ganho.`;
-    } else {
-      response += `${stats?.message || 'Ainda não existe amostra real suficiente para validar esse setup.'} A confiança do algoritmo está em **${asset.confidenceScore}%**, mas isso é ranking, não probabilidade de ganho.`;
-    }
-
-    return response;
+    return `${greeting} Nenhum indicador ou pontuação desta leitura permite estimar a chance de lucro. Para avaliar o desempenho do método, confira sinais encerrados, custos, período e tamanho da amostra. Resultados passados não garantem resultados futuros.`;
   }
 
   // 3. Social Sentiment & Confluence
   if (lowerMsg.includes("sentimento") || lowerMsg.includes("twitter") || lowerMsg.includes("rede social") || lowerMsg.includes("falam")) {
     const sent = asset.socialSentiment;
-    let response = `${greeting} O gráfico é o rei, mas o "buzz" social ajuda a empurrar o preço.\n\n`;
+    let response = `${greeting} O sentimento social é apenas contexto; não confirma uma entrada nem prevê, sozinho, o movimento do preço.\n\n`;
 
     if (sent) {
-      response += `O sentimento agora está **${sent.label}** (${sent.score}/100). `;
-      response += `Nas últimas 24h, tivemos cerca de **${sent.mentions24h.toLocaleString()} menções** relevantes. `;
+      response += `O sentimento informado está **${sent.label}**. `;
+      response += `A fonte registrou cerca de **${sent.mentions24h.toLocaleString()} menções** nas últimas 24 horas. `;
       response += `As palavras que mais estão circulando são: *${sent.topKeywords.join(", ")}*.\n\n`;
-      response += `**Veredito Social:** ${sent.confluence === 'Alta' ? 'Temos uma confluência forte com o gráfico. O varejo e os influencers estão alinhados com o movimento técnico.' : 'O social está meio morno, o movimento parece ser puramente técnico/institucional.'}`;
+      response += `Use isso como informação complementar e confira a data, a fonte e a confirmação no preço.`;
     } else {
-      response += `O sentimento geral do mercado está em ${asset.socialSentiment?.label || 'Neutro'}. Nada que invalide a nossa tese técnica por enquanto.`;
+      response += `Não há dados sociais disponíveis nesta análise. Não tire conclusões a partir de informações ausentes.`;
     }
 
     return response;
@@ -136,7 +123,7 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
     response += `• 1H: ${tf.h1 === 'Long' ? '🟢 Alta' : tf.h1 === 'Short' ? '🔴 Baixa' : '🟡 Neutro'}\n\n`;
 
     if (tf.weekly === tf.daily && tf.daily === tf.h4) {
-      response += `🔥 **Confluência Total!** Quando os tempos maiores e menores se alinham, a probabilidade do trade é muito maior.`;
+      response += `Os tempos maiores estão alinhados nesta leitura. Isso não garante continuidade nem resultado; confira o gatilho, a invalidação e o risco antes de agir.`;
     } else {
       response += `⚠️ **Atenção:** Existe uma divergência entre os tempos. O gráfico menor pode estar apenas corrigindo antes de seguir a tendência do maior.`;
     }
@@ -152,7 +139,7 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
   const lastAIResponse = history.filter(m => m.role === 'ai').pop()?.content || "";
   
   // Default: Smart Summary
-  let response = `${greeting} Analisando **${asset.symbol}**, vejo que o sinal de **${signal}** continua válido com **${asset.confidenceScore}%** de confiança.\n\n` +
+  let response = `${greeting} Analisando **${asset.symbol}**, a leitura atual aponta para **${signal}**. Isso descreve o cenário observado e não representa uma probabilidade de lucro.\n\n` +
          `O cenário é de **${asset.marketScenario.situation}** e a estrutura de mercado mostra **${asset.marketStructure.topsBottoms}**.\n\n`;
 
   if (lastAIResponse.includes(asset.marketScenario.situation) && !lowerMsg.includes("resumo")) {

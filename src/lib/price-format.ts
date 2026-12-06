@@ -34,3 +34,14 @@ export function getChartPriceFormat(value: number | null | undefined) {
     minMove: 10 ** -precision,
   };
 }
+
+export function getSimulationPriceFormat(value: number, tick?: number) {
+  if (typeof tick !== 'number' || !Number.isFinite(tick) || tick <= 0) return getChartPriceFormat(value);
+  for (let precision = 0; precision <= 12; precision++) {
+    const scaled = tick * 10 ** precision;
+    if (scaled >= 1 && Math.abs(scaled - Math.round(scaled)) < 1e-8) {
+      return { type: 'price' as const, precision, minMove: tick };
+    }
+  }
+  return getChartPriceFormat(value);
+}

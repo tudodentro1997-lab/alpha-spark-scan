@@ -1,6 +1,8 @@
 import WebSocket from 'ws';
 import logger from '../utils/logger.js';
 import { exchange } from './exchange.js';
+import { buildRadarIdentity } from './scanner/radarIdentity.js';
+import { usableCvdEvidence } from './analysis/cvdEvidence.js';
 
 const WS_URL = 'wss://fstream.binance.com/stream';
 const SNAPSHOT_INTERVAL_MS = 60000;
@@ -39,13 +41,17 @@ export class CvdStreamService {
         settingsProvider = loadScanSettings,
         radarProvider = loadRadarEntries,
         autoConnect = true,
-        startTimers = true
+        startTimers = true,
+        clock = Date.now
     } = {}) {
         this.WebSocketClient = WebSocketClient;
         this.wsUrl = wsUrl;
         this.exchangeClient = exchangeClient;
         this.settingsProvider = settingsProvider;
         this.radarProvider = radarProvider;
+        this.clock = clock;
+        this.windowMs = 5 * SNAPSHOT_INTERVAL_MS;
+        this.freshnessMs = 2 * SNAPSHOT_INTERVAL_MS;
 
         this.ws = null;
         this.symbols = new Set();
@@ -80,6 +86,7 @@ export class CvdStreamService {
     }
 
     connect() {
+        this.resetFlowWindow();
         const previousSocket = this.ws;
         this.ws = null;
         const socketVersion = ++this.socketVersion;
@@ -120,6 +127,7 @@ export class CvdStreamService {
 
         socket.on('close', () => {
             if (this.ws !== socket || socketVersion !== this.socketVersion) return;
+            this.resetFlowWindow();
             this.lastCloseAt = Date.now();
             logger.warn(`[CVD WS] Conexao encerrada. Tentando reconectar em ${this.reconnectDelay / 1000}s...`);
             clearTimeout(this.reconnectTimer);
@@ -344,6 +352,7 @@ export class CvdStreamService {
                 sellVol: 0,
                 lastPrice: 0,
                 history: []
+                , buckets: [], startedAt: null, lastEventAt: null, receivedAt: null
             });
         }
 
@@ -376,6 +385,7 @@ export class CvdStreamService {
     }
 
     processTrade(trade) {
+        if (typeof trade?.s !== 'string' || typeof trade.m !== 'boolean') return;
         const symbol = trade.s.toUpperCase();
         const data = this.cvdData.get(symbol);
         if (!data) return;
@@ -383,6 +393,23 @@ export class CvdStreamService {
         const price = parseFloat(trade.p);
         const qty = parseFloat(trade.q);
         const isSellAggressor = trade.m;
+        const receivedAt = this.clock();
+        const eventAt = Number(trade.T ?? trade.E);
+        if (![price, qty, eventAt].every(Number.isFinite) || price <= 0 || qty <= 0 || eventAt > receivedAt ||
+            data.lastEventAt != null && eventAt < data.lastEventAt || trade.a != null && data.lastTradeId != null && Number(trade.a) <= data.lastTradeId) return;
+        data.buckets ||= [];
+        if (data.receivedAt != null && receivedAt - data.receivedAt > this.freshnessMs) {
+            data.buckets = []; data.startedAt = null;
+        }
+        data.startedAt ??= receivedAt;
+        data.lastEventAt = eventAt;
+        data.receivedAt = receivedAt;
+        if (trade.a != null) data.lastTradeId = Number(trade.a);
+        const time = Math.floor(eventAt / 1000) * 1000;
+        let bucket = data.buckets.at(-1);
+        if (!bucket || bucket.time !== time) { bucket = { time, buy: 0, sell: 0, firstPrice: price, lastPrice: price }; data.buckets.push(bucket); this.pruneBuckets(data, receivedAt); }
+        bucket[isSellAggressor ? 'sell' : 'buy'] += qty;
+        bucket.lastPrice = price;
 
         data.lastPrice = price;
         if (isSellAggressor) {
@@ -414,7 +441,10 @@ export class CvdStreamService {
         try {
             const normalizedSymbol = exchange.normalizeSymbol(symbol, 'futures');
             const { Radar } = await import('../models/Radar.js');
-            const entry = await Radar.findOne({ symbol: normalizedSymbol, status: 'MONITORING' });
+            const entry = await Radar.findOne({
+                ...buildRadarIdentity({ exchange: 'binance', symbol: normalizedSymbol, marketType: 'futures' }),
+                status: 'MONITORING'
+            });
 
             if (entry) {
                 logger.info(`[TEMPO REAL] Vela de ${timeframe} fechada para ativo no radar: ${normalizedSymbol}. Processando gatilhos.`);
@@ -441,6 +471,7 @@ export class CvdStreamService {
     takeSnapshots() {
         this.lastSnapshotAt = Date.now();
         for (const data of this.cvdData.values()) {
+            this.pruneBuckets(data, this.clock());
             data.history.push({ price: data.lastPrice, cvd: data.cvd, time: Date.now() });
             if (data.history.length > 30) {
                 data.history.shift();
@@ -448,34 +479,41 @@ export class CvdStreamService {
         }
     }
 
-    getCvdData(symbol) {
+    resetFlowWindow() {
+        for (const data of this.cvdData.values()) {
+            Object.assign(data, { buckets: [], history: [], cvd: 0, buyVol: 0, sellVol: 0, startedAt: null, lastEventAt: null, receivedAt: null, lastTradeId: null });
+        }
+    }
+
+    pruneBuckets(data, now) {
+        data.buckets = (data.buckets || []).filter(bucket => bucket.time >= now - this.windowMs);
+    }
+
+    getCvdData(symbol, { exchange = 'binance', marketType = 'futures', allowFuturesContext = false, now = this.clock() } = {}) {
         if (!symbol) return null;
         const normalized = symbol.toUpperCase().replace('/', '').replace(':USDT', '');
         const data = this.cvdData.get(normalized);
         if (!data) return null;
 
-        let absorption = 'NONE';
-
-        if (data.history.length >= 5) {
-            const old = data.history[data.history.length - 5];
-            const priceChange = data.lastPrice - old.price;
-            const cvdChange = data.cvd - old.cvd;
-
-            if (priceChange <= 0 && cvdChange > (data.buyVol + data.sellVol) * 0.05) {
-                absorption = 'BULLISH';
-            } else if (priceChange >= 0 && cvdChange < -(data.buyVol + data.sellVol) * 0.05) {
-                absorption = 'BEARISH';
-            }
+        this.pruneBuckets(data, now);
+        const buyVol = data.buckets.reduce((sum, b) => sum + b.buy, 0), sellVol = data.buckets.reduce((sum, b) => sum + b.sell, 0);
+        const delta = buyVol - sellVol, volume = buyVol + sellVol;
+        const age = data.receivedAt == null ? Infinity : now - data.receivedAt;
+        const eventAge = data.lastEventAt == null ? Infinity : now - data.lastEventAt;
+        const ready = this.isSocketOpen() && age <= this.freshnessMs && eventAge <= this.freshnessMs && data.startedAt != null && now - data.startedAt >= this.windowMs && volume > 0;
+        const priceChange = data.buckets.length ? data.buckets.at(-1).lastPrice - data.buckets[0].firstPrice : 0;
+        const snapshot = { available: ready, state: !this.isSocketOpen() ? 'DISCONNECTED' : data.lastEventAt == null ? 'WARMUP' : age > this.freshnessMs || eventAge > this.freshnessMs ? 'STALE' : ready ? 'READY' : 'WARMUP',
+            cvd: ready ? delta : null, delta: ready ? delta : null, volume: ready ? volume : null,
+            buyVol: ready ? buyVol : null, sellVol: ready ? sellVol : null,
+            absorption: ready && priceChange <= 0 && delta > volume * .05 ? 'BULLISH' : ready && priceChange >= 0 && delta < -volume * .05 ? 'BEARISH' : 'NONE',
+            lastEventAt: data.lastEventAt, receivedAt: data.receivedAt, updatedAt: data.receivedAt,
+            windowStart: now - this.windowMs, windowEnd: now, validUntil: Math.min(data.receivedAt ?? 0, data.lastEventAt ?? 0) + this.freshnessMs,
+            provenance: { exchange: 'binance', marketType: 'futures', symbol: normalized, historical: false, windowMs: this.windowMs },
+            contextOnly: marketType === 'spot' && allowFuturesContext };
+        if (!usableCvdEvidence(snapshot, { now, exchange, marketType, symbol, allowFuturesContext, historical: false })) {
+            return { ...snapshot, available: false, state: ready ? 'SOURCE_MISMATCH' : snapshot.state, delta: null, cvd: null, volume: null, buyVol: null, sellVol: null, absorption: 'NONE' };
         }
-
-        return {
-            cvd: data.cvd,
-            buyVol: data.buyVol,
-            sellVol: data.sellVol,
-            delta: data.buyVol - data.sellVol,
-            absorption,
-            updatedAt: this.lastMessageAt
-        };
+        return snapshot;
     }
 
     getStatus() {
@@ -503,5 +541,9 @@ export class CvdStreamService {
     }
 }
 
-const cvdAutoStart = process.env.CVD_DISABLE_AUTOSTART !== 'true';
+export function shouldAutoStartCvd(env = process.env) {
+    return env.CVD_DISABLE_AUTOSTART !== 'true' && !env.NODE_TEST_CONTEXT;
+}
+
+const cvdAutoStart = shouldAutoStartCvd();
 export const cvdStreamService = new CvdStreamService({ autoConnect: cvdAutoStart, startTimers: cvdAutoStart });

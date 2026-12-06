@@ -11,6 +11,9 @@ const __dirname = path.dirname(__filename);
 export default defineConfig(({ mode }) => ({
   // base './' é OBRIGATÓRIO para Capacitor WebView — paths relativos
   base: "./",
+  optimizeDeps: { entries: ['index.html'] },
+  // Remove logs internos do bundle publicado sem silenciar o console local.
+  esbuild: { drop: mode === "production" ? ["console", "debugger"] : ["debugger"] },
   server: {
     host: "::",
     port: 8080,
@@ -31,6 +34,25 @@ export default defineConfig(({ mode }) => ({
     },
     hmr: {
       overlay: false,
+    },
+  },
+  preview: {
+    host: "::",
+    port: 8080,
+    strictPort: true,
+    proxy: {
+      '/api/ws': {
+        target: 'ws://127.0.0.1:3001',
+        ws: true,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/ws/, '/ws'),
+        secure: false,
+      },
+      '/api': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true,
+        secure: false,
+      },
     },
   },
   build: {

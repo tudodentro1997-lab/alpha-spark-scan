@@ -29,6 +29,7 @@ const ENGINE_FINGERPRINT_FILES = [
 const engineFingerprintCache = new Map();
 
 function num(value, fallback = null) {
+  if (value == null || value === '' || typeof value === 'boolean') return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }

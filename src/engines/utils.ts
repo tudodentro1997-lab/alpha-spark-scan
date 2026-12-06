@@ -167,7 +167,7 @@ export function calculateOBV(klines: Kline[]) {
   if (klines.length < 2) return { value: 0, trend: 'Estável' as const };
   
   let obv = 0;
-  let values = [0];
+  const values = [0];
   
   for (let i = 1; i < klines.length; i++) {
     if (klines[i].close > klines[i-1].close) {

@@ -8,7 +8,9 @@ import { PressureStatus } from '../engines/OrderFlowEngine';
 import { Regimes } from '../engines/VolatilityEngine';
 import { MarketRegime } from '../engines/MarketRegimeEngine';
 import { CircularScore } from '../LiveTrading/CircularScore';
-import { InterpretationEngine } from '../engines/InterpretationEngine';
+import { getUserFacingDecisionReason } from '../lib/public-messages';
+import type { OfficialChartAnalysis } from '../lib/chart-types';
+import type { LucideIcon } from 'lucide-react';
 
 interface InfoPanelProps {
   currentSignal: TradeSignal | null;
@@ -21,7 +23,7 @@ interface InfoPanelProps {
   openInterestStatus: 'rising' | 'falling' | 'stable' | null;
   currentClose: number;
   symbol: string;
-  officialAnalysis?: any;
+  officialAnalysis?: OfficialChartAnalysis;
   officialAnalysisLoading?: boolean;
   isMobile?: boolean;
   className?: string;
@@ -40,7 +42,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   isMobile,
   className,
 }) => {
-  if (!indicators) return null;
+  if (!indicators) return <section className="p-4 text-xs text-muted-foreground">Indicadores confirmados indisponiveis ou em aquecimento. Nenhum valor local substitui o snapshot oficial.</section>;
 
   const score = Number(officialAnalysis?.confidenceScore ?? currentSignal?.confidence ?? 0);
   const rawSignal = String(officialAnalysis?.rawSignal || officialAnalysis?.signal || '').toUpperCase();
@@ -56,18 +58,23 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
     ? 'SUBINDO'
     : openInterestStatus === 'falling'
       ? 'CAINDO'
-      : 'ESTAVEL';
+      : openInterestStatus === 'stable' ? 'ESTAVEL' : 'INDISPONIVEL';
   const volatilityStatus = volatility === 'expanding'
     ? 'EXPANDINDO'
     : volatility === 'contracting'
       ? 'COMPRIMINDO'
       : 'NORMAL';
 
-  const trendInterp = InterpretationEngine.getTrendInterpretation(trend1h, currentClose, indicators.ema200);
-  const rsiInterp = InterpretationEngine.getRSIInterpretation(indicators.rsi);
-  const macdInterp = InterpretationEngine.getMACDInterpretation(indicators.macd.histogram);
+  const read = (name: string) => officialAnalysis?.indicators?.find(row => row.name.includes(name));
+  const interpretation = (row?: { signal: string; interpretation?: string }) => ({ status: row?.signal || 'INDISPONIVEL', color: 'text-white/60', description: row?.interpretation || 'Sem interpretacao oficial disponivel.' });
+  const trendInterp = { status: officialAnalysis?.publicLabel || 'CONTEXTO EM OBSERVACAO', color: 'text-white/60', description: officialAnalysis?.publicExplanation || 'EMA isolada nao confirma estrutura institucional.' };
+  const rsiInterp = interpretation(read('RSI'));
+  const macdInterp = interpretation(read('MACD'));
 
-  const StepItem = ({ step, label, status, icon: Icon, color, description, subValue }: any) => (
+  const StepItem = ({ step, label, status, icon: Icon, color, description, subValue }: {
+    step: number | string; label: string; status: string; icon: LucideIcon; color?: string;
+    description?: string; subValue?: React.ReactNode;
+  }) => (
     <div className="relative pl-8 pb-5 group">
       <div className="absolute left-3 top-2 bottom-0 w-px bg-white/5 group-last:hidden" />
       <div className={cn(
@@ -111,10 +118,13 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
               'text-[10px] font-black uppercase tracking-widest',
               direction === 'LONG' ? 'text-emerald-400' : direction === 'SHORT' ? 'text-red-400' : 'text-white/50'
             )}>
-              {direction ? `${direction} em análise` : 'Aguardando oportunidade'}
+              {direction === 'LONG' ? 'Compra em análise' : direction === 'SHORT' ? 'Venda em análise' : 'Aguardando oportunidade'}
             </span>
           </div>
         </div>
+        <p className="max-w-xs text-[10px] leading-relaxed text-white/35">
+          A pontuação resume critérios técnicos; não representa probabilidade de acerto nem promessa de retorno.
+        </p>
       </div>
 
       <div className="mt-8 space-y-2">
@@ -172,7 +182,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           icon={TrendingUp}
           status={marketRegime === 'ranging' ? 'LATERAL' : 'EM TENDENCIA'}
           color={marketRegime === 'ranging' ? 'text-red-400' : 'text-emerald-400'}
-          description="Contexto local usado para evitar entradas sem estrutura."
+          description="Previa local visual; nao substitui o regime nem a autorizacao oficial do Nexus."
         />
       </div>
 
@@ -182,13 +192,13 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
       )}>
         <p className="text-[9px] font-black text-white/45 uppercase tracking-[0.2em]">Veredito Alpha</p>
         <p className="mt-1 text-sm font-black uppercase text-white">
-          {score >= 85 ? 'Setup forte sob validacao' : score >= 50 ? 'Aguardar gatilho' : 'Sem entrada liberada'}
+          {officialAnalysis?.publicLabel || 'Sem autorizacao oficial disponivel'}
         </p>
-        {reason && <p className="mt-3 text-[10px] leading-relaxed text-white/65">{reason}</p>}
+        {reason && <p className="mt-3 text-[10px] leading-relaxed text-white/65">{getUserFacingDecisionReason(reason, 'Aguardar confirmação antes de agir.')}</p>}
         {blockers.length > 0 && (
           <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
             <p className="text-[9px] font-black uppercase tracking-wider text-amber-400">Por que nao entrou</p>
-            <p className="mt-1 text-[10px] text-white/65">{String(blockers[0])}</p>
+            <p className="mt-1 text-[10px] text-white/65">{getUserFacingDecisionReason(blockers[0], 'Aguardar confirmação antes de agir.')}</p>
           </div>
         )}
         <div className="w-full mt-4 py-3 rounded-lg bg-white/5 border border-white/10 text-white/60 font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2">

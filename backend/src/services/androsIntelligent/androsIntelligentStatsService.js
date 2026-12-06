@@ -1,4 +1,4 @@
-import { AndrosIntelligentLearningStat } from '../../models/AndrosIntelligentLearningStat.js';
+import { AndrosIntelligentLearningStat } from './androsIntelligentStorageModels.js';
 
 export function buildLearningStatRecordsFromTimeline(timeline) {
   if (!timeline) return [];
@@ -46,7 +46,7 @@ export async function updateLearningStatsFromTimeline(timeline) {
     const nextConfirmed = Number(current?.confirmedOutcomes || 0) + (record.confirmed ? 1 : 0);
     const nextFailed = Number(current?.failedOutcomes || 0) + (record.failed ? 1 : 0);
     const nextInconclusive = Number(current?.inconclusiveOutcomes || 0) + (record.inconclusive ? 1 : 0);
-    const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey].slice(-1000) : sourceTimelineKeys.slice(-1000);
+    const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey] : sourceTimelineKeys;
 
     await AndrosIntelligentLearningStat.findOneAndUpdate(
       {

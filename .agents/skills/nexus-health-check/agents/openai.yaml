@@ -1,4 +1,0 @@
-interface:
-  display_name: "Nexus Health Check"
-  short_description: "Diagnostica saude operacional do Nexus"
-  default_prompt: "Use $nexus-health-check para diagnosticar a saude operacional do Nexus sem alterar producao."

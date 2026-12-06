@@ -100,6 +100,16 @@ export async function saveUserHoldAsset(uid, input = {}) {
   const coinGeckoId = requiredText(input.coinGeckoId, 'CoinGecko ID', TEXT_LIMITS.coinGeckoId).toLowerCase();
   const symbol = requiredText(input.symbol, 'Simbolo', TEXT_LIMITS.symbol).toUpperCase();
   const token = requiredText(input.token, 'Nome', TEXT_LIMITS.token);
+  const price = optionalNumber(input.price);
+  const quantity = optionalNumber(input.quantity);
+  for (const [field, value, number] of [['price', input.price, price], ['quantity', input.quantity, quantity]]) {
+    if (value !== undefined && value !== null && value !== '' && (number === null || number <= 0)) {
+      const error = new Error(`${field} invalido para a lista de hold.`);
+      error.code = 'INVALID_HOLD_ASSET';
+      error.statusCode = 400;
+      throw error;
+    }
+  }
   const source = ['fundamental_scan', 'fundamental_analysis', 'manual'].includes(input.source)
     ? input.source
     : 'fundamental_analysis';
@@ -112,24 +122,26 @@ export async function saveUserHoldAsset(uid, input = {}) {
         token,
         logoUrl: optionalText(input.logoUrl, TEXT_LIMITS.logoUrl),
         website: optionalText(input.website, TEXT_LIMITS.website),
-        priceWhenAdded: optionalNumber(input.price),
-        quantity: optionalNumber(input.quantity) ?? 1,
-        lastObservedPrice: optionalNumber(input.price),
-        lastObservedAt: optionalNumber(input.price) !== null ? new Date() : null,
-        lastObservedChangePct: 0,
-        lastObservedChangeUsd: 0,
-        lastObservedStatus: optionalNumber(input.price) !== null ? 'FLAT' : 'UNKNOWN',
+        source,
+        note: optionalText(input.note, TEXT_LIMITS.note)
+      },
+      $setOnInsert: {
+        uid: userId, coinGeckoId,
+        priceWhenAdded: price,
+        quantity: quantity ?? 1,
+        lastObservedPrice: price,
+        lastObservedAt: price !== null ? new Date() : null,
+        lastObservedChangePct: price !== null ? 0 : null,
+        lastObservedChangeUsd: price !== null ? 0 : null,
+        lastObservedStatus: price !== null ? 'FLAT' : 'UNKNOWN',
         scoreWhenAdded: optionalNumber(input.score),
         riskScoreWhenAdded: optionalNumber(input.riskScore),
         recommendationWhenAdded: optionalText(input.recommendation, TEXT_LIMITS.recommendation),
         timingWhenAdded: {
           status: optionalText(input.holdTiming?.status, TEXT_LIMITS.timingStatus),
           label: optionalText(input.holdTiming?.label, TEXT_LIMITS.timingLabel)
-        },
-        source,
-        note: optionalText(input.note, TEXT_LIMITS.note)
-      },
-      $setOnInsert: { uid: userId, coinGeckoId }
+        }
+      }
     },
     { new: true, upsert: true, runValidators: true }
   ).lean();

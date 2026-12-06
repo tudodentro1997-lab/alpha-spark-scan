@@ -427,12 +427,13 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   const volumeStrength = volumeSpike ? 'STRONG' : 'NORMAL';
 
   // Lógica simples de OI se disponível
-  const oi = Number(derivatives?.openInterest || derivatives?.openInterestUsd || 0);
-  const oiChangePct = Number(
+  const measured = value => value != null && typeof value !== 'boolean' && typeof value !== 'object'
+    && !(typeof value === 'string' && !value.trim()) && Number.isFinite(Number(value)) ? Number(value) : null;
+  const oi = derivatives?.available === false ? null : measured(derivatives?.openInterest ?? derivatives?.openInterestUsd);
+  const oiChangePct = derivatives?.available === false ? null : measured(
     derivatives?.oiChangePct ??
     derivatives?.openInterestChangePct ??
-    derivatives?.oiChange24h ??
-    0
+    derivatives?.oiChange24h
   );
   const oiConfirmation = oiChangePct > 2
     ? 'OI_EXPANDING'
@@ -445,7 +446,7 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
     volumeStrength,
     oiConfirmation,
     oiChangePct,
-    fundingRate: derivatives?.fundingRate || 0,
+    fundingRate: derivatives?.available === false ? null : measured(derivatives?.fundingRate),
     openInterest: oi
   };
 }
@@ -1151,7 +1152,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     signal = 'NO_TRADE';
     reason = directionalDecision.primaryReason || 'NO_TRADE';
     if (reason === 'RANGE_PREMOVEMENT_NO_EXECUTION') {
-      logger.info('ðŸŽ¯ [RANGE RADAR] Setup lateral monitorado, sem execuÃ§Ã£o automÃ¡tica.');
+      logger.info('🎯 [RANGE RADAR] Setup lateral monitorado, sem execução automática.');
     }
   } else if (scoreObj.rawScore >= 5.0) {
     if (stage1.trend !== 'ranging') {
@@ -1584,8 +1585,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   
   const qualifiedMathematicalTP =
     tpSource === 'Mathematical RR 3:1' &&
-    ((scoreObj.rawScore >= 8.2 && riskAmount > 0 && hasStrongFlowOrTrend && structuralContinuationOk) || hunterMathematicalOk) &&
-    !executionBlocked;
+    ((scoreObj.rawScore >= 8.2 && riskAmount > 0 && hasStrongFlowOrTrend && structuralContinuationOk) || hunterMathematicalOk);
 
   const structuralTpSources = ['Structural Liquidity', 'Structural Liquidity Pool', 'Operational Zone'];
   const hasStructuralTP1 = structuralTpSources.includes(tpSource) && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
@@ -1599,7 +1599,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
         : tpSource === 'Mathematical RR 3:1'
           ? 'mathematical_fallback'
           : 'unqualified';
-  const hasQualifiedTarget = hasStructuralTP1 || setupAwareTargetOk || qualifiedMathematicalTP;
+  const hasQualifiedTarget = hasStructuralTP1 || setupAwareTargetOk;
   const targetExecutionBlocked = !hasQualifiedTarget;
   if (targetExecutionBlocked && !nonTargetExecutionBlocked) {
     executionBlocked = true;
@@ -1608,8 +1608,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
     reason = executionBlocker;
   } else if (qualifiedMathematicalTP) {
-    executionWarnings.push('TP1_MATHEMATICAL_QUALIFIED_BY_FLOW_AND_RISK');
-    reason = 'QUALIFIED_MATHEMATICAL_TP_ALLOWED';
+    executionWarnings.push('TP1_MATHEMATICAL_DIAGNOSTIC_ONLY');
   } else if (setupAwareTargetOk) {
     executionWarnings.push('SETUP_AWARE_PLAN_ALLOWED');
     reason = `SETUP_AWARE_${setupAwarePlan.setupClass}_PLAN`;
@@ -1669,6 +1668,17 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     entryZone,
     stopZone,
     targetZones: targetZones.slice(0, 3),
+    targetMetadata: [tp1, tp2, tp3].map((price, index) => {
+      const zone = targetZones.find(z => Math.abs(price - getZoneTargetPrice(z, signal)) <= currentPrice * 1e-10);
+      const originalIndex = [structuralTP1, structuralTP2, structuralTP3].findIndex(level => Number.isFinite(level) && Math.abs(price - level) <= currentPrice * 1e-10);
+      const observed = Boolean(zone) || originalIndex >= 0;
+      const sourceTimeframe = zone?.timeframe || ['1h', '4h', '1d'][originalIndex] || null;
+      return { price, source: observed ? 'STRUCTURAL_LIQUIDITY' : setupAwareTargetOk ? 'SETUP_AWARE' : 'MATHEMATICAL_PROJECTION',
+        sourceId: zone?.id || (observed ? `liquidity:${sourceTimeframe}:${price}` : null), sourceTimeframe,
+        observedLevel: originalIndex >= 0 ? originalIndex + 1 : null,
+        mathematical: !observed, diagnosticOnly: index === 0 && !observed && !setupAwareTargetOk,
+        reason: observed ? 'Nivel observado em estrutura/zona' : 'Projecao em R, nao nivel estrutural observado' };
+    }),
     hasStructuralTP: hasStructuralTP1,
     hasStructuralTP1,
     hasAnyStructuralTP,

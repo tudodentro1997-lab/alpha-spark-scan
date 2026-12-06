@@ -4,11 +4,11 @@ class AnalysisCache {
     this.ttl = ttl;
   }
 
-  get(key) {
+  get(key, { notBefore = null } = {}) {
     const cached = this.cache.get(key);
     if (!cached) return null;
 
-    if (Date.now() > cached.expiry) {
+    if (Date.now() > cached.expiry || (notBefore !== null && (!Number.isFinite(cached.createdAt) || cached.createdAt < notBefore))) {
       this.cache.delete(key);
       return null;
     }
@@ -16,9 +16,12 @@ class AnalysisCache {
     return cached.data;
   }
 
-  set(key, data) {
+  set(key, data, { createdAt = Date.now() } = {}) {
+    const current = this.cache.get(key);
+    if (current && Number.isFinite(current.createdAt) && current.createdAt > createdAt) return;
     this.cache.set(key, {
       data,
+      createdAt,
       expiry: Date.now() + this.ttl
     });
   }
@@ -26,6 +29,10 @@ class AnalysisCache {
   clear() {
     this.cache.clear();
   }
+}
+
+export function buildManualAnalysisCacheKey({ symbol, market, exchange, source }) {
+  return JSON.stringify(['manual-v2', String(exchange || '').toLowerCase(), String(market || '').toLowerCase(), String(symbol || '').toUpperCase(), String(source || '')]);
 }
 
 export const analysisCache = new AnalysisCache();

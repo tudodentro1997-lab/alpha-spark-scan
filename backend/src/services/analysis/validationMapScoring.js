@@ -100,6 +100,8 @@ function clamp(value, min = 0, max = 1) {
 
 function asNumber(...values) {
   for (const value of values) {
+    if (typeof value !== 'number' && typeof value !== 'string') continue;
+    if (typeof value === 'string' && !value.trim()) continue;
     const numeric = Number(value);
     if (Number.isFinite(numeric)) return numeric;
   }

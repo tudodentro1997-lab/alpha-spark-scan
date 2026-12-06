@@ -251,6 +251,25 @@ export function rankOpportunityQuality({ analysis = {}, executionPlan = {}, symb
     levels.stopLoss > 0 &&
     levels.takeProfit1 > 0 &&
     rr >= 1.15;
+  const neutralSoftBlockers = softBlockers.filter(reason =>
+    reason !== 'Setup teve baixa taxa de alvo no replay. Precisa confirmacao extra.'
+  );
+  const neutralScore = clamp(
+    (baseScore * 0.55) +
+    25 +
+    timingAdjustment +
+    (rr >= 1.4 ? 8 : rr >= 1.15 ? 3 : rr > 0 ? -4 : -12) +
+    (structuralTarget ? 5 : operationalTarget ? 1 : -4) -
+    (hardBlockers.length * 12) -
+    (neutralSoftBlockers.length * 4)
+  );
+  const neutralStage = stageFromScore(neutralScore, hardBlockers, neutralSoftBlockers);
+  const neutralWouldAllow = neutralStage === 'SINAL_FORTE' &&
+    hardBlockers.length === 0 &&
+    levels.entry > 0 &&
+    levels.stopLoss > 0 &&
+    levels.takeProfit1 > 0 &&
+    rr >= 1.15;
 
   return {
     version: 'opportunity-quality-ranker-v1',
@@ -279,7 +298,27 @@ export function rankOpportunityQuality({ analysis = {}, executionPlan = {}, symb
         : stage === 'AGUARDAR_ENTRADA'
           ? 'WAIT_ACCEPTANCE'
           : 'WATCHING',
-    recommendedExecutionMode: executionAllowed ? executionPlan.executionMode || 'SCOUT' : 'WATCH'
+    recommendedExecutionMode: executionAllowed ? executionPlan.executionMode || 'SCOUT' : 'WATCH',
+    legacyPriorAudit: {
+      source: 'LEGACY_UNVERIFIED',
+      operational: true,
+      setupPoints: setupAdjustment.points,
+      symbolPoints: symbolAdjustment.points,
+      warning: 'Percentuais legados ainda afetam o score operacional e precisam de replay reproduzivel para promocao definitiva.'
+    },
+    reproducibleShadow: {
+      version: 'opportunity-quality-neutral-shadow-v1',
+      operational: false,
+      score: Math.round(neutralScore),
+      stage: neutralStage,
+      executionAllowed: false,
+      wouldAllow: neutralWouldAllow,
+      setupPoints: 0,
+      symbolPoints: 0,
+      hardBlockers: [...hardBlockers],
+      softBlockers: neutralSoftBlockers,
+      reason: 'Comparacao sem priors estaticos de setup ou ativo; nunca promove execucao.'
+    }
   };
 }
 

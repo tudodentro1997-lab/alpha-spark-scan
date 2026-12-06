@@ -1,4 +1,4 @@
-import { AndrosIntelligentMarketStatePattern } from '../../models/AndrosIntelligentMarketStatePattern.js';
+import { AndrosIntelligentMarketStatePattern } from './androsIntelligentStorageModels.js';
 import { classifySampleStage } from './androsIntelligentStatsService.js';
 
 export function buildMarketStatePatternRecord(timeline, observation = {}) {
@@ -86,7 +86,7 @@ export async function updateMarketStatePatternsFromTimeline(timeline, observatio
   const mismatchRate = calculateMismatchRate({ sequenceVariants, nextOccurrences, nextFailed, nextInconclusive });
   const adaptiveStatus = classifyAdaptiveStatus({ nextOccurrences, confirmationRate, failureRate, mismatchRate });
   const lastReorganizationNote = buildReorganizationNote({ record, adaptiveStatus, mismatchRate, failureRate, sequenceVariants });
-  const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey].slice(-1000) : sourceTimelineKeys.slice(-1000);
+  const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey] : sourceTimelineKeys;
 
   await AndrosIntelligentMarketStatePattern.findOneAndUpdate(
     filter,

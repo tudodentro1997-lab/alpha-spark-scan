@@ -8,6 +8,9 @@ import { webSocketService } from './src/services/websocket/index.js';
 import logger from './src/utils/logger.js';
 import { runRotatingScanner, stopRotatingScanner } from './src/services/scanner/scannerV2.js';
 import { GLOBAL_AUTOSCAN_PROFILE } from './src/services/scanner/automaticScanProfile.js';
+import { whaleRadarService } from './src/services/WhaleRadarService.js';
+import { telegramService } from './src/services/telegramService.js';
+import { telegramBotCommandService } from './src/services/telegramBotCommandService.js';
 
 function normalizeScanPayload(payload = {}) {
   return payload.options || payload || {};
@@ -17,6 +20,8 @@ const startServer = async () => {
   try {
     // 1. Connect Database
     await connectDB();
+    await telegramService.initialize();
+    telegramBotCommandService.start();
 
     // 2. Initialize Services
     await exchange.initExchange();
@@ -52,10 +57,11 @@ const startServer = async () => {
         .catch(error => logger.error(`[SCAN-V2] Falha na varredura via WS: ${error.message}`));
     });
     webSocketService.setOnStopRequested(stopRotatingScanner);
+    whaleRadarService.start();
 
     // 4. Start Listening
     server.listen(config.port, () => {
-      logger.info(`🚀 [SERVER] Alpha Professional Hub rodando na porta ${config.port}`);
+      logger.info(`🚀 [SERVER] Andros rodando na porta ${config.port}`);
       logger.info(`🌍 [ENV] Modo: ${process.env.NODE_ENV || 'development'}`);
     });
 
@@ -83,7 +89,8 @@ const startServer = async () => {
     // Handle Graceful Shutdown
     process.on('SIGTERM', () => {
       logger.warn('SIGTERM recebido. Encerrando servidor...');
-      server.close(() => process.exit(0));
+      whaleRadarService.stop();
+      void telegramBotCommandService.stop().finally(() => server.close(() => process.exit(0)));
     });
 
   } catch (error) {

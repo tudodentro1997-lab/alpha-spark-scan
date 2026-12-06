@@ -97,9 +97,9 @@ export function useRealMarketData(
       } else {
         throw new Error("Nenhum candle retornado da API.");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (!aliveRef.current) return;
-      setError(err?.message || "Erro desconhecido ao carregar candles.");
+      setError(err instanceof Error ? err.message : "Erro desconhecido ao carregar candles.");
       
       // Em caso de erro, tenta carregar dados obsoletos do cache como fallback secundário de emergência
       try {

@@ -1,6 +1,80 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeChartScreenshotAnalysis } from '../services/analysis/geminiService.js';
+import { geminiService, normalizeChartScreenshotAnalysis } from '../services/analysis/geminiService.js';
+import { aiProvider } from '../services/ai/aiProvider.js';
+import { assessScreenshotCandles, postChartScreenshotAnalysis } from '../controllers/marketController.js';
+
+test('validacao de candles exige historico fechado, continuo e atual', () => {
+  const interval = 3600000;
+  const now = 1000 * interval;
+  const candles = Array.from({ length: 31 }, (_, i) => ({ openTime: now - (31 - i) * interval, closeTime: now - (30 - i) * interval, isClosed: true, open: 10, high: 12, low: 9, close: 11, volume: 20 }));
+  assert.equal(assessScreenshotCandles(candles, '1h', now).valid, true);
+  assert.equal(assessScreenshotCandles(candles.slice(-29), '1h', now).valid, false);
+  assert.equal(assessScreenshotCandles(candles, '1h', now + 3 * interval).valid, false);
+  assert.equal(assessScreenshotCandles(candles.filter((_, i) => i !== 10), '1h', now).valid, false);
+  assert.equal(assessScreenshotCandles(candles.slice(0, 30).map(c => ({ ...c, isClosed: false })), '1h', now).valid, false);
+});
+
+test('falha visual retorna erro HTTP sem validar mercado nem apresentar decisao', async () => {
+  const original = aiProvider.analyzeChartScreenshot;
+  let status;
+  let body;
+  aiProvider.analyzeChartScreenshot = async () => ({ available: false, source: 'gemini_error_PROVIDER_LIMIT' });
+  try {
+    const res = { status(value) { status = value; return this; }, json(value) { body = value; return this; } };
+    await postChartScreenshotAnalysis({ body: { image: 'data:image/png;base64,aGVsbG8=', symbol: 'BTC', timeframe: '4h' } }, res);
+    assert.equal(status, 503);
+    assert.equal(body.code, 'VISUAL_SERVICE_UNAVAILABLE');
+    assert.equal(body.success, false);
+    assert.equal(body.data, undefined);
+  } finally { aiProvider.analyzeChartScreenshot = original; }
+});
+
+test('ativo ou timeframe conflitante nao recebe validacao por candles', async () => {
+  const original = aiProvider.analyzeChartScreenshot;
+  aiProvider.analyzeChartScreenshot = async () => ({ available: true, symbol: 'BTC/USDT', timeframe: '4h', visibility: { symbolVisible: true, timeframeVisible: true } });
+  try {
+    for (const [symbol, timeframe, expected] of [['ETH', '4h', 'ATIVO_CONFLITANTE'], ['BTC', '1h', 'TIMEFRAME_CONFLITANTE']]) {
+      let body;
+      const res = { status() { return this; }, json(value) { body = value; return this; } };
+      await postChartScreenshotAnalysis({ body: { image: 'base64', symbol, timeframe, market: 'futures', exchange: 'binance' } }, res);
+      assert.equal(body.data.apiValidation.available, false);
+      assert.equal(body.data.apiValidation.status, expected);
+    }
+  } finally { aiProvider.analyzeChartScreenshot = original; }
+});
+
+test('sem corretora informada nao busca candles nem declara validacao', async () => {
+  const original = aiProvider.analyzeChartScreenshot;
+  aiProvider.analyzeChartScreenshot = async () => ({ available: true, symbol: 'BTC/USDT', timeframe: '4h', visibility: { symbolVisible: true, timeframeVisible: true } });
+  try {
+    let body;
+    const res = { status() { return this; }, json(value) { body = value; return this; } };
+    await postChartScreenshotAnalysis({ body: { image: 'base64', timeframe: '4h', market: 'futures' } }, res);
+    assert.equal(body.data.apiValidation.available, false);
+    assert.equal(body.data.apiValidation.status, 'IDENTIDADE_NAO_CONFIRMADA');
+  } finally { aiProvider.analyzeChartScreenshot = original; }
+});
+
+test('imagem original chega ao adaptador visual como inlineData', async () => {
+  const original = geminiService.visionModel;
+  let parts;
+  geminiService.visionModel = { generateContent: async input => { parts = input; return { response: { text: () => '{}' } }; } };
+  try {
+    await geminiService.analyzeChartScreenshot({ image: 'data:image/png;base64,aGVsbG8=' });
+    assert.deepEqual(parts[1], { inlineData: { mimeType: 'image/png', data: 'aGVsbG8=' } });
+  } finally { geminiService.visionModel = original; }
+});
+
+test('JSON incompleto nao e apresentado como analise visual', async () => {
+  const original = geminiService.visionModel;
+  geminiService.visionModel = { generateContent: async () => ({ response: { text: () => '{}' } }) };
+  try {
+    const result = await geminiService.analyzeChartScreenshot({ image: 'data:image/png;base64,aGVsbG8=' });
+    assert.equal(result.available, false);
+    assert.equal(result.source, 'gemini_parse_error');
+  } finally { geminiService.visionModel = original; }
+});
 
 const unsafeModelOutput = {
   decision: 'COMPRAR',

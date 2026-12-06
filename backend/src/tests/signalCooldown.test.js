@@ -46,3 +46,25 @@ test('canPublishSignal still suppresses duplicate executable signals during cool
   assert.strictEqual(result.allowed, false);
   assert.match(result.reason, /Cooldown ativo/);
 });
+
+test('canPublishSignal keeps 5m and 15m cooldowns independent', () => {
+  resetSignalCooldowns();
+
+  markSignalPublished({
+    symbol: 'BTC/USDT',
+    rawSignal: 'LONG',
+    confidenceScore: 82,
+    signalStage: 'ENTRY',
+    executionTF: '15m'
+  });
+
+  const result = canPublishSignal({
+    symbol: 'BTC/USDT',
+    rawSignal: 'LONG',
+    confidenceScore: 82,
+    signalStage: 'ENTRY',
+    executionTF: '5m'
+  });
+
+  assert.strictEqual(result.allowed, true);
+});

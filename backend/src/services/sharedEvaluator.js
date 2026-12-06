@@ -62,23 +62,30 @@ export function classifyTradeType(signal = {}) {
   return 'unclassified';
 }
 
-export function evaluateFrozenPlan({
+function evaluateFrozenPlanPath({
   side,
   entry,
   stopLoss,
   takeProfits = [],
   futureCandles = [],
-  maxCandles = 288
+  maxCandles = 288,
+  entryFillPolicy = 'limit_touch_strict'
 } = {}) {
   const direction = normalizeReplaySignal(side);
-  const frozenEntry = num(entry);
-  const stop = num(stopLoss);
-  const targets = (takeProfits || []).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, 3);
+  const frozenEntry = typeof entry === 'boolean' ? 0 : num(entry);
+  const stop = typeof stopLoss === 'boolean' ? 0 : num(stopLoss);
+  const targets = Array.isArray(takeProfits) ? takeProfits.map(Number) : [];
   const invalid = [];
   if (direction !== 'LONG' && direction !== 'SHORT') invalid.push('SEM_DIRECAO');
   if (!(frozenEntry > 0)) invalid.push('SEM_ENTRADA');
   if (!(stop > 0)) invalid.push('SEM_STOP');
   if (!targets.length) invalid.push('SEM_TP');
+  if (targets.length > 3 || targets.some((target, index) => {
+    const previous = index === 0 ? frozenEntry : targets[index - 1];
+    return !Number.isFinite(target) || target <= 0 || typeof takeProfits[index] === 'boolean' ||
+      (direction === 'LONG' ? target <= previous : target >= previous);
+  })) invalid.push('TP_GEOMETRY_INVALID');
+  if (!['assume_filled', 'limit_touch_strict'].includes(entryFillPolicy)) invalid.push('ENTRY_FILL_POLICY_INVALID');
   if (direction === 'LONG' && stop >= frozenEntry) invalid.push('STOP_INVALIDO_LONG');
   if (direction === 'SHORT' && stop <= frozenEntry) invalid.push('STOP_INVALIDO_SHORT');
   if (invalid.length) {
@@ -104,18 +111,70 @@ export function evaluateFrozenPlan({
   let maxFavorableR = 0;
   let maxAdverseR = 0;
   let highestTarget = 0;
-  const horizon = futureCandles.slice(0, Math.max(1, Math.round(num(maxCandles, 288))));
+  const horizon = Array.isArray(futureCandles) ? futureCandles.slice(0, Math.max(1, Math.round(num(maxCandles, 288)))) : [];
+  if (horizon.some((candle, index) => {
+    const high = Number(candle?.high), low = Number(candle?.low);
+    const timestamp = candle?.openTime ?? candle?.time;
+    const previous = horizon[index - 1]?.openTime ?? horizon[index - 1]?.time;
+    return candle?.high == null || candle?.low == null || !Number.isFinite(high) || !Number.isFinite(low) || low <= 0 || high < low ||
+      (timestamp != null && (!Number.isFinite(Number(timestamp)) || (index > 0 && previous != null && Number(timestamp) <= Number(previous))));
+  })) return {
+    result: 'INVALID_DATA', entryFilled: false, targetHit: false, stopHit: false, targetLevel: '',
+    pnlR: null, maxFavorableR: 0, maxAdverseR: 0, invalidReason: 'INVALID_OR_UNORDERED_CANDLES'
+  };
+  const requireEntryTouch = String(entryFillPolicy).toLowerCase() === 'limit_touch_strict';
+  let entryFilled = !requireEntryTouch;
+  let entryFillTimestamp = entryFilled ? null : null;
 
   for (let i = 0; i < horizon.length; i += 1) {
     const candle = horizon[i];
     const high = num(candle.high);
     const low = num(candle.low);
+
+    if (!entryFilled) {
+      const entryTouched = low <= frozenEntry && high >= frozenEntry;
+      if (!entryTouched) {
+        const invalidated = direction === 'LONG'
+          ? low <= stop || high >= targets[0]
+          : high >= stop || low <= targets[0];
+        if (invalidated) return {
+          result: 'INVALIDATED_BEFORE_FILL', entryFilled: false, entryFillTimestamp: null,
+          targetHit: false, targetLevel: '', stopHit: false, candlesToResult: i + 1,
+          pnlR: 0, maxFavorableR: 0, maxAdverseR: 0, invalidReason: 'EXIT_TOUCHED_BEFORE_FILL'
+        };
+        continue;
+      }
+
+      entryFilled = true;
+      entryFillTimestamp = candle.openTime || candle.time || null;
+      const stopTouched = direction === 'LONG' ? low <= stop : high >= stop;
+      const targetTouched = targets.some(target => direction === 'LONG' ? high >= target : low <= target);
+      if (stopTouched || targetTouched) {
+        return {
+          result: 'ENTRY_AMBIGUOUS_SAME_CANDLE',
+          entryFilled,
+          entryFillTimestamp,
+          targetHit: false,
+          targetLevel: '',
+          stopHit: false,
+          candlesToResult: i + 1,
+          pnlR: 0,
+          potentialPnlR: 0,
+          maxFavorableR: 0,
+          maxAdverseR: 0,
+          invalidReason: 'ENTRY_AMBIGUOUS_SAME_CANDLE'
+        };
+      }
+      continue;
+    }
+
     const favorable = direction === 'LONG' ? high - frozenEntry : frozenEntry - low;
     const adverse = direction === 'LONG' ? frozenEntry - low : high - frozenEntry;
     maxFavorableR = Math.max(maxFavorableR, favorable / risk);
     maxAdverseR = Math.max(maxAdverseR, adverse / risk);
 
     const stopHit = direction === 'LONG' ? low <= stop : high >= stop;
+    const priorHighestTarget = highestTarget;
     let targetHitThisCandle = false;
     for (let targetIndex = highestTarget; targetIndex < targets.length; targetIndex += 1) {
       const target = targets[targetIndex];
@@ -127,12 +186,14 @@ export function evaluateFrozenPlan({
 
     if (stopHit && targetHitThisCandle) {
       return {
-        result: 'LOSS_SL_SAME_CANDLE',
-        targetHit: false,
-        targetLevel: '',
+        result: priorHighestTarget ? `WIN_TP${priorHighestTarget}_THEN_SL` : 'LOSS_SL_SAME_CANDLE',
+        entryFilled,
+        entryFillTimestamp,
+        targetHit: priorHighestTarget > 0,
+        targetLevel: priorHighestTarget ? `TP${priorHighestTarget}` : '',
         stopHit: true,
         candlesToResult: i + 1,
-        pnlR: -1,
+        pnlR: priorHighestTarget ? targetRewardR(priorHighestTarget - 1) : -1,
         potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
@@ -142,6 +203,8 @@ export function evaluateFrozenPlan({
     if (stopHit) {
       return {
         result: highestTarget > 0 ? `WIN_TP${highestTarget}_THEN_SL` : 'LOSS_SL',
+        entryFilled,
+        entryFillTimestamp,
         targetHit: highestTarget > 0,
         targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
         stopHit: true,
@@ -156,6 +219,8 @@ export function evaluateFrozenPlan({
     if (highestTarget >= targets.length) {
       return {
         result: `WIN_TP${highestTarget}`,
+        entryFilled,
+        entryFillTimestamp,
         targetHit: true,
         targetLevel: `TP${highestTarget}`,
         stopHit: false,
@@ -169,8 +234,27 @@ export function evaluateFrozenPlan({
     }
   }
 
+  if (!entryFilled) {
+    return {
+      result: 'NOT_FILLED',
+      entryFilled: false,
+      entryFillTimestamp: null,
+      targetHit: false,
+      targetLevel: '',
+      stopHit: false,
+      candlesToResult: horizon.length,
+      pnlR: 0,
+      potentialPnlR: 0,
+      maxFavorableR: 0,
+      maxAdverseR: 0,
+      invalidReason: ''
+    };
+  }
+
   return {
     result: highestTarget > 0 ? `WIN_TP${highestTarget}_EXPIRED` : 'EXPIRED',
+    entryFilled,
+    entryFillTimestamp,
     targetHit: highestTarget > 0,
     targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
     stopHit: false,
@@ -180,5 +264,21 @@ export function evaluateFrozenPlan({
     maxFavorableR,
     maxAdverseR,
     invalidReason: ''
+  };
+}
+
+// This evaluator observes a frozen price path, not fills, partial management or account PnL.
+export function evaluateFrozenPlan(options = {}) {
+  const result = evaluateFrozenPlanPath(options);
+  return {
+    ...result,
+    measurementVersion: 'frozen-path-v3',
+    measurementKind: 'PRICE_PATH_OBSERVATION',
+    entryFillPolicy: options.entryFillPolicy ?? 'limit_touch_strict',
+    entryFilled: result.entryFilled ?? false,
+    pathReturnR: result.pnlR,
+    pnlR: null,
+    realizedPnlR: null,
+    pnlUnavailableReason: 'NO_EXECUTION_MANAGEMENT_AND_COST_MODEL'
   };
 }

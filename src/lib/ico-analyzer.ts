@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { LucideIcon } from "lucide-react";
 
 
@@ -11,6 +10,7 @@ export type ICOLinks = {
 };
 
 export type ICOSecurity = {
+  historyStatus?: "UNAVAILABLE";
   audited: boolean;
   auditorList: string[]; // e.g. "Certik", "Hacken"
   auditLinks?: Record<string, string>; // e.g. { "Certik": "https://..." }
@@ -18,6 +18,20 @@ export type ICOSecurity = {
   rugPullRisk: "CRÍTICO" | "ALTO" | "MÉDIO" | "BAIXO" | "DESCONHECIDO";
   anomaliesFound: string[];
   contractRisks?: string[];
+  goPlusData?: {
+    isScam: boolean | null;
+    isHoneypot: boolean | null;
+    buyTax: number | null;
+    sellTax: number | null;
+    cannotSellAll: boolean | null;
+    isOpenSource: boolean | null;
+    ownershipRenounced: boolean | null;
+    hasMint: boolean | null;
+    slippageModifiable: boolean | null;
+    isProxy: boolean | null;
+    transferable: boolean | null;
+    lpLocked: boolean | null;
+  } | null;
 };
 
 export type ICOEvidenceStatus = 'verified' | 'present' | 'weak' | 'missing' | 'suspicious';
@@ -84,16 +98,16 @@ export interface ICOInstitutionalData {
     community: number;
     treasury: number;
     liquidity: number;
-  };
+  } | null;
   unlockTimeline: Array<{
     date: string;
     event: string;
     percent: number;
   }>;
   socialHeatmap: {
-    twitterVolume: number;
-    sentiment: 'Bullish' | 'Bearish' | 'Neutral';
-    botActivity: 'High (Suspicious)' | 'Normal';
+    twitterVolume: number | null;
+    sentiment: 'Bullish' | 'Bearish' | 'Neutral' | 'Unavailable';
+    botActivity: 'High (Suspicious)' | 'Normal' | 'Unavailable';
   };
 }
 

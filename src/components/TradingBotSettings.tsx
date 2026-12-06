@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Bot, Shield, Zap, Globe, Key, Lock, 
   TrendingUp, Activity, Clock, X, AlertTriangle,
-  Brain, RefreshCw, Undo2, Award, Cpu, CheckCircle2, Play
+  Brain, RefreshCw, Undo2, Award, Cpu, CheckCircle2, Play, Send
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,20 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { authFetch } from '@/lib/exchange-hub-api';
+import { getUserFacingErrorMessage } from '@/lib/public-messages';
+import { TelegramDestinationsSettings } from '@/components/TelegramDestinationsSettings';
+
+interface BrainStatus {
+  enabled?: boolean;
+  familyMultipliers?: Record<string, number>;
+  familyCaps?: Record<string, number>;
+  metrics?: {
+    sandboxWinRate?: number;
+    sandboxProfitFactor?: number;
+    sandboxTotalTrades?: number;
+    lastOptimizationAt?: number | string;
+  };
+}
 
 export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (active: boolean) => void }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -44,8 +58,8 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
   const [modifySlTpAuto, setModifySlTpAuto] = useState<boolean>(true);
 
   // Cérebro Adaptativo (IA - Fase 5)
-  const [activeTab, setActiveTab] = useState<'settings' | 'brain'>('settings');
-  const [brainStatus, setBrainStatus] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<'settings' | 'brain' | 'telegram'>('settings');
+  const [brainStatus, setBrainStatus] = useState<BrainStatus | null>(null);
   const [isBrainLoading, setIsBrainLoading] = useState(false);
   const [isTriggeringBrain, setIsTriggeringBrain] = useState(false);
   const [isResettingBrain, setIsResettingBrain] = useState(false);
@@ -84,10 +98,10 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
             if (val === 'all' || val === 'todas' || val === 'todos') {
               setActiveExchanges(['binance', 'bybit', 'okx']);
             } else if (Array.isArray(val)) {
-              setActiveExchanges(val.map((v: any) => String(v).toLowerCase().trim()));
+              setActiveExchanges(val.map((v: unknown) => String(v).toLowerCase().trim()));
             } else if (typeof val === 'string') {
               if (val.includes(',')) {
-                setActiveExchanges(val.split(',').map((v: any) => v.toLowerCase().trim()).filter(Boolean));
+                setActiveExchanges(val.split(',').map((v) => v.toLowerCase().trim()).filter(Boolean));
               } else {
                 setActiveExchanges([val.toLowerCase().trim()]);
               }
@@ -95,7 +109,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           }
 
           if (statusData.tradingProfile) {
-            setTradingProfile(statusData.tradingProfile.toUpperCase() as any);
+            setTradingProfile(statusData.tradingProfile.toUpperCase() as typeof tradingProfile);
           }
           if (statusData.modifySlTpAuto !== undefined) {
             setModifySlTpAuto(statusData.modifySlTpAuto === true || statusData.modifySlTpAuto === 'true');
@@ -258,7 +272,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
       }
     } catch (e) {
       setIsBotActive(originalState);
-      toast.error(e instanceof Error ? e.message : "Erro ao alterar status do bot. Verifique sua conexão.");
+      toast.error(getUserFacingErrorMessage(e, "Não foi possível alterar o estado do bot. Confira a conexão e tente novamente."));
     } finally {
       setIsPending(false);
     }
@@ -301,13 +315,19 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
       if (data.success) {
         localStorage.setItem('alpha_bot_mode', tradingMode);
         localStorage.setItem('alpha_bot_risk', riskPerTrade.toString());
-        toast.success(`Parâmetros aplicados com sucesso! Modo ${tradingMode} ativo.`);
+        if (data.syncQueued) {
+          toast.info('Sincronizacao da exchange iniciada.', {
+            description: 'Os parâmetros foram salvos. Verifique a conexão da exchange antes de ativar o bot.'
+          });
+        } else {
+          toast.success(`Parâmetros aplicados com sucesso! Modo ${tradingMode} ativo.`);
+        }
         setIsOpen(false);
       } else {
-        toast.error(data.error || "Erro ao salvar configurações.");
+        toast.error(getUserFacingErrorMessage(data.error || data.message, "Não foi possível salvar as configurações. Confira os dados e tente novamente."));
       }
     } catch (err) {
-      toast.error("Erro ao sincronizar configurações.");
+      toast.error(getUserFacingErrorMessage(err, "Não foi possível sincronizar as configurações. Confira a conexão e tente novamente."));
     }
   };
 
@@ -356,7 +376,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
         </button>
       </DialogTrigger>
 
-      <DialogContent className="p-0 border-none bg-transparent shadow-none max-w-3xl w-[95vw] h-auto overflow-visible focus:outline-none [&>button]:hidden">
+      <DialogContent className="p-0 border-none bg-transparent shadow-none max-w-5xl w-[95vw] h-auto overflow-visible focus:outline-none [&>button]:hidden">
         <div className="bg-[#0D1117] border border-white/10 rounded-[2.5rem] shadow-[0_0_100px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col max-h-[90vh]">
           
           {/* Header Fixo com Switch Ligar/Desligar */}
@@ -393,7 +413,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                 />
               </div>
 
-              <button 
+              <button
                 onClick={() => setIsOpen(false)}
                 className="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 text-white/40 hover:text-white flex items-center justify-center transition-all border border-white/5"
               >
@@ -406,7 +426,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-6 custom-scrollbar">
             
             {/* Abas de Navegação Premium */}
-            <div className="grid grid-cols-2 gap-2 p-1 bg-black/60 rounded-2xl border border-white/5 mb-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1 bg-black/60 rounded-2xl border border-white/5 mb-2">
               <button 
                 onClick={() => setActiveTab('settings')}
                 className={cn(
@@ -417,6 +437,17 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                 )}
               >
                 <Shield size={12} /> Parâmetros de Risco
+              </button>
+              <button
+                onClick={() => setActiveTab('telegram')}
+                className={cn(
+                  "py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2",
+                  activeTab === 'telegram'
+                    ? "bg-[var(--ads-gold)] text-black shadow-xl border border-[var(--ads-gold)]"
+                    : "text-white/30 hover:text-white/50 hover:bg-white/[0.02]"
+                )}
+              >
+                <Send size={12} /> Destinos Telegram
               </button>
               <button 
                 onClick={() => setActiveTab('brain')}
@@ -438,7 +469,9 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
               </button>
             </div>
 
-            {activeTab === 'settings' ? (
+            {activeTab === 'telegram' ? (
+              <TelegramDestinationsSettings />
+            ) : activeTab === 'settings' ? (
               <div className="space-y-6">
                 {/* Estratégia de Varredura */}
                 <div className="space-y-4 p-5 rounded-[2rem] bg-primary/5 border border-primary/20">
@@ -917,16 +950,18 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                 <div className="pt-4 border-t border-white/5">
                   <Button 
                     onClick={async () => {
-                      if (!confirm('⚠️ ATENÇÃO: Isso vai FECHAR todas as posições abertas, CANCELAR todas as ordens e DESLIGAR o bot.\n\nTem certeza?')) return;
+                      if (!confirm('Pausar o bot e solicitar o fechamento das posições REAL de futuros globais rastreadas pelo Nexus? Posições não rastreadas e contas pessoais não estão incluídas.')) return;
                       setIsKillSwitchPending(true);
                       try {
                         const res = await authFetch('/api/bot/emergency-close-all', { method: 'POST' });
                         const data = await res.json();
-                        if (data.success) {
+                        if (data.botPaused === true) {
                           setIsBotActive(false);
                           onStatusChange?.(false);
-                          toast.error(`🚨 KILL SWITCH ATIVADO`, {
-                            description: `${data.positionsClosed} posições fechadas, ${data.ordersCancelled} símbolos limpos, ${data.tradesMarked} trades marcados.`,
+                        }
+                        if (data.scope === 'TRACKED_GLOBAL_FUTURES_ONLY') {
+                          toast.error(data.success ? 'Fechamento coordenado concluído' : 'Fechamento não confirmado para todas as posições rastreadas', {
+                            description: `${data.positionsClosed} zeradas, ${data.unresolved} pendentes. Posições não rastreadas não foram verificadas.`,
                             duration: 10000,
                           });
                         } else {
@@ -943,10 +978,10 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                     className="w-full h-12 rounded-2xl bg-red-600/20 border border-red-500/40 text-red-400 font-black uppercase tracking-widest hover:bg-red-600/40 hover:text-red-300 transition-all flex items-center justify-center gap-2"
                   >
                     <AlertTriangle size={16} />
-                    {isKillSwitchPending ? 'Fechando posições...' : 'Fechar Todos os Trades (Kill Switch)'}
+                    {isKillSwitchPending ? 'Verificando posições...' : 'Fechamento de emergência'}
                   </Button>
                   <p className="text-[8px] text-red-400/40 text-center mt-1 italic">
-                    Fecha todas as posições na exchange, cancela ordens e desliga o bot.
+                    Somente futuros globais rastreados pelo Nexus.
                   </p>
                 </div>
               </div>

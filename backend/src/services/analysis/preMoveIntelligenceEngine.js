@@ -9,11 +9,14 @@ import {
   calcVWAP
 } from './indicators.js';
 
+import { usableCvdEvidence } from './cvdEvidence.js';
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round1 = value => Number(Number(value || 0).toFixed(1));
 const round2 = value => Number(Number(value || 0).toFixed(2));
 
 function num(value, fallback = 0) {
+  if (value == null || typeof value === 'boolean' || typeof value === 'object' || (typeof value === 'string' && !value.trim())) return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -149,9 +152,9 @@ function buildFrame(klines = []) {
     atrPct,
     atrPercentile,
     bbBandwidth: bb?.bandwidth ?? null,
-    adx: num(adx?.value, 0),
-    adxPrev: num(adx?.prevValue, 0),
-    adxRising: num(adx?.value, 0) > num(adx?.prevValue, 0),
+    adx: num(adx?.value, null),
+    adxPrev: num(adx?.prevValue, null),
+    adxRising: Number.isFinite(adx?.value) && Number.isFinite(adx?.prevValue) && adx.value > adx.prevValue,
     vwap: vwapValue,
     distanceFromVWAPPct: vwapValue ? ((last.close - vwapValue) / vwapValue) * 100 : null,
     distanceFromEMA21Atr: atr > 0 && ema21 > 0 ? Math.abs(last.close - ema21) / atr : null,
@@ -193,7 +196,8 @@ function detectDivergence(frame, direction) {
   return { detected: false, direction: 'NEUTRAL', strength: 0 };
 }
 
-function detectCvdDivergence(realCvd, direction, priceChange20) {
+function detectCvdDivergence(realCvd, direction, priceChange20, now) {
+  realCvd = usableCvdEvidence(realCvd, { now });
   if (!realCvd) return null;
   const delta = num(realCvd.delta ?? realCvd.cvdChange ?? realCvd.change, 0);
   const absorption = String(realCvd.absorption || '').toUpperCase();
@@ -222,10 +226,10 @@ function classifyPullbackOrExhaustion({
   const pullbackToValue = num(frame.distanceFromEMA21Atr, 99) <= 0.9 || Math.abs(num(frame.distanceFromVWAPPct, 99)) <= 0.8;
   const volumeCooling = frame.volumeRatio <= 1.05;
   const rsiNeutral = bullish ? frame.rsi >= 42 && frame.rsi <= 62 : frame.rsi >= 38 && frame.rsi <= 58;
-  const macdNotAgainst = bullish ? frame.macdHistogram >= -Math.abs(frame.macdHistogram || 0) * 0.2 : frame.macdHistogram <= Math.abs(frame.macdHistogram || 0) * 0.2;
+  const macdNotAgainst = Number.isFinite(frame.macdHistogram) && (bullish ? frame.macdHistogram >= -Math.abs(frame.macdHistogram) * 0.2 : frame.macdHistogram <= Math.abs(frame.macdHistogram) * 0.2);
   const wickAgainst = bullish ? frame.read.upperWickRatio >= 0.45 : frame.read.lowerWickRatio >= 0.45;
   const farFromValue = num(frame.distanceFromEMA21Atr, 0) >= 2.0 || Math.abs(num(frame.distanceFromVWAPPct, 0)) >= 2.2;
-  const rsiExtreme = bullish ? frame.rsi >= 74 : frame.rsi <= 26;
+  const rsiExtreme = Number.isFinite(frame.rsi) && (bullish ? frame.rsi >= 74 : frame.rsi <= 26);
   const volumeNoProgress = frame.volumeRatio >= 1.65 && frame.read.bodyRatio <= 0.36;
   const diverging = rsiDivergence?.detected || cvdDivergence?.detected || (bullish ? frame.obvSlope < 0 : frame.obvSlope > 0);
   const oppositeCandle = frame.read.direction === (bullish ? 'SHORT' : 'LONG') && frame.read.bodyRatio >= 0.42;
@@ -295,22 +299,25 @@ export function analyzePreMoveIntelligence({
     direction: directionBias,
     slope: round2(primary.obvSlope)
   };
-  const cvdDivergence = detectCvdDivergence(realCvd, directionBias, primary.change20);
+  const cvdDivergence = detectCvdDivergence(realCvd, directionBias, primary.change20, options.asOfTime ?? Date.now());
   const farFromValue = num(primary.distanceFromEMA21Atr, 0) >= 2.0 || Math.abs(num(primary.distanceFromVWAPPct, 0)) >= 2.2;
   const veryExtended = Math.abs(primary.change20) >= 10 || Math.abs(primary.change12) >= 6 || Math.abs(primary.change6) >= 4.5 || farFromValue;
   const displacement = primary.read.bodyRatio >= 0.52 && primary.volumeRatio >= 1.15 && Math.abs(primary.change6) >= 0.45;
-  const rsiExtreme = directionBias === 'LONG' ? primary.rsi >= 74 : directionBias === 'SHORT' ? primary.rsi <= 26 : primary.rsi >= 74 || primary.rsi <= 26;
+  const rsiExtreme = Number.isFinite(primary.rsi) && (directionBias === 'LONG' ? primary.rsi >= 74 : directionBias === 'SHORT' ? primary.rsi <= 26 : primary.rsi >= 74 || primary.rsi <= 26);
   const wickAgainst = directionBias === 'LONG' ? primary.read.upperWickRatio >= 0.45 : directionBias === 'SHORT' ? primary.read.lowerWickRatio >= 0.45 : Math.max(primary.read.upperWickRatio, primary.read.lowerWickRatio) >= 0.45;
   const volumeClimaxNoProgress = primary.volumeRatio >= 1.7 && primary.read.bodyRatio <= 0.38;
   const stageExhaustion = reversalContext?.isWeakening === true ||
     num(reversalContext?.exhaustionLevel, 0) >= 0.6 ||
     num(reversalContext?.absorptionLevel, 0) >= 0.6;
-  const sweepAligned = Array.isArray(stage2?.sweeps) && stage2.sweeps.length > 0;
+  const sweeps = Array.isArray(stage2.sweeps) ? stage2.sweeps : [];
+  const expectedSweepType = directionBias === 'LONG' ? 'BULLISH_SWEEP'
+    : directionBias === 'SHORT' ? 'BEARISH_SWEEP' : null;
+  const sweepAligned = expectedSweepType !== null && sweeps.some(sweep => sweep?.type === expectedSweepType);
   const choch = stage1.choch === true;
   const reclaimValue = directionBias === 'LONG'
-    ? primary.close >= primary.ema21 || num(primary.distanceFromVWAPPct, 0) >= 0
+    ? (Number.isFinite(primary.ema21) && primary.close >= primary.ema21) || (Number.isFinite(primary.distanceFromVWAPPct) && primary.distanceFromVWAPPct >= 0)
     : directionBias === 'SHORT'
-      ? primary.close <= primary.ema21 || num(primary.distanceFromVWAPPct, 0) <= 0
+      ? (Number.isFinite(primary.ema21) && primary.close <= primary.ema21) || (Number.isFinite(primary.distanceFromVWAPPct) && primary.distanceFromVWAPPct <= 0)
       : false;
   const oiChangePct = num(derivatives?.oiChangePct ?? derivatives?.openInterestChangePct, 0);
   const oiWaking = oiChangePct >= 0.3;
@@ -342,7 +349,7 @@ export function analyzePreMoveIntelligence({
     (earlyPreExplosion ? 12 : 0) +
     (volumeWakeUp ? 18 : 0) +
     (macdSlopeShift ? 14 : 0) +
-    (primary.adx < 24 ? 8 : 0) +
+    (Number.isFinite(primary.adx) && primary.adx < 24 ? 8 : 0) +
     (oiWaking ? 8 : 0) +
     (!veryExtended ? 14 : -18),
     0,
@@ -440,12 +447,12 @@ export function analyzePreMoveIntelligence({
       obvDivergence,
       cvdDivergence,
       wickAbsorption: { detected: wickAgainst, upperWickRatio: round2(primary.read.upperWickRatio), lowerWickRatio: round2(primary.read.lowerWickRatio) },
-      failedBreakout: { detected: sweepAligned && wickAgainst, sweeps: Array.isArray(stage2?.sweeps) ? stage2.sweeps.length : 0 },
-      liquiditySweep: { detected: sweepAligned, sweeps: Array.isArray(stage2?.sweeps) ? stage2.sweeps.length : 0 },
+      failedBreakout: { detected: sweepAligned && wickAgainst, sweeps: sweeps.length },
+      liquiditySweep: { detected: sweepAligned, sweeps: sweeps.length },
       rangePressure: { detected: rangePressure, position: round1(primary.rangePosition * 100), higherLows: primary.higherLows, lowerHighs: primary.lowerHighs },
       distanceFromVWAP: { pct: primary.distanceFromVWAPPct == null ? null : round2(primary.distanceFromVWAPPct), controlled: Math.abs(num(primary.distanceFromVWAPPct, 99)) <= 1.2 },
       distanceFromEMA21: { pct: primary.distanceFromEMA21Pct == null ? null : round2(primary.distanceFromEMA21Pct), atr: primary.distanceFromEMA21Atr == null ? null : round2(primary.distanceFromEMA21Atr), controlled: num(primary.distanceFromEMA21Atr, 99) <= 1.2 },
-      adxState: { value: round1(primary.adx), previous: round1(primary.adxPrev), rising: primary.adxRising },
+      adxState: { value: primary.adx == null ? null : round1(primary.adx), previous: primary.adxPrev == null ? null : round1(primary.adxPrev), rising: primary.adxRising },
       bollingerBandwidth: { value: primary.bbBandwidth == null ? null : round2(primary.bbBandwidth), compressed: num(primary.bbBandwidth, 99) <= 2.4 },
       atrPercentile: { value: primary.atrPercentile == null ? null : round2(primary.atrPercentile), compressed: num(primary.atrPercentile, 1) <= 0.28 }
     },

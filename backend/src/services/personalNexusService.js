@@ -8,29 +8,12 @@ import {
   isCredentialVaultConfigured
 } from '../utils/credentialVault.js';
 import logger from '../utils/logger.js';
+import { getPersonalSpotExecutionReadiness, getPersonalSpotRolloutConfig } from './personalSpotExecutionService.js';
+import { isObservationOnly } from './exchange/observationExecutionLock.js';
 
 const SAFE_STATUS_NOTE = 'Execucao real bloqueada ate o executor e o Risk Guard serem isolados por usuario.';
 const PUBLIC_MARKET_TYPE = 'spot';
 const PUBLIC_EXCHANGE_LABEL = 'Binance Spot';
-
-function spotExecutionReadiness(account = null) {
-  return {
-    marketType: PUBLIC_MARKET_TYPE,
-    ready: false,
-    canAnalyze: true,
-    canConnectExchange: true,
-    canExecuteRealOrders: false,
-    reason: SAFE_STATUS_NOTE,
-    missing: [
-      'Executor Spot isolado por usuario',
-      'Stop/TP Spot com OCO ou monitor virtual persistente',
-      'Risk Guard diario/semanal por usuario',
-      'Auditoria de ordens por usuario',
-      'Reconciliacao de saldo/posicao Spot por usuario'
-    ],
-    accountConnected: account?.connectionStatus === 'CONNECTED'
-  };
-}
 
 function tenantId(userId) {
   const normalized = String(userId || '').trim();
@@ -64,9 +47,11 @@ function safeAccount(account, balance = null) {
 
 function safeSettings(settings) {
   return {
-    enabled: settings.enabled,
-    mode: 'PAPER',
-    realExecutionEnabled: false,
+    enabled: isObservationOnly() ? false : settings.enabled,
+    configuredEnabled: settings.enabled,
+    mode: settings.mode,
+    realExecutionEnabled: !isObservationOnly() && settings.realExecutionEnabled === true,
+    configuredRealExecutionEnabled: settings.realExecutionEnabled === true,
     tradingProfile: settings.tradingProfile,
     riskConfig: settings.riskConfig,
     updatedAt: settings.updatedAt
@@ -82,10 +67,6 @@ export async function getOrCreatePersonalSettings(userId) {
         enabled: false,
         mode: 'PAPER',
         realExecutionEnabled: false
-      },
-      $set: {
-        mode: 'PAPER',
-        realExecutionEnabled: false
       }
     },
     { new: true, upsert: true, setDefaultsOnInsert: true }
@@ -97,12 +78,12 @@ export async function getPersonalNexusDashboard(userId) {
   const [settings, account, openTrades, closedTrades] = await Promise.all([
     getOrCreatePersonalSettings(id),
     UserExchangeAccount.findOne({ userId: id, exchangeId: 'binance' }),
-    Trade.countDocuments({ userId: id, status: { $in: ['OPEN', 'PENDING'] } }),
-    Trade.countDocuments({ userId: id, status: 'CLOSED' })
+    Trade.countDocuments({ userId: id, executionScope: 'PERSONAL_REAL', marketType: PUBLIC_MARKET_TYPE, status: { $in: ['OPEN', 'PENDING'] } }),
+    Trade.countDocuments({ userId: id, executionScope: 'PERSONAL_REAL', marketType: PUBLIC_MARKET_TYPE, status: 'CLOSED' })
   ]);
 
   let balance = null;
-  if (account && account.hasCredentials && account.connectionStatus === 'CONNECTED') {
+  if (!isObservationOnly() && account && account.hasCredentials && account.connectionStatus === 'CONNECTED') {
     try {
       const accountWithKeys = await UserExchangeAccount.findOne({ userId: id, exchangeId: 'binance' }).select('+encryptedApiKey +encryptedSecret');
       if (accountWithKeys && accountWithKeys.encryptedApiKey && accountWithKeys.encryptedSecret) {
@@ -123,15 +104,23 @@ export async function getPersonalNexusDashboard(userId) {
     }
   }
 
+  const executionReadiness = getPersonalSpotExecutionReadiness(account, id);
+  const rollout = getPersonalSpotRolloutConfig();
+
   return {
-    phase: 'PAPER_FOUNDATION',
+    phase: executionReadiness.canExecuteRealOrders ? 'PERSONAL_SPOT_READY_TO_ARM' : 'PAPER_FOUNDATION',
     credentialStorageReady: isCredentialVaultConfigured(),
-    realExecutionAvailable: false,
-    statusNote: SAFE_STATUS_NOTE,
-    executionReadiness: spotExecutionReadiness(account),
+    realExecutionAvailable: executionReadiness.canExecuteRealOrders,
+    statusNote: executionReadiness.reason || SAFE_STATUS_NOTE,
+    executionReadiness,
     settings: safeSettings(settings),
     account: safeAccount(account, balance),
-    activity: { openTrades, closedTrades }
+    activity: {
+      openTrades,
+      closedTrades,
+      validationTargetTrades: rollout.validationTargetTrades,
+      validationComplete: closedTrades >= rollout.validationTargetTrades
+    }
   };
 }
 
@@ -140,7 +129,7 @@ export async function updatePersonalNexusSettings(userId, input = {}) {
     input.realExecutionEnabled === true ||
     (input.mode && String(input.mode).toUpperCase() !== 'PAPER')
   ) {
-    const error = new Error(SAFE_STATUS_NOTE);
+    const error = new Error('Use o armamento administrativo da conta pessoal para habilitar execucao real.');
     error.code = 'REAL_EXECUTION_NOT_READY';
     throw error;
   }
@@ -152,8 +141,8 @@ export async function updatePersonalNexusSettings(userId, input = {}) {
     : existing.tradingProfile;
 
   existing.enabled = input.enabled === undefined ? existing.enabled : input.enabled === true;
-  existing.mode = 'PAPER';
-  existing.realExecutionEnabled = false;
+  // The regular settings endpoint must never arm real execution.
+  if (existing.realExecutionEnabled !== true) existing.mode = 'PAPER';
   existing.tradingProfile = profile;
   existing.riskConfig = {
     riskPerTradePct: boundedNumber(riskInput.riskPerTradePct, existing.riskConfig.riskPerTradePct, 0.1, 2),
@@ -237,13 +226,22 @@ export async function testPersonalBinanceConnection(userId) {
     );
     await adapter.initialize();
     const bal = await adapter.ccxt.fetchBalance();
+    const permissions = adapter.ccxt.has?.fetchPermissions
+      ? await adapter.ccxt.fetchPermissions()
+      : [];
+    const spotPermission = (permissions || []).some(permission => String(permission).toUpperCase() === 'SPOT');
+    if (!spotPermission) {
+      const error = new Error('A chave da Binance nao possui permissao Spot para negociar.');
+      error.code = 'BINANCE_SPOT_PERMISSION_REQUIRED';
+      throw error;
+    }
 
     account.connectionStatus = 'CONNECTED';
     account.permissionsVerified = true;
     account.verifiedAt = new Date();
     account.label = PUBLIC_EXCHANGE_LABEL;
     account.marketType = PUBLIC_MARKET_TYPE;
-    account.verificationMessage = 'Acesso de leitura em Spot validado.';
+    account.verificationMessage = 'Acesso Spot e permissao de negociacao validados.';
     account.lastError = '';
     await account.save();
 

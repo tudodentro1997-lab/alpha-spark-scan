@@ -53,6 +53,15 @@ describe('Overview Opportunities Controller', () => {
               targets: [150]
             }
           }
+        },
+        {
+          _id: '60c72b2f9b1d8b2e88a88889',
+          symbol: 'ADA/USDT',
+          signal: 'NO_TRADE',
+          score100: 99,
+          qualityLabel: 'Aguardando confirmação',
+          timeframe: '15m',
+          createdAt: new Date()
         }
       ])
     });
@@ -96,6 +105,7 @@ describe('Overview Opportunities Controller', () => {
       assert.equal(solOp.source, 'NEXUS_RADAR');
       assert.equal(solOp.isUnlocked, false);
       assert.equal(solOp.entry, undefined);
+      assert.equal(ops.some(o => o.market === 'ADA/USDT'), false, 'Radar sem direção validada não deve aparecer como compra ou venda');
     } finally {
       Settings.findOne = originalSettingsFindOne;
       Radar.find = originalRadarFind;

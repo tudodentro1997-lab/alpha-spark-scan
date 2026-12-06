@@ -19,6 +19,9 @@ const JWT_SECRET = "alpha-spark-secret-v1"; // In production: env variable on se
 export interface User {
   id: string;
   nome: string;
+  displayName?: string;
+  name?: string;
+  activeSegment?: string;
   email: string;
   senhaHash: string;
   salt: string;
@@ -30,6 +33,7 @@ export interface User {
   autoSignalsEnabled?: boolean;
   alphaRadarEnabled?: boolean;
   onboardingCompleted?: boolean;
+  isAdmin?: boolean;
 }
 
 export type PublicUser = Omit<User, "senhaHash" | "salt">;

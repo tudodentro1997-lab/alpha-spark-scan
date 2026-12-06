@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireAuth } from '../middlewares/auth.js';
+import { requireAdmin, requireAuth } from '../middlewares/auth.js';
 import { exchangeCredentialLimiter } from '../middlewares/rateLimiter.js';
 import {
   getPersonalNexusDashboard,
@@ -9,24 +9,28 @@ import {
   testPersonalBinanceConnection,
   updatePersonalNexusSettings
 } from '../services/personalNexusService.js';
+import { armPersonalSpotExecution, disarmPersonalSpotExecution } from '../services/personalSpotExecutionService.js';
 
 const router = express.Router();
 
 router.use(requireAuth);
 
 function errorResponse(res, error) {
-  const statuses = {
-    CREDENTIAL_VAULT_NOT_CONFIGURED: 503,
-    INVALID_CREDENTIALS: 400,
-    ACCOUNT_NOT_CONNECTED: 400,
-    BINANCE_CONNECTION_FAILED: 400,
-    REAL_EXECUTION_NOT_READY: 409
+  const publicErrors = {
+    CREDENTIAL_VAULT_NOT_CONFIGURED: { status: 503, message: 'A conexão pessoal com a corretora está temporariamente indisponível.' },
+    INVALID_CREDENTIALS: { status: 400, message: 'Confira as chaves informadas para a conta Spot.' },
+    ACCOUNT_NOT_CONNECTED: { status: 400, message: 'Conecte uma conta antes de testar o acesso.' },
+    BINANCE_CONNECTION_FAILED: { status: 400, message: 'Não foi possível validar a conexão agora. Confira as permissões e tente novamente.' },
+    BINANCE_SPOT_PERMISSION_REQUIRED: { status: 400, message: 'A chave precisa ter permissão de leitura da conta Spot.' },
+    REAL_EXECUTION_NOT_READY: { status: 409, message: 'A execução real não está liberada para esta conta.' },
+    PERSONAL_SPOT_NOT_READY: { status: 409, message: 'A conta ainda não atende aos requisitos para execução Spot.' }
   };
+  const known = publicErrors[error?.code];
 
-  return res.status(statuses[error.code] || 500).json({
+  return res.status(known?.status || 500).json({
     success: false,
-    error: error.code || 'PERSONAL_NEXUS_ERROR',
-    message: error.message
+    error: known ? error.code : 'PERSONAL_NEXUS_ERROR',
+    message: known?.message || 'Não foi possível concluir a solicitação agora. Tente novamente.'
   });
 }
 
@@ -48,7 +52,28 @@ router.patch('/settings', async (req, res) => {
   }
 });
 
-router.post('/exchanges/binance', exchangeCredentialLimiter, async (req, res) => {
+// Real Spot execution can only be armed by the server-configured owner and an
+// authenticated admin. It is intentionally separate from normal preferences.
+router.post('/spot/arm', requireAdmin, async (req, res) => {
+  try {
+    const settings = await armPersonalSpotExecution(req.user.uid);
+    if (settings?.error === 'OBSERVATION_ONLY') return res.status(403).json(settings);
+    res.json({ success: true, data: { enabled: settings.enabled, mode: settings.mode, realExecutionEnabled: settings.realExecutionEnabled } });
+  } catch (error) {
+    errorResponse(res, error);
+  }
+});
+
+router.post('/spot/disarm', requireAdmin, async (req, res) => {
+  try {
+    const settings = await disarmPersonalSpotExecution(req.user.uid);
+    res.json({ success: true, data: { enabled: settings.enabled, mode: settings.mode, realExecutionEnabled: settings.realExecutionEnabled } });
+  } catch (error) {
+    errorResponse(res, error);
+  }
+});
+
+router.post('/exchanges/binance', exchangeCredentialLimiter, requireAdmin, async (req, res) => {
   try {
     const account = await savePersonalBinanceCredentials(req.user.uid, req.body);
     res.json({ success: true, data: account });
@@ -57,7 +82,7 @@ router.post('/exchanges/binance', exchangeCredentialLimiter, async (req, res) =>
   }
 });
 
-router.post('/exchanges/binance/test', exchangeCredentialLimiter, async (req, res) => {
+router.post('/exchanges/binance/test', exchangeCredentialLimiter, requireAdmin, async (req, res) => {
   try {
     const account = await testPersonalBinanceConnection(req.user.uid);
     res.json({ success: true, data: account });

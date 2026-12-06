@@ -2,6 +2,14 @@ import { Settings } from '../../models/Settings.js';
 
 export const ANDROS_INTELLIGENT_TIMEFRAMES = ['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'];
 
+export const ANDROS_HISTORY_VERSIONS = Object.freeze({
+  snapshotSchema: 'ANDROS_SNAPSHOT_V2',
+  observationSchema: 'ANDROS_OBSERVATION_V2',
+  outcomePolicy: 'MARKET_THRESHOLD_5_CLOSED_CANDLES_V2',
+  timelineSchema: 'ANDROS_TIMELINE_V2',
+  indicatorSet: 'ANALYSIS_INDICATORS_V1'
+});
+
 export const ANDROS_INTELLIGENT_FIXED_ASSETS = Object.freeze({
   crypto: [
     'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',

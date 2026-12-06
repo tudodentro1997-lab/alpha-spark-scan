@@ -1,5 +1,10 @@
 import logger from '../../utils/logger.js';
 
+const positive = value => (typeof value === 'number' || typeof value === 'string') &&
+  Number.isFinite(Number(value)) && Number(value) > 0;
+const opposite = side => side === 'buy' ? 'sell' : 'buy';
+const copyOrder = order => ({ ...order, ...(order.fee ? { fee: { ...order.fee } } : {}) });
+
 /**
  * ═══════════════════════════════════════════════════════
  *   PAPER EXCHANGE ADAPTER (DECORATOR) — Nexus
@@ -7,11 +12,31 @@ import logger from '../../utils/logger.js';
  * ═══════════════════════════════════════════════════════
  */
 export class PaperExchangeAdapter {
-  constructor(realAdapter) {
+  constructor(realAdapter, { researchTransport = null } = {}) {
     this.realAdapter = realAdapter;
     this.exchangeId = realAdapter.exchangeId;
     this.isPaper = true;
-    this.ccxt = this.createPaperCcxtFacade(realAdapter?.ccxt);
+    if (researchTransport && (researchTransport.isPaper !== true || researchTransport.marketType !== 'futures-linear-usdt-oneway')) throw new Error('PAPER_RESEARCH_TRANSPORT_INVALID');
+    this.researchTransport = researchTransport;
+    this.positions = new Map();
+    this.orders = new Map();
+    this.clientOrderIds = new Map();
+    this.paperSequence = 0;
+    this.paperSession = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    this.ccxt = researchTransport ? this.createResearchCcxtFacade(researchTransport) : this.createPaperCcxtFacade(realAdapter?.ccxt);
+  }
+
+  createResearchCcxtFacade(transport) {
+    const toOrder = o => ({ id: o.id, clientOrderId: o.request.clientOrderId, symbol: o.request.symbol, side: o.request.side,
+      type: o.request.type, amount: o.request.amount, filled: o.filled, remaining: o.remaining, average: o.average ?? null, status: o.status,
+      price: o.request.price, triggerPrice: o.request.type === 'stop' ? o.request.price : undefined, reduceOnly: o.request.role !== 'ENTRY' });
+    return { id: this.exchangeId, has: { fetchOrder: true }, amountToPrecision: (_s, n) => String(n), priceToPrecision: (_s, n) => String(n),
+      fetchOrder: async id => toOrder(transport.fetchOrder(id)), cancelOrder: async id => toOrder(transport.cancel(id)),
+      fetchOpenOrders: async symbol => transport.fetchOpenOrders(symbol).map(toOrder),
+      fetchPositions: async symbols => (symbols || []).map(symbol => { const n = transport.position(symbol); return { symbol, contracts: Math.abs(n), side: n >= 0 ? 'long' : 'short', info: { positionSide: 'BOTH' } }; }),
+      fetchBalance: async () => { throw new Error('RESEARCH_BALANCE_NOT_MODELLED'); },
+      fetchTicker: async () => { throw new Error('RESEARCH_MARKET_DATA_NOT_INJECTED'); },
+      fetchOrderBook: async () => { throw new Error('RESEARCH_MARKET_DATA_NOT_INJECTED'); } };
   }
 
   createPaperCcxtFacade(realClient = {}) {
@@ -40,7 +65,7 @@ export class PaperExchangeAdapter {
 
     return {
       id: realClient?.id || this.exchangeId,
-      has: realClient?.has || {},
+      has: { fetchOrder: true, cancelAllOrders: true },
       amountToPrecision: (symbol, amount) => precision('amountToPrecision', symbol, amount, 6),
       priceToPrecision: (symbol, price) => precision('priceToPrecision', symbol, price, 8),
       setMarginMode: async (marginMode, symbol) => {
@@ -57,8 +82,17 @@ export class PaperExchangeAdapter {
         used: { USDT: 0 },
         info: { mode: 'paper' }
       }),
-      fetchPositions: async () => [],
-      fetchOpenOrders: async () => [],
+      fetchPositions: async symbols => {
+        const selected = symbols?.map(symbol => this.normalizeSymbol(symbol));
+        return [...this.positions.values()].filter(pos => !selected || selected.includes(pos.symbol))
+          .map(pos => this.paperPosition(pos.symbol));
+      },
+      fetchOpenOrders: async symbol => this.openPaperOrders(symbol).map(copyOrder),
+      fetchOrder: async (id, symbol, params = {}) => copyOrder(this.findPaperOrder(id, symbol, params.clientOrderId ?? params.orderLinkId)),
+      cancelOrder: async (id, symbol) => this.cancelPaperOrder(id, symbol),
+      cancelAllOrders: async symbol => {
+        if (!await this.cancelOrdersBySymbol(symbol)) throw new Error('PAPER_PROTECTION_REQUIRED');
+      },
       fetchTicker: async (symbol) => {
         try {
           const ticker = await callReal('fetchTicker', symbol);
@@ -132,81 +166,173 @@ export class PaperExchangeAdapter {
     return true;
   }
 
+  paperPosition(symbol) {
+    const pos = this.positions.get(symbol);
+    return { symbol, contracts: pos?.amount ?? 0, side: pos ? (pos.side === 'buy' ? 'long' : 'short') : null,
+      entryPrice: pos?.price ?? null, hedged: false, info: { positionSide: 'BOTH', mode: 'paper' } };
+  }
+
+  openPaperOrders(symbol) {
+    const market = symbol == null ? null : this.normalizeSymbol(symbol);
+    return [...this.orders.values()].filter(order => order.status === 'open' && (market === null || order.symbol === market));
+  }
+
+  findPaperOrder(id, symbol, clientOrderId) {
+    const order = this.orders.get(id ?? this.clientOrderIds.get(clientOrderId)?.id);
+    if (!order || (symbol != null && order.symbol !== this.normalizeSymbol(symbol))) throw new Error('PAPER_ORDER_NOT_FOUND');
+    return order;
+  }
+
+  cancelPaperOrder(id, symbol) {
+    const order = this.findPaperOrder(id, symbol);
+    const pos = this.positions.get(order.symbol);
+    const covers = candidate => candidate.type === 'stop' && candidate.side === opposite(pos.side) &&
+      (candidate.closePosition || candidate.remaining >= pos.amount);
+    if (order.status === 'open') {
+      if (pos && covers(order) && !this.openPaperOrders(order.symbol).some(candidate => candidate.id !== id && covers(candidate))) {
+        throw new Error('PAPER_PROTECTION_REQUIRED');
+      }
+      order.status = 'canceled';
+    }
+    return copyOrder(order);
+  }
+
+  replayPaperOrder(clientOrderId, fingerprint) {
+    if (clientOrderId == null) return null;
+    if (typeof clientOrderId !== 'string' || !clientOrderId.trim()) throw new Error('PAPER_INVALID_CLIENT_ORDER_ID');
+    const prior = this.clientOrderIds.get(clientOrderId);
+    if (!prior) return null;
+    if (prior.fingerprint !== fingerprint) throw new Error('PAPER_ORDER_ID_CONFLICT');
+    return this.orders.get(prior.id);
+  }
+
+  recordPaperOrder(fields, fingerprint) {
+    const id = `PAPER_${this.paperSession}_${++this.paperSequence}`;
+    const order = { ...fields, id, timestamp: Date.now() };
+    this.orders.set(id, order);
+    if (order.clientOrderId != null) this.clientOrderIds.set(order.clientOrderId, { id, fingerprint });
+    return this.paperAck(order);
+  }
+
+  paperAck(order) {
+    return { success: true, orderId: order.id, filled: order.filled, price: order.average, status: order.status, raw: copyOrder(order) };
+  }
+
   async createMarketOrder(symbol, side, amount, clientOrderId, extraParams = {}) {
+    if (this.researchTransport) {
+      const o = this.researchTransport.submit({ clientOrderId, symbol, side, amount: Number(amount), role: extraParams.reduceOnly === true ? 'EXIT' : 'ENTRY' });
+      return { success: true, orderId: o.id, raw: await this.ccxt.fetchOrder(o.id) };
+    }
     const normalized = this.normalizeSymbol(symbol);
     try {
-      const ticker = await this.realAdapter.getPrice(normalized);
-      const entryPrice = ticker.price;
-      const id = `PAPER_${Date.now().toString(36).toUpperCase()}_${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-      
-      // Simulação realista de taxas por exchange
-      let feeRate = 0.0004; // 0.04% padrão
-      if (this.exchangeId === 'bybit') feeRate = 0.00055; // 0.055% Bybit swap taker
-      if (this.exchangeId === 'okx') feeRate = 0.0005; // 0.05% OKX swap taker
-      
-      const feeCost = amount * entryPrice * feeRate;
-
-      logger.info(`[PAPER-TRADING] [${this.exchangeId.toUpperCase()}] Ordem a Mercado Simulada preenchida: ${side.toUpperCase()} ${normalized} | Qtd: ${amount} @ $${entryPrice.toFixed(4)} (Fee: $${feeCost.toFixed(4)})`);
-
-      return {
-        success: true,
-        orderId: id,
-        filled: amount,
-        price: entryPrice,
-        raw: {
-          id,
-          symbol: normalized,
-          type: 'market',
-          side,
-          price: entryPrice,
-          amount,
-          filled: amount,
-          fee: { cost: feeCost, currency: 'USDT' },
-          timestamp: Date.now()
-        }
-      };
+      if (!normalized || !['buy', 'sell'].includes(side) || !positive(amount)) throw new Error('PAPER_INVALID_ORDER');
+      amount = Number(amount);
+      const reduceOnly = extraParams.reduceOnly === true;
+      const fingerprint = JSON.stringify([normalized, side, amount, 'market', reduceOnly]);
+      const prior = this.replayPaperOrder(clientOrderId, fingerprint);
+      if (prior) return this.paperAck(prior);
+      const ticker = await this.realAdapter.getPrice(normalized).catch(() => null);
+      // Recheck identity and position after the only asynchronous boundary.
+      const concurrent = this.replayPaperOrder(clientOrderId, fingerprint);
+      if (concurrent) return this.paperAck(concurrent);
+      if (!positive(ticker?.price)) throw new Error('PAPER_PRICE_UNAVAILABLE');
+      const price = Number(ticker.price);
+      const pos = this.positions.get(normalized);
+      if (reduceOnly ? (!pos || side !== opposite(pos.side)) : pos) throw new Error('PAPER_POSITION_MISMATCH');
+      const filled = reduceOnly ? Math.min(amount, pos.amount) : amount;
+      const feeRate = this.exchangeId === 'bybit' ? 0.00055 : this.exchangeId === 'okx' ? 0.0005 : 0.0004;
+      const feeCost = filled * price * feeRate;
+      if (!Number.isFinite(feeCost)) throw new Error('PAPER_INVALID_NOTIONAL');
+      if (reduceOnly) {
+        if (filled === pos.amount) {
+          this.positions.delete(normalized);
+          for (const order of this.openPaperOrders(normalized)) order.status = 'canceled';
+        } else this.positions.set(normalized, { ...pos, amount: pos.amount - filled });
+      } else {
+        this.positions.set(normalized, { symbol: normalized, side, amount: filled, price });
+      }
+      return this.recordPaperOrder({ symbol: normalized, side, clientOrderId, type: 'market', status: 'closed', reduceOnly, amount,
+        filled, remaining: Math.max(0, amount - filled), price, average: price, fee: { cost: feeCost, currency: 'USDT' } }, fingerprint);
     } catch (error) {
       logger.error(`[PAPER-TRADING] [${this.exchangeId.toUpperCase()}] Falha na simulação de ordem a mercado: ${error.message}`);
       return { success: false, error: 'SIMULATION_ERROR', reason: error.message };
     }
   }
 
-  async createConditionalStopOrder(symbol, side, stopPrice, amount, clientOrderId, isClosePosition) {
+  async createPaperProtection(symbol, side, triggerPrice, amount, clientOrderId, type, closePosition = false) {
     const normalized = this.normalizeSymbol(symbol);
-    const id = `PAPER_SL_${Date.now().toString(36).toUpperCase()}`;
-    logger.info(`[PAPER-TRADING] [${this.exchangeId.toUpperCase()}] Stop Loss virtual posicionado para ${normalized} em $${stopPrice.toFixed(4)} (Qtd: ${amount || 'FALSO_FECHAMENTO'})`);
-    return {
-      success: true,
-      orderId: id,
-      raw: { id, symbol: normalized, type: 'stop', side, stopPrice, amount }
-    };
+    try {
+      if (!normalized || !['buy', 'sell'].includes(side) || !positive(triggerPrice) ||
+          (!closePosition && !positive(amount))) throw new Error('PAPER_INVALID_ORDER');
+      triggerPrice = Number(triggerPrice);
+      const fingerprint = JSON.stringify([normalized, side, closePosition ? null : Number(amount), type, triggerPrice]);
+      const prior = this.replayPaperOrder(clientOrderId, fingerprint);
+      if (prior) return this.paperAck(prior);
+      const pos = this.positions.get(normalized);
+      if (!pos || side !== opposite(pos.side)) throw new Error('PAPER_POSITION_MISMATCH');
+      amount = closePosition ? pos.amount : Number(amount);
+      return this.recordPaperOrder({
+        type, symbol: normalized, side, triggerPrice, amount, clientOrderId, status: 'open', filled: 0, remaining: amount,
+        reduceOnly: true, closePosition, ...(type === 'stop' ? { stopPrice: triggerPrice } : { price: triggerPrice })
+      }, fingerprint);
+    } catch (error) {
+      return { success: false, error: 'SIMULATION_ERROR', reason: error.message };
+    }
+  }
+
+  async createConditionalStopOrder(symbol, side, stopPrice, amount, clientOrderId, isClosePosition) {
+    if (this.researchTransport) {
+      if (isClosePosition) throw new Error('RESEARCH_CLOSE_POSITION_UNSUPPORTED');
+      const o = this.researchTransport.submit({ clientOrderId, symbol, side, amount: Number(amount), role: 'STOP', type: 'stop', price: Number(stopPrice) });
+      return { success: true, orderId: o.id, raw: await this.ccxt.fetchOrder(o.id) };
+    }
+    return this.createPaperProtection(symbol, side, stopPrice, amount, clientOrderId, 'stop', isClosePosition === true);
   }
 
   async createConditionalLimitOrder(symbol, side, price, amount, clientOrderId) {
-    const normalized = this.normalizeSymbol(symbol);
-    const id = `PAPER_TP_${Date.now().toString(36).toUpperCase()}`;
-    logger.info(`[PAPER-TRADING] [${this.exchangeId.toUpperCase()}] Take Profit virtual posicionado para ${normalized} em $${price.toFixed(4)} (Qtd: ${amount})`);
-    return {
-      success: true,
-      orderId: id,
-      raw: { id, symbol: normalized, type: 'take_profit', side, price, amount }
-    };
+    if (this.researchTransport) {
+      const o = this.researchTransport.submit({ clientOrderId, symbol, side, amount: Number(amount), role: 'TARGET', type: 'limit', price: Number(price) });
+      return { success: true, orderId: o.id, raw: await this.ccxt.fetchOrder(o.id) };
+    }
+    return this.createPaperProtection(symbol, side, price, amount, clientOrderId, 'take_profit');
   }
 
   async cancelOrdersBySymbol(symbol, typeFilter) {
-    const normalized = this.normalizeSymbol(symbol);
-    logger.info(`[PAPER-TRADING] [${this.exchangeId.toUpperCase()}] Ordens virtuais (${typeFilter || 'ALL'}) limpas para ${normalized}`);
-    return true;
+    if (this.researchTransport) {
+      const orders = this.researchTransport.fetchOpenOrders(symbol);
+      const role = typeFilter ? String(typeFilter).toUpperCase() : null;
+      if (role && !['ENTRY', 'EXIT', 'STOP', 'TARGET'].includes(role)) throw new Error('RESEARCH_ORDER_FILTER_UNSUPPORTED');
+      const selected = role ? orders.filter(o => o.request.role === role) : orders;
+      for (const order of selected) this.researchTransport.cancel(order.id);
+      return true;
+    }
+    if (!symbol) return false;
+    const filter = String(typeFilter ?? '').toUpperCase();
+    const type = filter === 'STOP' ? 'stop' : ['TARGET', 'TAKE_PROFIT'].includes(filter) ? 'take_profit' : null;
+    if (typeFilter != null && !type) return false;
+    const orders = this.openPaperOrders(symbol).filter(order => !type || order.type === type);
+    let allCancelled = true;
+    for (const order of orders) {
+      try { this.cancelPaperOrder(order.id, symbol); }
+      catch { allCancelled = false; }
+    }
+    return allCancelled;
   }
 
   async fetchPosition(symbol) {
-    // Para modo paper, delega ao real para saber se o usuário tem alguma posição real aberta na exchange real
-    return await this.realAdapter.fetchPosition(symbol);
+    if (this.researchTransport) return (await this.ccxt.fetchPositions([symbol]))[0];
+    return this.paperPosition(this.normalizeSymbol(symbol));
   }
 
   async fetchMyTradesNormalized(symbol, since) {
-    // Retorna vazio pois no modo Paper os trades virtuais são lidos do MongoDB local (tabela Trade)
-    return [];
+    if (this.researchTransport) return this.researchTransport.fetchFills(symbol).filter(f => since == null || f.executedAt >= since).map(f => ({
+      id: f.id, orderId: f.orderId, symbol: f.symbol, side: f.side, amount: f.quantity, price: f.price,
+      timestamp: f.executedAt, availableAt: f.availableAt, fee: { cost: f.feeAmount, currency: f.feeAsset }
+    }));
+    const normalized = this.normalizeSymbol(symbol);
+    return [...this.orders.values()].filter(o => o.symbol === normalized && o.type === 'market' && (since == null || o.timestamp >= since)).map(o => ({
+      id: o.id, orderId: o.id, symbol: o.symbol, side: o.side, amount: o.filled, price: o.average, timestamp: o.timestamp, fee: { ...o.fee }
+    }));
   }
 
   async fetchClosedTradePnl(symbol, trade, since, fallbackPrice) {
@@ -233,7 +359,7 @@ export class PaperExchangeAdapter {
         pnl: pnl - totalFees,
         fees: totalFees,
         source: 'PAPER_TRADING_ESTIMATE',
-        reliable: true
+        reliable: false
       };
     }
     return { pnl: 0, fees: 0, source: 'PAPER_TRADING_ZERO', reliable: false };

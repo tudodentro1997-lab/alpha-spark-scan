@@ -21,7 +21,7 @@ export const MarketTicker: React.FC = () => {
     }
   };
 
-  useWebSocket({
+  useWebSocket<MarketOverview>({
     url: getApiBaseUrl().replace(/^http/, 'ws').replace('/api', '') + '/ws',
     onMessage: (msg) => {
       if (msg.type === "MARKET_OVERVIEW_UPDATE") {

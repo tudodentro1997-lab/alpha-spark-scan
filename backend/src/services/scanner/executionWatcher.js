@@ -1,8 +1,10 @@
 import { translateDecisionReason, translateReasonList } from './reasonTranslator.js';
+import { usableCvdEvidence } from '../analysis/cvdEvidence.js';
 
 const STATES = {
   WATCHING: 'WATCHING',
   WAIT_BREAK: 'WAIT_BREAK',
+  WAIT_PULLBACK: 'WAIT_PULLBACK',
   WAIT_PATTERN_CONFIRMATION: 'WAIT_PATTERN_CONFIRMATION',
   WAIT_RETEST: 'WAIT_RETEST',
   WAIT_ACCEPTANCE: 'WAIT_ACCEPTANCE',
@@ -462,24 +464,24 @@ function getWatcherPromotion(analysis = {}, previousPlan = null) {
     getEarlyMovePromotion(analysis, previousPlan);
 }
 
-function resolveWatcherDirection(analysis = {}, previousPlan = null) {
+function resolveWatcherDirection(analysis = {}, previousPlan = null, allowObservationalPromotion = true) {
   const directSignal = normalizeSignal(analysis.rawSignal || analysis.signal);
   if (directSignal !== 'NO_TRADE') return directSignal;
-  const promotion = getWatcherPromotion(analysis, previousPlan);
+  const promotion = allowObservationalPromotion ? getWatcherPromotion(analysis, previousPlan) : null;
   if (promotion?.direction) return promotion.direction;
-  return normalizeSignal(previousPlan?.direction);
+  return allowObservationalPromotion ? normalizeSignal(previousPlan?.direction) : 'NO_TRADE';
 }
 
-function resolveWatcherScore(analysis = {}, previousPlan = null) {
+function resolveWatcherScore(analysis = {}, previousPlan = null, allowObservationalPromotion = true) {
   const baseScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
-  const promotion = getWatcherPromotion(analysis, previousPlan);
+  const promotion = allowObservationalPromotion ? getWatcherPromotion(analysis, previousPlan) : null;
   return promotion?.score ? Math.max(baseScore, promotion.score) : baseScore;
 }
 
-function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_TRADE') {
+function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_TRADE', allowObservationalPromotion = true) {
   const route = getRegimeRouteProfile(analysis, previousPlan);
   const genericScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
-  const promotion = getWatcherPromotion(analysis, previousPlan);
+  const promotion = allowObservationalPromotion ? getWatcherPromotion(analysis, previousPlan) : null;
   const promotionScore = num(promotion?.score, 0) || 0;
   const moduleKey = {
     TREND: 'trend',
@@ -628,18 +630,24 @@ function hasVolumeConfirmation(analysis = {}, direction = 'NO_TRADE') {
     ? analysis?.institutionalFlow?.short
     : analysis?.institutionalFlow?.long;
   const dirFlowScore = num(dirFlow?.score, 0) || 0;
-  const orderFlow = analysis?.institutionalFlow?.orderFlow || analysis?.institutionalFlow?.realCvd || {};
+  const orderFlow = analysis?.institutionalFlow?.orderFlow || {};
+  const cvd = usableCvdEvidence(analysis?.institutionalFlow?.realCvd, {
+    now: analysis.asOfTime ?? Date.now(),
+    allowFuturesContext: analysis?.institutionalFlow?.realCvd?.contextOnly === true,
+    ...(analysis.analysisIdentity || {})
+  });
   const reasons = [
     ...(Array.isArray(analysis.scoreBreakdown) ? analysis.scoreBreakdown : []),
     ...(Array.isArray(analysis.scoreCalibration?.caps) ? analysis.scoreCalibration.caps : []),
   ].map(item => String(item?.reason || item?.name || item));
-  const reasonHasVolume = reasons.some(reason => /volume|flow|oi|cvd|aggress/i.test(reason));
+  // Text is diagnostic, never proof of a current flow measurement.
+  const reasonHasVolume = reasons.some(reason => /volume/i.test(reason) && !/ausente|indispon|proxy|sem confirm/i.test(reason));
 
   return {
-    confirmed: flowScore >= 50 || dirFlowScore >= 5 || orderFlow.available === true || reasonHasVolume,
+    confirmed: flowScore >= 50 || dirFlowScore >= 5 || orderFlow.available === true || cvd !== null,
     flowScore,
     dirFlowScore,
-    orderFlowAvailable: orderFlow.available === true,
+    orderFlowAvailable: orderFlow.available === true || cvd !== null,
     reasonHasVolume,
   };
 }
@@ -955,6 +963,7 @@ function buildSummary(state, context) {
   const map = {
     [STATES.WATCHING]: `Tese ${directionText} em observacao${routeText}. Aguardando vantagem estatistica mais clara.`,
     [STATES.WAIT_BREAK]: `Aguardando rompimento do nivel-chave${levelText}.`,
+    [STATES.WAIT_PULLBACK]: `Tese preservada. Aguardando retorno a zona operacional antes de procurar retomada.`,
     [STATES.WAIT_PATTERN_CONFIRMATION]: `Padrao${patternText} ainda em formacao. Aguardando confirmacao do rompimento.`,
     [STATES.WAIT_RETEST]: `Rompimento detectado${patternText}. Aguardando reteste/rejeicao do nivel.`,
     [STATES.WAIT_ACCEPTANCE]: `Aguardando candle de aceitacao direta ou microestrutura sustentando o rompimento.`,
@@ -971,15 +980,20 @@ function buildSummary(state, context) {
 }
 
 export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null, options = {}) {
+  const decisionTimeMs = Number(options.decisionTime ?? analysis?.timestamp);
+  const clockMs = Number.isFinite(decisionTimeMs) && decisionTimeMs > 0 ? decisionTimeMs : Date.now();
+  const clockIso = new Date(clockMs).toISOString();
+  const pullbackWatchTtlMs = Math.max(60 * 60 * 1000, Number(options.pullbackWatchTtlMs || 4 * 60 * 60 * 1000));
   const isHunter = options.operationalMode === 'HUNTER_STANDARD';
   const alphaScoreDefault = isHunter ? 75 : 85;
   const scoutDefault = isHunter ? 55 : 62;
   const microDefault = isHunter ? 48 : 55;
   
-  const direction = resolveWatcherDirection(analysis, previousPlan);
+  const allowObservationalPromotion = options.allowObservationalPromotion !== false;
+  const direction = resolveWatcherDirection(analysis, previousPlan, allowObservationalPromotion);
   const price = currentPriceOf(analysis);
-  const routeEvidence = buildRouteEvidence(analysis, previousPlan, direction);
-  const score = routeEvidence.opportunityScore || resolveWatcherScore(analysis, previousPlan);
+  const routeEvidence = buildRouteEvidence(analysis, previousPlan, direction, allowObservationalPromotion);
+  const score = routeEvidence.opportunityScore || resolveWatcherScore(analysis, previousPlan, allowObservationalPromotion);
   const scoutExecutionScore = Math.max(routeEvidence.genericScore, routeEvidence.promotionScore);
   const alphaEntryScore = num(options.alphaEntryScore, alphaScoreDefault) || alphaScoreDefault;
   options.scoutMinScore = num(options.scoutMinScore, scoutDefault) || scoutDefault;
@@ -1003,6 +1017,14 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   const entryTiming = analysis?.entryTiming || previousPlan?.entryTiming || null;
   const entryTimingPhase = String(entryTiming?.phase || '').toUpperCase();
   const entryTimingAction = String(entryTiming?.action || '').toUpperCase();
+  const previousWaitPullback = previousPlan?.state === STATES.WAIT_PULLBACK;
+  const previousPullbackRequestedMs = Date.parse(previousPlan?.pullbackWatch?.requestedAt || '');
+  const previousPullbackExpired = previousWaitPullback && Number.isFinite(previousPullbackRequestedMs)
+    ? clockMs - previousPullbackRequestedMs > pullbackWatchTtlMs
+    : false;
+  const waitPullbackRequested = entryTimingAction === 'WAIT_PULLBACK' || (
+    previousWaitPullback && !previousPullbackExpired && ['', 'WAIT', 'NO_DIRECTION', 'NO_TRADE'].includes(entryTimingAction)
+  );
   const requirePullbackRecheck = options.requirePullbackForSlightlyLateScout === true && (
     entryTimingPhase === 'SLIGHTLY_LATE_REDUCED_SIZE' || entryTimingAction === 'SCOUT_ONLY'
   );
@@ -1054,6 +1076,11 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   } else if (requirePullbackRecheck) {
     state = STATES.WAIT_RETEST;
     reasons.push('SLIGHTLY_LATE_WAIT_PULLBACK_RECHECK');
+  } else if (waitPullbackRequested) {
+    state = STATES.WAIT_PULLBACK;
+    reasons.push(entryTimingPhase === 'EARLY_CONTINUATION_WAIT_PULLBACK'
+      ? 'ENTRY_NEEDS_PULLBACK_OR_VWAP_HOLD'
+      : 'ENTRY_TOO_LATE_WAIT_PULLBACK');
   } else if (blockers.length > 0) {
     scout = buildScoutDecision({
       analysis,
@@ -1226,6 +1253,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
 
   return {
     version: 'execution-watcher-v1',
+    readinessIsIntentOnly: true,
+    requiredAuthority: 'FINAL_EXECUTION_DECISION_AFTER_TRIGGER',
     state,
     stateLabel: translateDecisionReason(state),
     readyToExecute,
@@ -1246,12 +1275,17 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       blockers: translateReasonList(scoutCandidate.blockers || [])
     } : null,
     direction,
+    decisionAuthority: {
+      source: 'OFFICIAL_ANALYSIS',
+      observationalPromotionAllowed: allowObservationalPromotion,
+      observationCanExecute: false
+    },
     score,
     executionScore: scoutExecutionScore,
     routeEvidence,
     alphaEntryScore,
-    createdAt: previousPlan?.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: previousPlan?.createdAt || clockIso,
+    updatedAt: clockIso,
     thesis: {
       setupType: analysis.setupType || analysis.smartMoneyData?.setupType || null,
       signalStage: analysis.signalStage || null,
@@ -1260,6 +1294,28 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     },
     entryTiming,
     entryTimingPresentation,
+    pullbackWatch: state === STATES.WAIT_PULLBACK || previousPlan?.pullbackWatch
+      ? {
+          requestedAt: previousPullbackExpired || !previousPlan?.pullbackWatch?.requestedAt
+            ? clockIso
+            : previousPlan.pullbackWatch.requestedAt,
+          lastCheckedAt: clockIso,
+          targetPrice: num(
+            previousPlan?.pullbackWatch?.targetPrice,
+            num(analysis.entryPrice, num(analysis.tradeStrategy?.plannedEntry, null))
+          ),
+          invalidation: num(previousPlan?.pullbackWatch?.invalidation, invalidationInfo.level),
+          currentPrice: price,
+          status: state === STATES.WAIT_PULLBACK
+            ? 'WAITING'
+            : previousPullbackExpired
+              ? 'EXPIRED'
+              : 'RECHECKED',
+          expiresAt: new Date((previousPullbackExpired || !Number.isFinite(previousPullbackRequestedMs)
+            ? clockMs
+            : previousPullbackRequestedMs) + pullbackWatchTtlMs).toISOString()
+        }
+      : null,
     tradeContext: analysis.tradeContext || previousPlan?.tradeContext || null,
     route,
     levels: {

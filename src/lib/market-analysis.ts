@@ -61,7 +61,7 @@ export interface FullMarketAnalysis {
 
 const BINANCE_FUTURES = "https://fapi.binance.com";
 
-async function fetchSafe(url: string): Promise<any> {
+async function fetchSafe<T>(url: string): Promise<T | null> {
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -72,19 +72,19 @@ async function fetchSafe(url: string): Promise<any> {
 }
 
 export async function fetchFundingRate(symbol: string): Promise<number | null> {
-  const data = await fetchSafe(`${BINANCE_FUTURES}/fapi/v1/fundingRate?symbol=${symbol}&limit=1`);
+  const data = await fetchSafe<Array<{ fundingRate: string }>>(`${BINANCE_FUTURES}/fapi/v1/fundingRate?symbol=${symbol}&limit=1`);
   if (!data || !data[0]) return null;
   return parseFloat(data[0].fundingRate) * 100;
 }
 
 export async function fetchOpenInterest(symbol: string): Promise<number | null> {
-  const data = await fetchSafe(`${BINANCE_FUTURES}/fapi/v1/openInterest?symbol=${symbol}`);
+  const data = await fetchSafe<{ openInterest: string }>(`${BINANCE_FUTURES}/fapi/v1/openInterest?symbol=${symbol}`);
   if (!data) return null;
   return parseFloat(data.openInterest);
 }
 
 export async function fetchLongShortRatio(symbol: string): Promise<number | null> {
-  const data = await fetchSafe(`${BINANCE_FUTURES}/futures/data/globalLongShortAccountRatio?symbol=${symbol}&period=5m&limit=1`);
+  const data = await fetchSafe<Array<{ longShortRatio: string }>>(`${BINANCE_FUTURES}/futures/data/globalLongShortAccountRatio?symbol=${symbol}&period=5m&limit=1`);
   if (!data || !data[0]) return null;
   return parseFloat(data[0].longShortRatio);
 }
@@ -297,48 +297,48 @@ export function generateInterpretation(
 
   // Scenario
   if (liquidity.dominantSide === "LONG") {
-    scenario = `Alta concentração de posições long. Liquidez acumulada abaixo do preço.`;
+    scenario = `A fonte consultada mostra maior proporção de contas compradas.`;
   } else if (liquidity.dominantSide === "SHORT") {
-    scenario = `Alta concentração de posições short. Liquidez acumulada acima do preço — potencial short squeeze.`;
+    scenario = `A fonte consultada mostra maior proporção de contas vendidas.`;
   } else {
-    scenario = `Mercado equilibrado entre longs e shorts. Sem dominância clara.`;
+    scenario = `A fonte consultada não mostra diferença relevante entre contas compradas e vendidas.`;
   }
 
   // Direction
   if (score.label === "BULLISH") {
-    direction = `Probabilidade de alta no curto prazo (score: ${score.total}/100).`;
+    direction = `Viés técnico comprador nesta leitura; não representa uma probabilidade validada de alta.`;
     actionType = "LONG";
   } else if (score.label === "BEARISH") {
-    direction = `Probabilidade de queda no curto prazo (score: ${score.total}/100).`;
+    direction = `Viés técnico vendedor nesta leitura; não representa uma probabilidade validada de queda.`;
     actionType = "SHORT";
   } else {
-    direction = `Mercado sem direção definida (score: ${score.total}/100). Lateralização provável.`;
+    direction = `A leitura não aponta uma direção técnica predominante.`;
     actionType = "WAIT";
   }
 
   // Risk
   if (sweep.detected) {
-    risk = `⚡ Sweep detectado recentemente — volatilidade elevada. Risco ALTO.`;
+    risk = `Há um padrão de rejeição em avaliação. Aguarde confirmação; movimentos rápidos podem aumentar o risco.`;
     if (score.label === "NEUTRAL") actionType = "AVOID";
   } else if (Math.abs(fundingRate ?? 0) > 0.1) {
-    risk = `Funding rate extremo — possível volatilidade. Risco MODERADO-ALTO.`;
+    risk = `O funding está fora da faixa de referência do modelo. Esse dado, isoladamente, não indica direção.`;
   } else {
-    risk = `Condições normais de mercado. Risco MODERADO.`;
+    risk = `O risco de mercado permanece: volatilidade, liquidez, custos e execução podem alterar o resultado.`;
   }
 
   // Action
   switch (actionType) {
     case "LONG":
-      action = `Considerar entrada em LONG com gestão de risco. Stop abaixo do suporte recente.`;
+      action = `A leitura mostra viés comprador, mas não confirma uma entrada. Revise o plano, os custos e o limite de perda.`;
       break;
     case "SHORT":
-      action = `Considerar entrada em SHORT. Stop acima da resistência recente.`;
+      action = `A leitura mostra viés vendedor, mas não confirma uma entrada. Revise o plano, os custos e o limite de perda.`;
       break;
     case "AVOID":
-      action = `Evitar entradas no momento. Alta volatilidade e incerteza.`;
+      action = `Aguardar: há incerteza ou volatilidade que merece cautela nesta leitura.`;
       break;
     default:
-      action = `Aguardar confirmação direcional antes de entrar.`;
+      action = `Aguardar confirmação antes de avaliar qualquer operação.`;
   }
 
   return { scenario, direction, risk, action, actionType };

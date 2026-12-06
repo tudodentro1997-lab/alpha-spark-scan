@@ -17,7 +17,7 @@ export interface SniperSignal {
 }
 
 export class SniperEngine {
-  private isNum(v: any): v is number {
+  private isNum(v: unknown): v is number {
     return typeof v === 'number' && isFinite(v);
   }
 

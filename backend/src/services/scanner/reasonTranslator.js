@@ -158,6 +158,8 @@ const REASON_LABELS = {
   STRUCTURAL_STOP_TOO_WIDE: 'Stop ficou longe demais.',
   TARGET_ZONE_RR_TOO_LOW: 'Alvo perto demais para compensar o risco.',
   TP1_MATHEMATICAL_NOT_EXECUTABLE: 'TP1 matematico sem alvo estrutural. Nao executa automaticamente.',
+  AUTOSCAN_5M_FEED_ONLY: 'Sinal 5m em validacao. Visivel no feed, sem execucao automatica.',
+  AUTOSCAN_5M_15M_DIRECTION_CONFLICT: 'O 5m esta contra a tese estrutural de 15m. Aguardar alinhamento.',
   MATHEMATICAL_TP_NOT_EXECUTABLE: 'Alvo matematico sem alvo estrutural. Nao executa automaticamente.',
   FULL_ENTRY_SCORE_RANGE: 'Score ja esta alto; se for entrada cheia, precisa confirmacao completa.',
   RANGE_NEEDS_EXTREME_OR_SWEEP: 'Range precisa estar perto da borda ou ter varredura de liquidez.',

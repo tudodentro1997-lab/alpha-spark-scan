@@ -1,4 +1,4 @@
-import { AndrosIntelligentPatternAggregate } from '../../models/AndrosIntelligentPatternAggregate.js';
+import { AndrosIntelligentPatternAggregate } from './androsIntelligentStorageModels.js';
 import { buildMarketStatePatternRecord } from './androsIntelligentMarketStateService.js';
 import { classifySampleStage } from './androsIntelligentStatsService.js';
 
@@ -112,7 +112,7 @@ async function upsertAggregateRecord(record) {
   const failureRate = nextOccurrences ? nextFailed / nextOccurrences : 0;
   const indicatorSamples = [...(current?.indicatorSamples || []), record.numericSample].filter(Boolean).slice(-500);
   const sequenceSamples = [...(current?.sequenceSamples || []), record.sequenceSample].filter(Boolean).slice(-500);
-  const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey].slice(-1000) : sourceTimelineKeys.slice(-1000);
+  const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey] : sourceTimelineKeys;
   const sampleStage = classifySampleStage(nextOccurrences);
 
   return AndrosIntelligentPatternAggregate.findOneAndUpdate(

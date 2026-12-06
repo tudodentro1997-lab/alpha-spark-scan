@@ -1,16 +1,24 @@
 import { Radar } from '../../models/Radar.js';
+import mongoose from 'mongoose';
 import { Trade } from '../../models/Trade.js';
 import logger from '../../utils/logger.js';
 import { analyzeAsset } from '../analysis/index.js';
+import { authorizeTriggeredExecution } from '../analysis/executionDecision.js';
 import { exchange } from '../exchange.js';
+import { isObservationOnly } from '../exchange/observationExecutionLock.js';
 import { binanceExecutor } from '../binanceExecutor.js';
 import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from './hybridTrigger.js';
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
+import { translateDecisionReason } from './reasonTranslator.js';
 import { applyRegimeExecutionPlanToSignal } from './regimeExecutionPlanBuilder.js';
 import { promoteReversalFormationForRadar } from './radarPromotions.js';
-import { selectWatcherQueue } from './radarQueuePolicy.js';
+import {
+  hasActionableRadarThesis,
+  isStaleUnqualifiedRadarEntry,
+  selectWatcherQueue
+} from './radarQueuePolicy.js';
 import {
   buildOpportunityQualityFields,
   evaluateQualityExecutionGate,
@@ -18,6 +26,38 @@ import {
 } from './opportunityQualityRanker.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
+import { recordNexusRadarDetection } from '../nexusRadarHistoryService.js';
+import { buildOpportunityId, buildRadarIdentity, buildRadarSnapshotId, buildInitialRadarThesis, normalizeRadarExchange, recoverDuplicateRadarCreate, hasConflictingRadarDirection } from './radarIdentity.js';
+import { attachRadarObservation, buildOfficialRadarDecision } from './radarDecisionBoundary.js';
+import { createRadarObservationChartForAnalysis, normalizeRadarDetailList } from '../analysis/radarObservationChart.js';
+import { collectCryptoDeepData } from './scannerDeepDataCollector.js';
+import { refreshRadarShadowSnapshot } from './radarShadowSnapshot.js';
+import { persistRadarMovement, persistFreshRadarMovement } from './radarMovementObservation.js';
+import { persistRadarStageObservation } from './radarStageObservation.js';
+import { observeRadarTrigger } from './radarTriggerObservation.js';
+import { createRadarObservationQueue } from './radarObservationQueue.js';
+import { buildRadarOriginalCapture, captureRadarOriginal } from './radarProgressiveCapture.js';
+import { radarShadowTradeStream } from './radarShadowTradeStream.js';
+import { captureExperimentalAtr } from './radarExperimentalAtr.js';
+import {
+  applyFrozen15mThesisToAnalysis,
+  applyFrozen15mThesisToExecutionPlan,
+  buildFrozen15mExecutionSignal,
+  buildFrozen15mThesis,
+  getLatestClosedCandleCloseTime,
+  getFrozen15mThesis,
+  hasFrozen15mThesis
+} from './frozen15mThesis.js';
+import {
+  FUTURES_ANALYSIS_TIMEFRAME,
+  FUTURES_TRIGGER_TIMEFRAME,
+  isFutures15m5mShadowOnlyEnabled,
+  isFuturesMarket
+} from './futuresExecutionPolicy.js';
+import {
+  buildPullbackReentryShadowSnapshot,
+  recordPullbackReentryShadowSnapshot
+} from './pullbackReentryShadow.js';
 
 const DEFAULT_MAX_RADAR_SLOTS = 25;
 const DEFAULT_MAX_TRIGGER_ASSETS = 10;
@@ -34,6 +74,7 @@ const TRIGGER_PHASE = 'trigger';
 const DEFAULT_SCORE_DROP_GRACE_CHECKS = 5;
 const DEFAULT_SCORE_DROP_GRACE_MS = 90 * 60 * 1000;
 const RADAR_EXCHANGE_BACKOFF_MS = 20 * 1000;
+const PULLBACK_REENTRY_SHADOW_ENABLED = String(process.env.NEXUS_PULLBACK_REENTRY_SHADOW_ENABLED || 'true').toLowerCase() !== 'false';
 const PROTECTED_RADAR_STATES = new Set([
   'WAIT_BREAK',
   'WAIT_PATTERN_CONFIRMATION',
@@ -47,6 +88,38 @@ const PROTECTED_RADAR_STATES = new Set([
 
 const radarPhaseLocks = new Map();
 const radarExchangeBackoffUntil = new Map();
+const radarObservationQueue = createRadarObservationQueue({ onError: () => logger.warn('[RADAR] Fila de observacao indisponivel ou ocupada.') });
+
+function persistProgressiveOriginal(entry) {
+  if (process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED !== 'true' || !entry?.progressiveOriginalCapture || entry.progressiveCapturePersisted) return;
+  void captureRadarOriginal({ snapshot: entry.progressiveOriginalCapture, connection: Radar.db, enabled: true })
+    .then(() => Radar.updateOne({ _id: entry._id, 'progressiveOriginalCapture.radarId': String(entry._id) },
+      { $set: { progressiveCapturePersisted: true } }))
+    .catch(() => logger.warn('[RADAR] Captura progressiva pendente; sinal original nao foi alterado.'));
+}
+
+function recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed, analysis, executionPlan }) {
+  if (phase !== TRIGGER_PHASE) return;
+  const requestedAt = scannerDataQuality?.timings?.['5m']?.requestedAt;
+  radarObservationQueue.schedule(`trigger:${entry._id}`, requestedAt, () => observeRadarTrigger({ entry, symbol, marketType,
+    phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed, analysis, executionPlan, model: Radar }));
+}
+
+function recordRadarMovementObservation({ entry, symbol, marketType, klines15m, scannerDataQuality }) {
+  const requestedAt = scannerDataQuality?.timings?.['15m']?.requestedAt;
+  radarObservationQueue.schedule(`movement:${entry._id}`, requestedAt, () => {
+    const options = { entry, candles: klines15m, symbol, marketType, model: Radar, requestStartedAt: requestedAt };
+    return process.env.ANDROS_RADAR_MOVEMENT_INCREMENTAL_ENABLED === 'true'
+      ? persistFreshRadarMovement(options) : persistRadarMovement(options);
+  });
+}
+
+function recordRadarStageObservation(entry, analysis) {
+  if (process.env.ANDROS_MOVEMENT_STAGE_OBSERVER_ENABLED !== 'true') return;
+  const requestedAt = analysis?.inputDataQuality?.analysisStartedAt;
+  radarObservationQueue.schedule(`stage:${entry._id}`, requestedAt, () =>
+    persistRadarStageObservation({ entry, analysis, model: Radar }));
+}
 
 function normalizeMarketType(value = 'futures') {
   return String(value || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
@@ -85,6 +158,29 @@ function pauseRadarExchange(phase, marketType, err) {
   logger.warn(`[RADAR] Pausando ${phase} ${marketLabel(marketType)} por ${Math.round(RADAR_EXCHANGE_BACKOFF_MS / 1000)}s: ${err.message}`);
 }
 
+function buildRadarHandoffResult(tracked, status, reason, details = {}) {
+  return {
+    tracked: tracked === true,
+    status,
+    reason,
+    trackedAt: tracked ? new Date().toISOString() : null,
+    ...details
+  };
+}
+
+function auditPullbackReentryShadow({ analysis, previousPlan, currentPlan, opportunityId, symbol, marketType }) {
+  if (!PULLBACK_REENTRY_SHADOW_ENABLED) return false;
+  const snapshot = buildPullbackReentryShadowSnapshot({
+    analysis,
+    previousPlan,
+    currentPlan,
+    opportunityId,
+    symbol,
+    marketType
+  });
+  return recordPullbackReentryShadowSnapshot(snapshot);
+}
+
 /**
  * RadarService: monitora ativos quentes que ainda nao atingiram score de execucao.
  * Varre em ciclos rapidos para nao perder o timing do rompimento.
@@ -93,21 +189,17 @@ export class RadarService {
   /**
    * Adiciona ou atualiza um ativo no Radar.
    */
-  async addToRadar(analysis) {
-    const radarAnalysis = promoteEarlyMoveForRadar(promoteReversalFormationForRadar(analysis));
+  async addToRadar(analysis, { progressiveQuote, progressiveCandles } = {}) {
+    const promotedCandidate = promoteEarlyMoveForRadar(promoteReversalFormationForRadar(analysis));
+    const radarAnalysis = attachRadarObservation(analysis, promotedCandidate);
     const symbol = radarAnalysis.symbol || radarAnalysis.asset?.symbol;
     const base = radarAnalysis.asset?.base || symbol?.split('/')[0];
-    const agentsFinal = radarAnalysis.nexusAgentsShadow?.final || null;
-    const agentsDirection = agentsFinal?.sendToRadar === true
-      ? normalizeRadarSignal(agentsFinal.finalDirection)
-      : 'NO_TRADE';
-    const signal = normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal) !== 'NO_TRADE'
-      ? normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal)
-      : agentsDirection;
-    const score100 = Math.max(
-      Number(radarAnalysis.score100 ?? radarAnalysis.confidenceScore ?? 0),
-      Number(agentsFinal?.finalConfidence || 0)
-    );
+    const officialDecision = buildOfficialRadarDecision(analysis);
+    const signal = officialDecision.direction;
+    const trackingDirection = signal !== 'NO_TRADE'
+      ? signal
+      : normalizeRadarSignal(radarAnalysis.radarObservation?.direction);
+    const score100 = officialDecision.score100;
     const scoreObj = radarAnalysis.scoreObj || {};
     const aiResult = radarAnalysis.aiResult || {};
     const volume24h = getRadarVolume24h(radarAnalysis);
@@ -115,33 +207,33 @@ export class RadarService {
     const alphaEntryScore = getAlphaEntryScore();
     const radarMinScore = getAdaptiveRadarMinScore(radarAnalysis, alphaEntryScore);
 
-    if (
-      !symbol ||
-      (signal !== 'LONG' && signal !== 'SHORT')
-    ) return;
-
-    if (agentsDirection !== 'NO_TRADE' && normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal) === 'NO_TRADE') {
-      radarAnalysis.rawSignal = agentsDirection;
-      radarAnalysis.signal = agentsDirection;
-      radarAnalysis.signalStage = agentsFinal.finalStatus || 'PRE_MOVEMENT';
-      radarAnalysis.confidenceScore = score100;
-      radarAnalysis.score100 = score100;
-      radarAnalysis.reason = agentsFinal.winningThesis || agentsFinal.confirmationPlan?.confirmationText || radarAnalysis.reason;
-      radarAnalysis.setupQuality = agentsFinal.confirmed
-        ? 'Tese confirmada pelos Nexus Agents'
-        : 'Pre-movimento detectado pelos Nexus Agents; aguardando confirmacao.';
+    if (!symbol) return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_SYMBOL_MISSING');
+    if (trackingDirection !== 'LONG' && trackingDirection !== 'SHORT') {
+      return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_DIRECTION_MISSING', { symbol });
     }
 
     try {
       const marketType = normalizeMarketType(radarAnalysis.marketType || radarAnalysis.asset?.marketType || 'futures');
       const fullSymbol = exchange.normalizeSymbol(symbol, marketType);
+      const exchangeId = normalizeRadarExchange(radarAnalysis.exchange || radarAnalysis.asset?.exchange || 'binance');
+      const identity = buildRadarIdentity({ exchange: exchangeId, symbol: fullSymbol, marketType });
       if (!exchange.hasMarket(fullSymbol, 'binance', marketType)) {
         logger.info(`[RADAR] ${fullSymbol} ignorado: nao existe na Binance ${marketLabel(marketType)}.`);
-        return;
+        return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_MARKET_UNAVAILABLE', {
+          symbol: fullSymbol,
+          marketType
+        });
       }
 
       // 1. Verificar se ja existe no radar
-      const existing = await Radar.findOne({ symbol: fullSymbol });
+      const existing = await Radar.findOne(identity);
+      if (existing) persistProgressiveOriginal(existing);
+      if (existing && hasConflictingRadarDirection(existing, trackingDirection)) {
+        logger.warn(`[RADAR] ${fullSymbol} possui tese direcional anterior incompatível; atualização recusada.`);
+        return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_DIRECTION_CONFLICT', {
+          radarId: existing._id, symbol: fullSymbol, marketType
+        });
+      }
       const previousPlan = existing?.executionPlan || existing?.data?.executionPlan || null;
       let executionPlan = buildExecutionWatcherDecision(radarAnalysis, previousPlan, {
         alphaEntryScore,
@@ -150,27 +242,88 @@ export class RadarService {
         scoutMinScore: getScoutMinScore(),
         microScoutMinScore: getMicroScoutMinScore(),
         scoutSizeMultiplier: getScoutSizeMultiplier(),
-        microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
+        microScoutSizeMultiplier: getMicroScoutSizeMultiplier(),
+        allowObservationalPromotion: false
       });
       const radarScore = getRadarTrackingScore(radarAnalysis, executionPlan);
       const qualitySnapshot = buildQualitySnapshot(radarAnalysis, executionPlan, fullSymbol, marketType);
-      if (radarScore < radarMinScore && qualitySnapshot.quality.score < 52) return;
+      if (radarScore < radarMinScore && qualitySnapshot.quality.score < 52) {
+        return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_SCORE_AND_QUALITY_BELOW_MINIMUM', {
+          symbol: fullSymbol,
+          marketType,
+          radarScore,
+          radarMinScore,
+          qualityScore: qualitySnapshot.quality.score
+        });
+      }
       executionPlan = applyQualityToPlan(executionPlan, qualitySnapshot.quality);
       const handoff = buildRegimeHandoff(radarAnalysis, executionPlan);
       const observedPrice = getRadarObservedPrice(radarAnalysis);
+      const radarObservationChart = createRadarObservationChartForAnalysis(analysis, {
+        symbol: fullSymbol,
+        marketType,
+        exchange: exchangeId,
+        timeframe: radarAnalysis.decisionTimeframe || radarAnalysis.executionTF || radarAnalysis.timeframe || executionPlan.timeframe,
+        direction: radarAnalysis.radarObservation?.direction || trackingDirection,
+        observedPrice,
+        observedAt: radarAnalysis.timestamp,
+        score: radarAnalysis.radarObservation?.score ?? radarScore,
+        qualityScore: qualitySnapshot.quality.score,
+        change24h: getRadarChange24h(radarAnalysis),
+        volume24h,
+        openInterest: radarAnalysis.derivativesSnapshot?.openInterestUsd ?? radarAnalysis.derivativesSnapshot?.openInterest,
+        timeframeConsensus: radarAnalysis.timeframeConsensus,
+        setupType: radarAnalysis.tradeContext?.tradeType || radarAnalysis.setupType || executionPlan.tradeContext?.tradeType,
+        stateLabel: translateDecisionReason(executionPlan.stateLabel || executionPlan.state || 'WATCHING'),
+        nextAction: executionPlan.nextAction || radarAnalysis.nextRequiredTrigger,
+        reasons: [
+          ...normalizeRadarDetailList(executionPlan.displayReasons),
+          ...normalizeRadarDetailList(radarAnalysis.radarObservation?.reasons)
+        ],
+        blockers: [
+          ...normalizeRadarDetailList(executionPlan.blockers),
+          ...normalizeRadarDetailList(executionPlan.reasons),
+          ...normalizeRadarDetailList(radarAnalysis.executionBlockers)
+        ],
+        invalidationPrice: executionPlan.levels?.invalidation ?? executionPlan.levels?.keyLevel ?? null,
+        regime: translateDecisionReason(radarAnalysis.marketRegime?.dominantRegime || radarAnalysis.marketRegime?.label || '')
+      });
+      const detectedAt = existing?.firstDetectedAt || new Date();
+      const progressiveTrade = !existing && process.env.ANDROS_RADAR_SHADOW_ISOLATED === 'true' && process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED === 'true'
+        ? radarShadowTradeStream.latest(fullSymbol, marketType, detectedAt.getTime()) : null;
+      const progressiveAtr = !existing && process.env.ANDROS_RADAR_SHADOW_ISOLATED === 'true' && process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED === 'true'
+        ? captureExperimentalAtr({ candles: progressiveCandles, symbol: fullSymbol, exchange: exchangeId, market: marketType, asOf: detectedAt.getTime() }) : null;
+      const useFrozen15mThesis = isFuturesMarket(marketType);
+      const frozen15mThesis = useFrozen15mThesis && signal !== 'NO_TRADE' && (getFrozen15mThesis(existing) || buildFrozen15mThesis({
+        analysis: radarAnalysis,
+        executionPlan,
+        detectedAt
+      }));
+      const opportunityId = existing?.opportunityId || buildOpportunityId({ ...identity, direction: trackingDirection, route: executionPlan.route?.key, setupType: radarAnalysis.setupType, keyLevel: executionPlan.levels?.keyLevel, detectedAt });
+      const snapshotId = buildRadarSnapshotId({ opportunityId, observedAt: new Date(), price: observedPrice });
       const trackedAnalysis = {
         ...radarAnalysis,
+        opportunityId,
+        firstDetectedAt: detectedAt,
         marketType,
         genericScore: score100,
-        score100: radarScore,
+        score100,
+        radarTrackingScore: radarScore,
         opportunityQuality: qualitySnapshot.quality,
         executionPlan
       };
-      const detectedAt = existing?.firstDetectedAt || new Date();
+      auditPullbackReentryShadow({
+        analysis: trackedAnalysis,
+        previousPlan,
+        currentPlan: executionPlan,
+        opportunityId,
+        symbol: fullSymbol,
+        marketType
+      });
       const needsFirstJournalRecord = !existing?.data?.opportunityAuditStartedAt;
       const nextPhase = executionPlan.readyToExecute || executionPlan.scoutReady ? 'TRIGGER' : 'WATCHER';
       if (existing) {
-        await Radar.updateOne({ symbol: fullSymbol }, {
+        await Radar.updateOne({ _id: existing._id }, {
           status: 'MONITORING',
           score100: radarScore,
           ...qualitySnapshot.fields,
@@ -180,7 +333,12 @@ export class RadarService {
           volume24h,
           change24h,
           marketType,
+          timeframe: radarAnalysis.decisionTimeframe || radarAnalysis.timeframe || executionPlan.timeframe || existing.timeframe || '15m',
           signal,
+          officialScore: score100,
+          observationScore: Number(radarAnalysis.radarObservation?.score || 0),
+          radarObservation: radarAnalysis.radarObservation || null,
+          decisionAuthority: radarAnalysis.decisionAuthority || null,
           phase: nextPhase,
           scoreWeakChecks: 0,
           scoreWeakSince: null,
@@ -200,17 +358,28 @@ export class RadarService {
           firstDetectedRoute: existing.firstDetectedRoute || executionPlan.route?.key || '',
           firstDetectedSetupType: existing.firstDetectedSetupType || radarAnalysis.setupType || '',
           lastObservedPrice: observedPrice,
+          lastSnapshotId: snapshotId,
+          snapshotCount: Number(existing.snapshotCount || 0) + 1,
           executionPlan,
+          frozen15mThesis,
           triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
           lastCheckedAt: new Date(),
           expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: buildQualityData(existing.data || {}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || existing.data?.nexusAgentsShadow || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
+          data: buildQualityData(refreshRadarShadowSnapshot(existing.data, trackedAnalysis), executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, radarObservation: radarAnalysis.radarObservation || null, decisionAuthority: radarAnalysis.decisionAuthority || null, frozen15mThesis, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
         });
         if (needsFirstJournalRecord) {
-          recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
+          recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state, opportunityId, snapshotId });
         }
-        return;
+        return buildRadarHandoffResult(true, 'UPDATED', 'RADAR_TRACKED', {
+          radarId: existing._id,
+          opportunityId,
+          snapshotId,
+          symbol: fullSymbol,
+          marketType,
+          phase: nextPhase,
+          watcherState: executionPlan.state
+        });
       }
 
       // 2. Se nao existe, verificar limite de slots do Radar
@@ -224,17 +393,27 @@ export class RadarService {
           await Radar.deleteOne({ _id: weakest._id });
           logger.info(`[RADAR] Slot reciclado: ${fullSymbol} (qualidade ${qualitySnapshot.quality.score}) substituiu ${weakest.symbol} (qualidade ${getStoredQualityScore(weakest)}).`);
         } else {
-          return;
+          return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_CAPACITY_FULL', {
+            symbol: fullSymbol,
+            marketType,
+            maxRadarSlots
+          });
         }
       }
 
       // 3. Adicionar nova moeda. Usamos fallback de update para corrida entre ciclos
       // simultaneos tentando publicar o mesmo simbolo no mesmo instante.
       const newRadarEntry = {
+        exchange: exchangeId,
         symbol: fullSymbol,
         base,
         marketType,
+        timeframe: radarAnalysis.decisionTimeframe || radarAnalysis.timeframe || executionPlan.timeframe || '15m',
         signal,
+        officialScore: score100,
+        observationScore: Number(radarAnalysis.radarObservation?.score || 0),
+        radarObservation: radarAnalysis.radarObservation || null,
+        decisionAuthority: radarAnalysis.decisionAuthority || null,
         reason: executionPlan.summary || aiResult.reason || 'Aguardando confluencia matematica',
         score100: radarScore,
         ...qualitySnapshot.fields,
@@ -258,36 +437,96 @@ export class RadarService {
         firstDetectedSignal: signal,
         firstDetectedRoute: executionPlan.route?.key || '',
         firstDetectedSetupType: radarAnalysis.setupType || '',
+        initialThesis: buildInitialRadarThesis({ opportunityId, snapshotId, detectedAt, price: observedPrice,
+          direction: trackingDirection, officialDirection: signal, analysis: radarAnalysis, identity,
+          timeframe: radarAnalysis.decisionTimeframe || radarAnalysis.timeframe || executionPlan.timeframe || '15m',
+          plan: executionPlan }),
         lastObservedPrice: observedPrice,
+        opportunityId,
+        lastSnapshotId: snapshotId,
+        snapshotCount: 1,
         executionPlan,
+        frozen15mThesis,
         scoreWeakChecks: 0,
         scoreWeakSince: null,
         lastWeakReason: '',
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: buildQualityData({}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || null, opportunityAuditStartedAt: detectedAt }),
+        data: buildQualityData(refreshRadarShadowSnapshot({}, trackedAnalysis), executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, radarObservation: radarAnalysis.radarObservation || null, decisionAuthority: radarAnalysis.decisionAuthority || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || null, frozen15mThesis, opportunityAuditStartedAt: detectedAt }),
       };
 
+      if (process.env.ANDROS_RADAR_PROGRESSIVE_CAPTURE_ENABLED === 'true') {
+        newRadarEntry.progressiveCapturePersisted = false;
+        try {
+          newRadarEntry._id = new mongoose.Types.ObjectId();
+          newRadarEntry.progressivePriceTimeframe = radarAnalysis.executionTF;
+          newRadarEntry.progressiveOriginalCapture = buildRadarOriginalCapture(newRadarEntry, {
+            chart: radarAnalysis.chartIndicatorSnapshot,
+            quality: radarAnalysis.inputDataQuality?.timeframes?.[newRadarEntry.timeframe],
+            officialAtr: radarAnalysis.radarAtrOriginal || null,
+            ...(process.env.ANDROS_RADAR_SHADOW_ISOLATED === 'true' ? { detectionQuote: progressiveQuote || null, detectionTrade: progressiveTrade, experimentalAtr: progressiveAtr, boundedPartialV1: true } : {}),
+            sourceQuality: radarAnalysis.inputDataQuality
+          });
+        } catch {
+          logger.warn('[RADAR] Evidencia progressiva inicial indisponivel; sinal original nao foi alterado.');
+        }
+      }
+      let createdRadarEntry;
       try {
-        await Radar.create(newRadarEntry);
+        createdRadarEntry = await Radar.create(newRadarEntry);
       } catch (createErr) {
-        if (createErr?.code !== 11000) throw createErr;
-        await Radar.updateOne(
-          { symbol: fullSymbol },
-          { $set: newRadarEntry }
-        );
-        logger.warn(`[RADAR] ${fullSymbol} ja existia no Radar durante criacao concorrente. Registro atualizado em vez de falhar.`);
+        const winner = await recoverDuplicateRadarCreate(createErr, identity, Radar);
+        persistProgressiveOriginal(winner);
+        if (hasConflictingRadarDirection(winner, trackingDirection)) {
+          return buildRadarHandoffResult(false, 'REJECTED', 'RADAR_DIRECTION_CONFLICT', {
+            radarId: winner._id, symbol: fullSymbol, marketType
+          });
+        }
+        logger.info(`[RADAR] ${fullSymbol} ja foi adicionado por outro ciclo; deteccao original preservada.`);
+        return buildRadarHandoffResult(true, 'UPDATED', 'RADAR_ALREADY_TRACKED', {
+          radarId: winner._id,
+          opportunityId: winner.opportunityId || null,
+          snapshotId: winner.lastSnapshotId || null,
+          symbol: fullSymbol,
+          marketType,
+          phase: winner.phase,
+          watcherState: winner.watcherState
+        });
       }
 
-      recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
+      persistProgressiveOriginal(createdRadarEntry);
+
+      await recordNexusRadarDetection({
+        radarEntry: createdRadarEntry,
+        analysis: radarAnalysis,
+        executionPlan,
+        radarObservationChart,
+        // Only creation has the original detection evidence.
+        captureInitialEvidence: true
+      });
+
+      recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state, opportunityId, snapshotId });
       logger.info(`[RADAR] Ativo ${fullSymbol} adicionado ao Radar (slot ocupado).`);
+      return buildRadarHandoffResult(true, 'CREATED', 'RADAR_TRACKED', {
+        radarId: createdRadarEntry._id,
+        opportunityId,
+        snapshotId,
+        symbol: fullSymbol,
+        marketType,
+        phase: nextPhase,
+        watcherState: executionPlan.state
+      });
     } catch (err) {
       logger.error(`[RADAR] Erro na gestao de slots do Radar para ${symbol}: ${err.message}`, {
         symbol,
         normalizedSignal: signal,
         score100,
         stack: err.stack,
+      });
+      return buildRadarHandoffResult(false, 'ERROR', err.code || 'RADAR_HANDOFF_ERROR', {
+        symbol,
+        error: err.message
       });
     }
   }
@@ -321,13 +560,33 @@ export class RadarService {
         await pruneExcessRadarSlots(queryFilter);
       }
       const configuredMaxAssets = Number(options.maxAssets);
+      const maxWatcherAssets = phase === WATCHER_PHASE && Number.isFinite(configuredMaxAssets) && configuredMaxAssets > 0
+        ? Math.min(getMaxRadarSlots(), Math.round(configuredMaxAssets))
+        : getMaxRadarSlots();
       const maxTriggerAssets = phase === TRIGGER_PHASE && Number.isFinite(configuredMaxAssets) && configuredMaxAssets > 0
         ? Math.min(getMaxTriggerAssets(), Math.round(configuredMaxAssets))
         : getMaxTriggerAssets();
       const activeRadar = phase === TRIGGER_PHASE
         ? await getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets)
-        : await getWatcherRadarEntries(queryFilter);
-      if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0 };
+        : await getWatcherRadarEntries(queryFilter, maxWatcherAssets);
+      const radarFunnel = {
+        selected: activeRadar.length,
+        dataAttempted: 0,
+        dataCompleted: 0,
+        requiredDataFailures: 0,
+        analyzed: 0,
+        noClosedTriggerCandle: 0,
+        duplicateTriggerCandle: 0,
+        triggerChecked: 0,
+        triggerReady: 0,
+        qualityBlocked: 0,
+        contractBlocked: 0,
+        sentToExecutor: 0,
+        executed: 0,
+        executorRejected: 0,
+        errors: 0
+      };
+      if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0, funnel: radarFunnel };
 
       logger.info(`[RADAR] Iniciando ${phase === TRIGGER_PHASE ? 'Trigger Engine' : 'Setup Watcher'} de ${activeRadar.length} ativos${marketFilter ? ` (${marketFilter.toUpperCase()})` : ''}...`);
 
@@ -337,7 +596,7 @@ export class RadarService {
         const marketType = entryMarketType;
         const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
         if (!exchange.hasMarket(symbol, 'binance', marketType)) {
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             status: 'CANCELLED',
             reason: `Ativo indisponivel na Binance ${marketLabel(marketType)}`,
             watcherState: 'INVALIDATED',
@@ -349,47 +608,49 @@ export class RadarService {
         }
 
         // 1. Buscar dados frescos
-        const ticker = await exchange.fetchTicker(symbol, 'binance', marketType);
+        radarFunnel.dataAttempted++;
+        const {
+          ticker,
+          k5m: klines5m,
+          k15m: klines15m,
+          k1h: klines1h,
+          k4h: klines4h,
+          k1d: klines1d,
+          k1w: klines1w,
+          derivatives,
+          scannerDataQuality
+        } = await collectCryptoDeepData({
+          exchangeService: exchange,
+          symbol,
+          source: 'binance',
+          marketType,
+          require1h: true
+        });
+        radarFunnel.dataCompleted++;
+        recordRadarMovementObservation({ entry, symbol, marketType, klines15m, scannerDataQuality });
         await Radar.updateOne({ _id: entry._id }, {
           volume24h: Number(ticker.quoteVolume || 0),
           change24h: Number(ticker.percentage || 0),
         });
-        const [
-          klines1m,
-          klines5m,
-          klines15m,
-          klines1h,
-          klines4h,
-          klines1d,
-          klines1w,
-          derivatives
-        ] = await Promise.all([
-          phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', marketType).catch(() => []) : Promise.resolve([]),
-          exchange.fetchOHLCV(symbol, '5m', 50, 'binance', marketType),
-          exchange.fetchOHLCV(symbol, '15m', 50, 'binance', marketType),
-          exchange.fetchOHLCV(symbol, '1h', 150, 'binance', marketType),
-          exchange.fetchOHLCV(symbol, '4h', 150, 'binance', marketType).catch(() => []),
-          exchange.fetchOHLCV(symbol, '1d', 200, 'binance', marketType).catch(() => []),
-          exchange.fetchOHLCV(symbol, '1w', 52, 'binance', marketType).catch(() => []),
-          exchange.fetchDerivatives(symbol, 'binance', marketType).catch(() => (
-            { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-          ))
-        ]);
-
-        if (!klines15m || klines15m.length < 20 || !klines1h || klines1h.length < 50) continue;
-
-        try {
-          derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', marketType);
-        } catch (flowErr) {
-          derivatives.orderFlow = { available: false, reason: flowErr.message };
+        const klines1m = [];
+        const triggerCandleCloseTime = phase === TRIGGER_PHASE ? getLatestClosedCandleCloseTime(klines5m) : null;
+        if (phase === TRIGGER_PHASE && !triggerCandleCloseTime) {
+          radarFunnel.noClosedTriggerCandle++;
+          continue;
         }
+        if (phase === TRIGGER_PHASE && Number(entry.lastTriggerCandleCloseTime) === triggerCandleCloseTime) {
+          radarFunnel.duplicateTriggerCandle++;
+          continue;
+        }
+        if (phase === TRIGGER_PHASE) radarFunnel.triggerChecked++;
 
         // 2. Re-analisar com dados basicos, simulando o payload do scanner
         const analysisData = {
           ticker: {
             lastPrice: ticker.last,
             priceChangePercent: ticker.percentage,
-            quoteVolume: ticker.quoteVolume || 0
+            quoteVolume: ticker.quoteVolume,
+            volumeProvenance: ticker.volumeProvenance
           },
           klines5m,
           klines15m,
@@ -397,17 +658,43 @@ export class RadarService {
           klines4h,
           klines1d,
           klines1w,
-          derivatives
+          derivatives,
+          scannerDataQuality
         };
 
-        const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
+        const useFrozen15mThesis = isFuturesMarket(marketType);
+        const targetTimeframe = useFrozen15mThesis
+          ? (phase === TRIGGER_PHASE ? FUTURES_TRIGGER_TIMEFRAME : FUTURES_ANALYSIS_TIMEFRAME)
+          : (phase === TRIGGER_PHASE ? '5m' : 'multi');
         let result = await analyzeAsset(symbol, analysisData, 'binance', marketType, targetTimeframe, {
           skipAI: true,
           source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
           useMtfConfluence: true
         });
+        radarFunnel.analyzed++;
         result.marketType = marketType;
-        result = promoteEarlyMoveForRadar(result, entry);
+        result.opportunityId = entry.opportunityId || null;
+        result.firstDetectedAt = entry.firstDetectedAt || null;
+        result = attachRadarObservation(
+          result,
+          promoteEarlyMoveForRadar(promoteReversalFormationForRadar(result), entry)
+        );
+        entry.data = refreshRadarShadowSnapshot(entry.data, result);
+        recordRadarStageObservation(entry, result);
+        let frozen15mThesis = useFrozen15mThesis ? getFrozen15mThesis(entry) : null;
+        if (useFrozen15mThesis && phase === TRIGGER_PHASE && !hasFrozen15mThesis(frozen15mThesis)) {
+          await Radar.updateOne({ _id: entry._id }, {
+            phase: 'WATCHER',
+            watcherState: 'WATCHING',
+            triggerReason: 'FROZEN_15M_THESIS_REQUIRED',
+            nextAction: 'Aguardar o watcher registrar uma tese fechada de 15m antes do gatilho 5m.',
+            lastCheckedAt: new Date()
+          });
+          continue;
+        }
+        if (useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)) {
+          result = applyFrozen15mThesisToAnalysis(result, frozen15mThesis);
+        }
         let executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
           phase,
           alphaEntryScore: getAlphaEntryScore(),
@@ -416,26 +703,48 @@ export class RadarService {
           scoutMinScore: getScoutMinScore(),
           microScoutMinScore: getMicroScoutMinScore(),
           scoutSizeMultiplier: getScoutSizeMultiplier(),
-          microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
+          microScoutSizeMultiplier: getMicroScoutSizeMultiplier(),
+          allowObservationalPromotion: false
         });
+        if (
+          useFrozen15mThesis &&
+          !hasFrozen15mThesis(frozen15mThesis) &&
+          phase === WATCHER_PHASE &&
+          buildOfficialRadarDecision(result).direction !== 'NO_TRADE'
+        ) {
+          frozen15mThesis = buildFrozen15mThesis({ analysis: result, executionPlan, detectedAt: entry.firstDetectedAt || new Date() });
+          await Radar.updateOne({ _id: entry._id }, { frozen15mThesis });
+          result = applyFrozen15mThesisToAnalysis(result, frozen15mThesis);
+        }
+        if (useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)) {
+          executionPlan = applyFrozen15mThesisToExecutionPlan(executionPlan, frozen15mThesis, getRadarObservedPrice(result));
+        }
         result.executionPlan = executionPlan;
         const radarScore = getRadarTrackingScore(result, executionPlan, entry.score100);
         const qualitySnapshot = buildQualitySnapshot(result, executionPlan, symbol, marketType);
         executionPlan = applyQualityToPlan(executionPlan, qualitySnapshot.quality);
+        if (useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)) {
+          executionPlan = applyFrozen15mThesisToExecutionPlan(executionPlan, frozen15mThesis, getRadarObservedPrice(result));
+        }
         result.opportunityQuality = qualitySnapshot.quality;
         result.executionPlan = executionPlan;
         const handoff = buildRegimeHandoff(result, executionPlan);
         const trackedResult = {
           ...result,
-          rawSignal: normalizeRadarSignal(result.rawSignal || result.signal) === 'NO_TRADE'
-            ? executionPlan.direction
-            : result.rawSignal,
           genericScore: Number(result.score100 ?? result.confidenceScore ?? 0),
-          score100: radarScore,
+          radarTrackingScore: radarScore,
           marketType,
           opportunityQuality: qualitySnapshot.quality,
           executionPlan
         };
+        auditPullbackReentryShadow({
+          analysis: trackedResult,
+          previousPlan: entry.executionPlan || entry.data?.executionPlan || null,
+          currentPlan: executionPlan,
+          opportunityId: entry.opportunityId,
+          symbol,
+          marketType
+        });
         auditOpportunityProgress(trackedResult, {
           source: `radar_${phase}_progress`,
           symbol,
@@ -444,7 +753,7 @@ export class RadarService {
         });
 
         if (executionPlan.state === 'INVALIDATED') {
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             status: 'CANCELLED',
             score100: radarScore,
             ...qualitySnapshot.fields,
@@ -470,7 +779,7 @@ export class RadarService {
         const triggerSignal = executionPlan.direction !== 'NO_TRADE'
           ? executionPlan.direction
           : normalizeRadarSignal(result.rawSignal || result.signal || entry.signal);
-        const microTrigger = detectRegimeMicroTrigger(klines1m, triggerSignal, {
+        const microTrigger = detectRegimeMicroTrigger(klines5m, triggerSignal, {
           result,
           executionPlan
         });
@@ -481,18 +790,27 @@ export class RadarService {
           alphaEntryScore: getAlphaEntryScore(),
           executionPlan
       });
-      result.hybridTrigger = hybridDecision;
+        result.hybridTrigger = hybridDecision;
+        if (phase === TRIGGER_PHASE && !hybridDecision.allowed) {
+          recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed: false, analysis: result, executionPlan });
+        }
+        if (phase === TRIGGER_PHASE) {
+          await Radar.updateOne({ _id: entry._id }, { lastTriggerCandleCloseTime: triggerCandleCloseTime });
+        }
 
       // 3. Verificar se virou executavel
       if (hybridDecision.allowed) {
-        const executionPlanPatch = applyRegimeExecutionPlanToSignal({
-          analysis: result,
-          executionPlan,
-          hybridTrigger: hybridDecision,
-          preferredSignal: hybridDecision.signal,
-          klines5m,
-          klines1m
-        });
+        radarFunnel.triggerReady++;
+        const executionPlanPatch = useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)
+          ? buildFrozen15mExecutionSignal({ analysis: result, thesis: frozen15mThesis, executionPlan, hybridTrigger: hybridDecision })
+          : applyRegimeExecutionPlanToSignal({
+              analysis: result,
+              executionPlan,
+              hybridTrigger: hybridDecision,
+              preferredSignal: hybridDecision.signal,
+              klines5m,
+              klines1m
+            });
         result = {
           ...executionPlanPatch.signal,
           executionMode: hybridDecision.executionMode,
@@ -507,6 +825,8 @@ export class RadarService {
           hybridDecision.executionMode
         );
         if (!triggerQualityGate.allowed) {
+          recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed: false, analysis: result, executionPlan: executionPlanPatch.plan || executionPlan });
+          radarFunnel.qualityBlocked++;
           recordSignal(result, {
             source: 'radar_trigger_quality_gate',
             decisionStatus: 'EXECUTION_BLOCKED',
@@ -514,7 +834,7 @@ export class RadarService {
             executionOutcome: 'QUALITY_GATE_BLOCKED',
             executionReason: triggerQualitySnapshot.quality.action
           });
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -541,6 +861,7 @@ export class RadarService {
           logger.info(`[RADAR] ${symbol} bloqueado pelo Quality Gate: ${triggerQualitySnapshot.quality.action}`);
           continue;
         }
+        recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed: true, analysis: result, executionPlan: executionPlanPatch.plan || executionPlan });
         logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
           if (marketType === 'spot') {
@@ -551,7 +872,7 @@ export class RadarService {
               executionOutcome: 'SPOT_READY_NOT_EXECUTED',
               executionReason: 'Gatilho confirmado no Spot. Execucao publica real ainda precisa do executor spot por usuario.'
             });
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: radarScore,
               ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -579,7 +900,7 @@ export class RadarService {
           }
 
           const botStatus = await Settings.findOne({ key: 'bot_active' });
-          const isBotActive = botStatus?.value === true;
+          const isBotActive = !isObservationOnly() && botStatus?.value === true;
 
           if (isBotActive) {
             const riskConfig = riskGuard.getConfig();
@@ -596,11 +917,13 @@ export class RadarService {
             }
 
             if (activeCount < maxSimultaneous) {
+              result = authorizeTriggeredExecution(result, hybridDecision, executionPlan);
               const autoSignalContract = buildAutoSignalExecutionContract(result, {
                 market: marketType,
                 generatedAt: new Date().toISOString()
               });
               if (!autoSignalContract.allowed) {
+                radarFunnel.contractBlocked++;
                 recordSignal(result, {
                   source: 'radar_trigger_execution_blocked',
                   decisionStatus: 'EXECUTION_BLOCKED',
@@ -608,7 +931,7 @@ export class RadarService {
                   executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
                   executionReason: 'Execucao bloqueada: o gatilho nao passou pelo contrato dos Sinais Automaticos.'
                 });
-                await Radar.updateOne({ symbol: entry.symbol }, {
+                await Radar.updateOne({ _id: entry._id }, {
                   score100: radarScore,
                   ...triggerQualitySnapshot.fields,
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -635,19 +958,40 @@ export class RadarService {
               }
 
               const executionSignal = autoSignalContract.signal;
+              if (isFuturesMarket(marketType) && isFutures15m5mShadowOnlyEnabled()) {
+                recordSignal(executionSignal, {
+                  source: 'radar_trigger_15m_5m_shadow_live',
+                  decisionStatus: 'SHADOW_TRIGGER_CONFIRMED',
+                  executionOutcome: 'SHADOW_5M_TRIGGER_CONFIRMED',
+                  executionReason: 'Shadow live: gatilho 5m confirmado para tese 15m congelada; nenhuma ordem enviada.'
+                });
+                await Radar.updateOne({ _id: entry._id }, {
+                  watcherState: 'SHADOW_TRIGGER_CONFIRMED',
+                  triggerReason: 'NEXUS_FUTURES_15M_5M_SHADOW_ONLY',
+                  nextAction: 'Shadow registrado; nenhuma ordem real foi enviada.',
+                  lastCheckedAt: new Date(),
+                  expiresAt: getRadarExpiresAt()
+                });
+                continue;
+              }
               logger.info(`[RADAR] Executando trade automatica via Sinais Automaticos para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
+              radarFunnel.sentToExecutor++;
               const execution = await binanceExecutor.executeTrade(executionSignal);
 
               if (execution?.success) {
+                radarFunnel.executed++;
                 recordSignal(executionSignal, {
                   source: 'radar_trigger_executed',
                   decisionStatus: 'EXECUTED',
                   executionOutcome: 'EXECUTED',
+                  orderId: execution.orderId,
+                  exchangeSource: execution.exchange || executionSignal.exchangeSource || null,
+                  marketType: execution.marketType || executionSignal.marketType || null,
                   executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
                   executionMode: hybridDecision.executionMode,
                   positionSizeMultiplier: hybridDecision.positionSizeMultiplier
                 });
-                await Radar.updateOne({ symbol: entry.symbol }, {
+                await Radar.updateOne({ _id: entry._id }, {
                   status: 'EXECUTED',
                   score100: radarScore,
                   ...triggerQualitySnapshot.fields,
@@ -670,8 +1014,9 @@ export class RadarService {
                   data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
                 });
               } else {
+                radarFunnel.executorRejected++;
                 logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
-                await Radar.updateOne({ symbol: entry.symbol }, {
+                await Radar.updateOne({ _id: entry._id }, {
                   score100: radarScore,
                   ...triggerQualitySnapshot.fields,
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -696,7 +1041,7 @@ export class RadarService {
               }
             } else {
               logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -721,7 +1066,7 @@ export class RadarService {
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: radarScore,
               ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -762,7 +1107,7 @@ export class RadarService {
             const weakHandoff = buildRegimeHandoff(result, weakPlan);
 
             if (weakChecks >= scoreDropGrace.checks && weakAgeMs >= scoreDropGrace.ms) {
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 status: 'EXPIRED',
                 score100: updatedScore,
                 ...qualitySnapshot.fields,
@@ -789,7 +1134,7 @@ export class RadarService {
               continue;
             }
 
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: updatedScore,
               ...qualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -818,7 +1163,7 @@ export class RadarService {
             continue;
           }
 
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: updatedScore,
             ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -847,6 +1192,11 @@ export class RadarService {
           });
         }
       } catch (err) {
+        if (err?.code === 'SCANNER_REQUIRED_DATA_UNAVAILABLE') {
+          radarFunnel.requiredDataFailures++;
+        } else {
+          radarFunnel.errors++;
+        }
         if (isTemporaryExchangeBackoffError(err)) {
           pauseRadarExchange(phase, entryMarketType, err);
           break;
@@ -857,7 +1207,8 @@ export class RadarService {
         });
       }
     }
-    return { skipped: false, phase, monitored: activeRadar.length };
+    logger.info(`[RADAR-FUNNEL] ${phase}/${marketFilter || 'all'}: ${JSON.stringify(radarFunnel)}`);
+    return { skipped: false, phase, monitored: activeRadar.length, funnel: radarFunnel };
     } finally {
       radarPhaseLocks.delete(phase);
     }
@@ -871,7 +1222,7 @@ export class RadarService {
       const marketType = normalizeMarketType(entry.marketType || entry.data?.marketType || 'futures');
       const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
       if (!exchange.hasMarket(symbol, 'binance', marketType)) {
-        await Radar.updateOne({ symbol: entry.symbol }, {
+        await Radar.updateOne({ _id: entry._id }, {
           status: 'CANCELLED',
           reason: `Ativo indisponivel na Binance ${marketLabel(marketType)}`,
           watcherState: 'INVALIDATED',
@@ -883,47 +1234,39 @@ export class RadarService {
       }
 
       // 1. Buscar dados frescos
-      const ticker = await exchange.fetchTicker(symbol, 'binance', marketType);
+      const {
+        ticker,
+        k5m: klines5m,
+        k15m: klines15m,
+        k1h: klines1h,
+        k4h: klines4h,
+        k1d: klines1d,
+        k1w: klines1w,
+        derivatives,
+        scannerDataQuality
+      } = await collectCryptoDeepData({
+        exchangeService: exchange,
+        symbol,
+        source: 'binance',
+        marketType,
+        require1h: true
+      });
+      recordRadarMovementObservation({ entry, symbol, marketType, klines15m, scannerDataQuality });
       await Radar.updateOne({ _id: entry._id }, {
         volume24h: Number(ticker.quoteVolume || 0),
         change24h: Number(ticker.percentage || 0),
       });
-      const [
-        klines1m,
-        klines5m,
-        klines15m,
-        klines1h,
-        klines4h,
-        klines1d,
-        klines1w,
-        derivatives
-      ] = await Promise.all([
-        phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', marketType).catch(() => []) : Promise.resolve([]),
-        exchange.fetchOHLCV(symbol, '5m', 50, 'binance', marketType),
-        exchange.fetchOHLCV(symbol, '15m', 50, 'binance', marketType),
-        exchange.fetchOHLCV(symbol, '1h', 150, 'binance', marketType),
-        exchange.fetchOHLCV(symbol, '4h', 150, 'binance', marketType).catch(() => []),
-        exchange.fetchOHLCV(symbol, '1d', 200, 'binance', marketType).catch(() => []),
-        exchange.fetchOHLCV(symbol, '1w', 52, 'binance', marketType).catch(() => []),
-        exchange.fetchDerivatives(symbol, 'binance', marketType).catch(() => (
-          { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-        ))
-      ]);
-
-      if (!klines15m || klines15m.length < 20 || !klines1h || klines1h.length < 50) return;
-
-      try {
-        derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', marketType);
-      } catch (flowErr) {
-        derivatives.orderFlow = { available: false, reason: flowErr.message };
-      }
+      const klines1m = [];
+      const triggerCandleCloseTime = phase === TRIGGER_PHASE ? getLatestClosedCandleCloseTime(klines5m) : null;
+      if (phase === TRIGGER_PHASE && (!triggerCandleCloseTime || Number(entry.lastTriggerCandleCloseTime) === triggerCandleCloseTime)) return;
 
       // 2. Re-analisar com dados basicos, simulando o payload do scanner
       const analysisData = {
         ticker: {
           lastPrice: ticker.last,
           priceChangePercent: ticker.percentage,
-          quoteVolume: ticker.quoteVolume || 0
+          quoteVolume: ticker.quoteVolume,
+          volumeProvenance: ticker.volumeProvenance
         },
         klines5m,
         klines15m,
@@ -931,17 +1274,42 @@ export class RadarService {
         klines4h,
         klines1d,
         klines1w,
-        derivatives
+        derivatives,
+        scannerDataQuality
       };
 
-      const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
+      const useFrozen15mThesis = isFuturesMarket(marketType);
+      const targetTimeframe = useFrozen15mThesis
+        ? (phase === TRIGGER_PHASE ? FUTURES_TRIGGER_TIMEFRAME : FUTURES_ANALYSIS_TIMEFRAME)
+        : (phase === TRIGGER_PHASE ? '5m' : 'multi');
       let result = await analyzeAsset(symbol, analysisData, 'binance', marketType, targetTimeframe, {
         skipAI: true,
         source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
         useMtfConfluence: true
       });
       result.marketType = marketType;
-      result = promoteEarlyMoveForRadar(result, entry);
+      result.opportunityId = entry.opportunityId || null;
+      result.firstDetectedAt = entry.firstDetectedAt || null;
+      result = attachRadarObservation(
+        result,
+        promoteEarlyMoveForRadar(promoteReversalFormationForRadar(result), entry)
+      );
+      entry.data = refreshRadarShadowSnapshot(entry.data, result);
+      recordRadarStageObservation(entry, result);
+      let frozen15mThesis = useFrozen15mThesis ? getFrozen15mThesis(entry) : null;
+      if (useFrozen15mThesis && phase === TRIGGER_PHASE && !hasFrozen15mThesis(frozen15mThesis)) {
+        await Radar.updateOne({ _id: entry._id }, {
+          phase: 'WATCHER',
+          watcherState: 'WATCHING',
+          triggerReason: 'FROZEN_15M_THESIS_REQUIRED',
+          nextAction: 'Aguardar o watcher registrar uma tese fechada de 15m antes do gatilho 5m.',
+          lastCheckedAt: new Date()
+        });
+        return;
+      }
+      if (useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)) {
+        result = applyFrozen15mThesisToAnalysis(result, frozen15mThesis);
+      }
       let executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
         phase,
         alphaEntryScore: getAlphaEntryScore(),
@@ -950,26 +1318,48 @@ export class RadarService {
         scoutMinScore: getScoutMinScore(),
         microScoutMinScore: getMicroScoutMinScore(),
         scoutSizeMultiplier: getScoutSizeMultiplier(),
-        microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
+        microScoutSizeMultiplier: getMicroScoutSizeMultiplier(),
+        allowObservationalPromotion: false
       });
+      if (
+        useFrozen15mThesis &&
+        !hasFrozen15mThesis(frozen15mThesis) &&
+        phase === WATCHER_PHASE &&
+        buildOfficialRadarDecision(result).direction !== 'NO_TRADE'
+      ) {
+        frozen15mThesis = buildFrozen15mThesis({ analysis: result, executionPlan, detectedAt: entry.firstDetectedAt || new Date() });
+        await Radar.updateOne({ _id: entry._id }, { frozen15mThesis });
+        result = applyFrozen15mThesisToAnalysis(result, frozen15mThesis);
+      }
+      if (useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)) {
+        executionPlan = applyFrozen15mThesisToExecutionPlan(executionPlan, frozen15mThesis, getRadarObservedPrice(result));
+      }
       result.executionPlan = executionPlan;
       const radarScore = getRadarTrackingScore(result, executionPlan, entry.score100);
       const qualitySnapshot = buildQualitySnapshot(result, executionPlan, symbol, marketType);
       executionPlan = applyQualityToPlan(executionPlan, qualitySnapshot.quality);
+      if (useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)) {
+        executionPlan = applyFrozen15mThesisToExecutionPlan(executionPlan, frozen15mThesis, getRadarObservedPrice(result));
+      }
       result.opportunityQuality = qualitySnapshot.quality;
       result.executionPlan = executionPlan;
       const handoff = buildRegimeHandoff(result, executionPlan);
       const trackedResult = {
         ...result,
-        rawSignal: normalizeRadarSignal(result.rawSignal || result.signal) === 'NO_TRADE'
-          ? executionPlan.direction
-          : result.rawSignal,
         genericScore: Number(result.score100 ?? result.confidenceScore ?? 0),
-        score100: radarScore,
+        radarTrackingScore: radarScore,
         marketType,
         opportunityQuality: qualitySnapshot.quality,
         executionPlan
       };
+      auditPullbackReentryShadow({
+        analysis: trackedResult,
+        previousPlan: entry.executionPlan || entry.data?.executionPlan || null,
+        currentPlan: executionPlan,
+        opportunityId: entry.opportunityId,
+        symbol,
+        marketType
+      });
       auditOpportunityProgress(trackedResult, {
         source: `radar_${phase}_progress`,
         symbol,
@@ -978,7 +1368,7 @@ export class RadarService {
       });
 
       if (executionPlan.state === 'INVALIDATED') {
-        await Radar.updateOne({ symbol: entry.symbol }, {
+        await Radar.updateOne({ _id: entry._id }, {
           status: 'CANCELLED',
           score100: radarScore,
           ...qualitySnapshot.fields,
@@ -1004,7 +1394,7 @@ export class RadarService {
       const triggerSignal = executionPlan.direction !== 'NO_TRADE'
         ? executionPlan.direction
         : normalizeRadarSignal(result.rawSignal || result.signal || entry.signal);
-      const microTrigger = detectRegimeMicroTrigger(klines1m, triggerSignal, {
+      const microTrigger = detectRegimeMicroTrigger(klines5m, triggerSignal, {
         result,
         executionPlan
       });
@@ -1016,17 +1406,25 @@ export class RadarService {
         executionPlan
       });
       result.hybridTrigger = hybridDecision;
+      if (phase === TRIGGER_PHASE && !hybridDecision.allowed) {
+        recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed: false, analysis: result, executionPlan });
+      }
+      if (phase === TRIGGER_PHASE) {
+        await Radar.updateOne({ _id: entry._id }, { lastTriggerCandleCloseTime: triggerCandleCloseTime });
+      }
 
       // 3. Verificar se virou executavel
       if (hybridDecision.allowed) {
-        const executionPlanPatch = applyRegimeExecutionPlanToSignal({
-          analysis: result,
-          executionPlan,
-          hybridTrigger: hybridDecision,
-          preferredSignal: hybridDecision.signal,
-          klines5m,
-          klines1m
-        });
+        const executionPlanPatch = useFrozen15mThesis && hasFrozen15mThesis(frozen15mThesis)
+          ? buildFrozen15mExecutionSignal({ analysis: result, thesis: frozen15mThesis, executionPlan, hybridTrigger: hybridDecision })
+          : applyRegimeExecutionPlanToSignal({
+              analysis: result,
+              executionPlan,
+              hybridTrigger: hybridDecision,
+              preferredSignal: hybridDecision.signal,
+              klines5m,
+              klines1m
+            });
         result = {
           ...executionPlanPatch.signal,
           executionMode: hybridDecision.executionMode,
@@ -1041,6 +1439,7 @@ export class RadarService {
           hybridDecision.executionMode
         );
         if (!triggerQualityGate.allowed) {
+          recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed: false, analysis: result, executionPlan: executionPlanPatch.plan || executionPlan });
           recordSignal(result, {
             source: 'radar_trigger_quality_gate',
             decisionStatus: 'EXECUTION_BLOCKED',
@@ -1049,7 +1448,7 @@ export class RadarService {
             executionReason: triggerQualitySnapshot.quality.action
           });
           const gatedPlan = applyQualityToPlan(executionPlanPatch.plan || executionPlan, triggerQualitySnapshot.quality);
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1076,6 +1475,7 @@ export class RadarService {
           logger.info(`[RADAR] ${symbol} bloqueado pelo Quality Gate: ${triggerQualitySnapshot.quality.action}`);
           return;
         }
+        recordRadarTriggerObservation({ entry, symbol, marketType, phase, klines5m, klines15m, ticker, scannerDataQuality, hybridDecision, qualityAllowed: true, analysis: result, executionPlan: executionPlanPatch.plan || executionPlan });
         logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
         if (marketType === 'spot') {
@@ -1086,7 +1486,7 @@ export class RadarService {
             executionOutcome: 'SPOT_READY_NOT_EXECUTED',
             executionReason: 'Gatilho confirmado no Spot. Execucao publica real ainda precisa do executor spot por usuario.'
           });
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1114,7 +1514,7 @@ export class RadarService {
         }
 
         const botStatus = await Settings.findOne({ key: 'bot_active' });
-        const isBotActive = botStatus?.value === true;
+        const isBotActive = !isObservationOnly() && botStatus?.value === true;
 
         if (isBotActive) {
           const riskConfig = riskGuard.getConfig();
@@ -1131,6 +1531,7 @@ export class RadarService {
           }
 
           if (activeCount < maxSimultaneous) {
+            result = authorizeTriggeredExecution(result, hybridDecision, executionPlan);
             const autoSignalContract = buildAutoSignalExecutionContract(result, {
               market: marketType,
               generatedAt: new Date().toISOString()
@@ -1143,7 +1544,7 @@ export class RadarService {
                 executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
                 executionReason: 'Execucao bloqueada: o gatilho nao passou pelo contrato dos Sinais Automaticos.'
               });
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1170,6 +1571,22 @@ export class RadarService {
             }
 
             const executionSignal = autoSignalContract.signal;
+            if (isFuturesMarket(marketType) && isFutures15m5mShadowOnlyEnabled()) {
+              recordSignal(executionSignal, {
+                source: 'radar_trigger_15m_5m_shadow_live',
+                decisionStatus: 'SHADOW_TRIGGER_CONFIRMED',
+                executionOutcome: 'SHADOW_5M_TRIGGER_CONFIRMED',
+                executionReason: 'Shadow live: gatilho 5m confirmado para tese 15m congelada; nenhuma ordem enviada.'
+              });
+              await Radar.updateOne({ _id: entry._id }, {
+                watcherState: 'SHADOW_TRIGGER_CONFIRMED',
+                triggerReason: 'NEXUS_FUTURES_15M_5M_SHADOW_ONLY',
+                nextAction: 'Shadow registrado; nenhuma ordem real foi enviada.',
+                lastCheckedAt: new Date(),
+                expiresAt: getRadarExpiresAt()
+              });
+              return;
+            }
             logger.info(`[RADAR] Executando trade automatica via Sinais Automaticos para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
             const execution = await binanceExecutor.executeTrade(executionSignal);
 
@@ -1178,11 +1595,14 @@ export class RadarService {
                 source: 'radar_trigger_executed',
                 decisionStatus: 'EXECUTED',
                 executionOutcome: 'EXECUTED',
+                orderId: execution.orderId,
+                exchangeSource: execution.exchange || executionSignal.exchangeSource || null,
+                marketType: execution.marketType || executionSignal.marketType || null,
                 executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
                 executionMode: hybridDecision.executionMode,
                 positionSizeMultiplier: hybridDecision.positionSizeMultiplier
               });
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 status: 'EXECUTED',
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
@@ -1206,7 +1626,7 @@ export class RadarService {
               });
             } else {
               logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1231,7 +1651,7 @@ export class RadarService {
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: radarScore,
               ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1256,7 +1676,7 @@ export class RadarService {
           }
         } else {
           logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1297,7 +1717,7 @@ export class RadarService {
           const weakHandoff = buildRegimeHandoff(result, weakPlan);
 
           if (weakChecks >= scoreDropGrace.checks && weakAgeMs >= scoreDropGrace.ms) {
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               status: 'EXPIRED',
               score100: updatedScore,
               ...qualitySnapshot.fields,
@@ -1324,7 +1744,7 @@ export class RadarService {
             return;
           }
 
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: updatedScore,
             ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1353,7 +1773,7 @@ export class RadarService {
           return;
         }
 
-        await Radar.updateOne({ symbol: entry.symbol }, {
+        await Radar.updateOne({ _id: entry._id }, {
           score100: updatedScore,
           ...qualitySnapshot.fields,
           alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1389,13 +1809,13 @@ export class RadarService {
     }
   }
 
-  async removeAsset(symbol) {
-    await Radar.deleteOne({ symbol });
+  async removeAsset(symbol, { exchange: exchangeId = 'binance', marketType = 'futures' } = {}) {
+    await Radar.deleteOne(buildRadarIdentity({ exchange: exchangeId, symbol, marketType }));
     logger.info(`[RADAR] Ativo ${symbol} removido pelo usuario.`);
   }
 
   async getActive() {
-    return await Radar.find({ status: 'MONITORING' }).sort({ qualityScore: -1, score100: -1, createdAt: -1 });
+    return await Radar.find({ status: 'MONITORING', expiresAt: { $gt: new Date() } }).sort({ qualityScore: -1, score100: -1, createdAt: -1 });
   }
 }
 
@@ -1640,8 +2060,9 @@ function getRadarObservedPrice(analysis = {}) {
 
 function getRadarTrackingScore(analysis = {}, executionPlan = {}, fallback = 0) {
   const genericScore = Number(analysis.score100 ?? analysis.confidenceScore ?? fallback) || 0;
+  const observationScore = Number(analysis.radarObservation?.score || 0) || 0;
   const routeScore = Number(executionPlan?.routeEvidence?.opportunityScore || executionPlan?.score || 0) || 0;
-  return Math.max(genericScore, routeScore);
+  return Math.max(genericScore, observationScore, routeScore);
 }
 
 function buildQualitySnapshot(analysis = {}, executionPlan = {}, symbol = '', marketType = 'futures') {
@@ -1697,6 +2118,7 @@ function applyQualityToPlan(executionPlan = {}, opportunityQuality = {}) {
       readyToExecute: false,
       scoutReady: true,
       state: executionPlan.state || 'SCOUT_READY',
+      stateLabel: translateDecisionReason(executionPlan.state || 'SCOUT_READY'),
       executionMode: 'SCOUT',
       positionSizeMultiplier: Number(executionPlan.positionSizeMultiplier || executionPlan.scout?.sizeMultiplier || DEFAULT_SCOUT_SIZE_MULTIPLIER),
       checks: {
@@ -1713,6 +2135,7 @@ function applyQualityToPlan(executionPlan = {}, opportunityQuality = {}) {
     readyToExecute: false,
     scoutReady: false,
     state: opportunityQuality.recommendedState || executionPlan.state || 'WATCHING',
+    stateLabel: translateDecisionReason(opportunityQuality.recommendedState || executionPlan.state || 'WATCHING'),
     executionMode: opportunityQuality.recommendedExecutionMode || 'WATCH',
     positionSizeMultiplier: 0,
     nextAction: opportunityQuality.action || executionPlan.nextAction,
@@ -1839,13 +2262,13 @@ async function pruneExcessRadarSlots(queryFilter) {
   logger.info(`[RADAR] ${removeIds.length} slots excedentes expirados para manter o Radar em ate ${maxRadarSlots} ativos.`);
 }
 
-async function getWatcherRadarEntries(queryFilter) {
+async function getWatcherRadarEntries(queryFilter, maxWatcherAssets = getMaxRadarSlots()) {
   const maxRadarSlots = getMaxRadarSlots();
   const candidates = await Radar.find(queryFilter)
     .sort({ qualityScore: -1, score100: -1, updatedAt: -1, createdAt: -1 })
     .limit(Math.max(maxRadarSlots * 2, maxRadarSlots));
 
-  return selectWatcherQueue(candidates, maxRadarSlots, {
+  return selectWatcherQueue(candidates, Math.min(maxRadarSlots, maxWatcherAssets), {
     isPriority: isPriorityTriggerEntry,
     isWaitPullback: isWaitPullbackEntry,
     priorityScore: getTriggerPriorityScore,
@@ -2048,9 +2471,11 @@ async function findRecyclableRadarSlot(maxRadarSlots, marketType = null) {
   const active = await Radar.find(filter)
     .sort({ qualityScore: 1, score100: 1, createdAt: 1 })
     .limit(Math.max(maxRadarSlots, 20));
-  return active
-    .sort((a, b) => getStoredQualityScore(a) - getStoredQualityScore(b))
-    .find(entry => !isProtectedRadarEntry(entry)) || null;
+  const weakestFirst = active
+    .sort((a, b) => getStoredQualityScore(a) - getStoredQualityScore(b));
+  return weakestFirst.find(entry => isStaleUnqualifiedRadarEntry(entry)) ||
+    weakestFirst.find(entry => !isProtectedRadarEntry(entry)) ||
+    null;
 }
 
 function isProtectedRadarEntry(entry = {}) {
@@ -2066,8 +2491,9 @@ function isProtectedRadarEntry(entry = {}) {
   if (qualityStage === 'SINAL_FORTE' || qualityStage === 'SETUP_BOM') return true;
   if (PROTECTED_RADAR_STATES.has(state)) return true;
   if (mode === 'SCOUT' || mode === 'FULL') return true;
-  if (phase === 'TRIGGER' && Math.max(score, qualityScore) >= getScoutMinScore()) return true;
-  if (candidateReady && Math.max(score, qualityScore) >= getMicroScoutMinScore()) return true;
+  const hasActionableThesis = hasActionableRadarThesis(entry);
+  if (phase === 'TRIGGER' && hasActionableThesis && Math.max(score, qualityScore) >= getScoutMinScore()) return true;
+  if (candidateReady && hasActionableThesis && Math.max(score, qualityScore) >= getMicroScoutMinScore()) return true;
   return false;
 }
 

@@ -323,6 +323,35 @@ test('buildDirectionalDecision separates long and short edge before execution', 
   assert.strictEqual(decision.setupType, 'CONTINUATION');
 });
 
+test('buildDirectionalDecision does not report low generic score when directional edge is strong', () => {
+  const klines = makeKlines();
+  const stages = {
+    stage1: { trend: 'bullish', bos: true, choch: true, positionInZone: 0.25 },
+    stage1_4h: { trend: 'bullish' },
+    stage1_1d: { trend: 'bullish' },
+    stage3: {
+      orderBlocks: [{ type: 'bullish', midpoint: klines[klines.length - 1].close * 0.995 }],
+      fairValueGaps: [{ type: 'bullish' }]
+    },
+    stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' },
+    stage5: { tradablePatterns: [{ name: 'Bull Flag', direction: 'LONG', confirmed: true }] },
+    stage6: { divergenceType: 'none' },
+    institutionalFlow: { score: 8 },
+    institutionalFlowShort: { score: 0 },
+    adx: { value: 32 }
+  };
+
+  const decision = buildDirectionalDecision({
+    stages,
+    klines,
+    scoreObj: { rawScore: 4.8, hardBlockers: [] }
+  });
+
+  assert.strictEqual(decision.signal, 'LONG');
+  assert.ok(decision.selectedScore >= 70);
+  assert.ok(!decision.blockers.includes('SCORE_BELOW_DIRECTIONAL_MINIMUM'));
+});
+
 test('buildDirectionalDecision blocks chop even when raw score is high', () => {
   const decision = buildDirectionalDecision({
     stages: {
@@ -691,14 +720,22 @@ test('detectLateEntryBlocker warns on small delay and blocks only severe chase',
 });
 
 test('buildAntiRepaintLedger records discarded current candles per timeframe', () => {
-  const raw1h = makeKlines(4, 100, 1).map((candle, i) => ({ ...candle, time: i * 3600000 }));
+  const raw1h = makeKlines(9, 100, 1).map((candle, i) => ({
+    ...candle,
+    time: i * 3600000,
+    closeTime: (i + 1) * 3600000
+  }));
   const closed1h = raw1h.slice(0, -1);
-  const raw4h = makeKlines(3, 100, 4).map((candle, i) => ({ ...candle, time: i * 14400000 }));
+  const raw4h = makeKlines(3, 100, 4).map((candle, i) => ({
+    ...candle,
+    time: i * 14400000,
+    closeTime: (i + 1) * 14400000
+  }));
   const closed4h = raw4h.slice(0, -1);
 
   const ledger = buildAntiRepaintLedger({
     executionTF: '1h',
-    asOfTime: closed1h[closed1h.length - 1].time,
+    asOfTime: closed4h[closed4h.length - 1].closeTime,
     analysisPrice: closed1h[closed1h.length - 1].close,
     displayPrice: raw1h[raw1h.length - 1].close,
     timeframes: {
@@ -712,6 +749,33 @@ test('buildAntiRepaintLedger records discarded current candles per timeframe', (
   assert.strictEqual(ledger.timeframes['4h'].role, 'confirmation');
   assert.ok(ledger.warnings.includes('LIVE_TICKER_DISPLAY_ONLY_NOT_SIGNAL_PRICE'));
   assert.strictEqual(ledger.verdict.lookaheadProtected, true);
+});
+
+test('buildAntiRepaintLedger fails when a used candle closes after asOfTime', () => {
+  const asOfTime = Date.UTC(2026, 0, 1, 12, 0, 0);
+  const openTime = asOfTime;
+  const stillOpen4h = {
+    time: openTime,
+    openTime,
+    closeTime: openTime + 4 * 60 * 60 * 1000,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 10
+  };
+  const ledger = buildAntiRepaintLedger({
+    executionTF: '4h',
+    asOfTime,
+    timeframes: {
+      '4h': { raw: [stillOpen4h], closed: [stillOpen4h] }
+    }
+  });
+
+  assert.strictEqual(ledger.timeframes['4h'].closedBeforeOrAtAsOf, false);
+  assert.ok(ledger.warnings.includes('CANDLE_CLOSE_AFTER_AS_OF_4h'));
+  assert.strictEqual(ledger.verdict.lookaheadProtected, false);
+  assert.strictEqual(ledger.verdict.repaintRisk, 'elevated');
 });
 
 test('classifySmcZoneLifecycle distinguishes active, mitigated, invalidated and stale zones', () => {

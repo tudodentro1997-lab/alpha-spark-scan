@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useImperativeHandle } from "react";
 import { useI18n, LOCALE_LABELS, type Locale } from "@/lib/i18n";
 import { Globe } from "lucide-react";
 
-interface LanguageSelectorProps extends React.HTMLAttributes<HTMLDivElement> {}
+type LanguageSelectorProps = React.HTMLAttributes<HTMLDivElement>;
 
 export const LanguageSelector = React.forwardRef<HTMLDivElement, LanguageSelectorProps>(
   ({ className, ...props }, forwardedRef) => {

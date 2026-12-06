@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatAssetPrice } from "@/lib/price-format";
+import { getUserFacingDecisionReason } from "@/lib/public-messages";
 
 export type AnalysisStatus = "NO_TRADE" | "SETUP_FORMING" | "TRADE_VALIDATED";
 
@@ -107,10 +108,10 @@ function StatusBadge({ children, tone = "neutral" }: { children: string; tone?: 
   return (
     <span
       className={cn(
-        "inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.16em]",
-        tone === "warning" && "border-amber-300/25 bg-amber-300/10 text-amber-200",
-        tone === "success" && "border-emerald-300/25 bg-emerald-300/10 text-emerald-200",
-        tone === "neutral" && "border-white/10 bg-white/[0.04] text-white/55",
+        "inline-flex w-fit items-center text-[10px] font-medium uppercase tracking-[0.14em]",
+        tone === "warning" && "text-amber-200",
+        tone === "success" && "text-emerald-200",
+        tone === "neutral" && "text-white/45",
       )}
     >
       {children}
@@ -120,16 +121,16 @@ function StatusBadge({ children, tone = "neutral" }: { children: string; tone?: 
 
 function QualityBadge({ quality }: { quality?: ScenarioQuality }) {
   const normalized = String(quality || "").toUpperCase();
-  const label = normalized === "STRONG" ? "Forte" : normalized === "MEDIUM" ? "Medio" : normalized === "WEAK" ? "Fraco" : "Indefinido";
+  const label = normalized === "STRONG" ? "Forte" : normalized === "MEDIUM" ? "Médio" : normalized === "WEAK" ? "Fraco" : "Sem classificação";
 
   return (
     <span
       className={cn(
-        "rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.14em]",
-        normalized === "STRONG" && "border-emerald-300/30 bg-emerald-300/10 text-emerald-200",
-        normalized === "MEDIUM" && "border-sky-300/25 bg-sky-300/10 text-sky-200",
-        normalized === "WEAK" && "border-amber-300/25 bg-amber-300/10 text-amber-200",
-        !["STRONG", "MEDIUM", "WEAK"].includes(normalized) && "border-white/10 bg-white/[0.04] text-white/50",
+        "text-[9px] font-medium uppercase tracking-[0.14em]",
+        normalized === "STRONG" && "text-emerald-200",
+        normalized === "MEDIUM" && "text-white/65",
+        normalized === "WEAK" && "text-amber-200",
+        !["STRONG", "MEDIUM", "WEAK"].includes(normalized) && "text-white/50",
       )}
     >
       {label}
@@ -139,7 +140,7 @@ function QualityBadge({ quality }: { quality?: ScenarioQuality }) {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4">
+    <section className="border-l-2 border-white/15 pl-3">
       <p className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-white/45">{title}</p>
       {children}
     </section>
@@ -156,7 +157,7 @@ function TargetSummary({ scenario }: { scenario: ValidationMapScenario }) {
   if (!scenario.stopLoss && targetRows.length === 0) return null;
 
   return (
-    <div className="grid gap-2 rounded-xl border border-white/[0.06] bg-black/20 p-3 text-xs md:grid-cols-4">
+    <div className="grid gap-3 border-y border-white/[0.08] py-3 text-xs md:grid-cols-4">
       {Number.isFinite(Number(scenario.stopLoss)) && (
         <div>
           <p className="text-[9px] font-black uppercase tracking-widest text-red-200/80">Stop</p>
@@ -203,9 +204,9 @@ function ScenarioBlock({ scenario, direction }: { scenario: ValidationMapScenari
   return (
     <section
       className={cn(
-        "rounded-2xl border p-4",
+        "border-l-2 py-1 pl-3",
         accent === "emerald" && "border-emerald-300/18 bg-emerald-300/[0.045]",
-        accent === "red" && "border-red-300/18 bg-red-300/[0.045]",
+        accent === "red" && "border-red-300/18",
       )}
     >
       <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
@@ -225,7 +226,7 @@ function ScenarioBlock({ scenario, direction }: { scenario: ValidationMapScenari
         {!isWeak && <TargetSummary scenario={scenario} />}
         <TextList items={asList(scenario.warnings)} icon={AlertTriangle} tone="warning" />
         {scenario.invalidationCondition && (
-          <div className="rounded-xl border border-red-300/12 bg-red-300/[0.04] p-3 text-xs leading-relaxed text-white/58">
+          <div className="border-l-2 border-red-300/40 pl-3 text-xs leading-relaxed text-white/58">
             <p className="mb-1 text-[9px] font-black uppercase tracking-widest text-red-200/80">Invalida se</p>
             {scenario.invalidationCondition}
           </div>
@@ -264,11 +265,11 @@ function ContextFooter({ marketContext }: { marketContext?: ValidationMap["marke
   if (!contextItems.length && !asList(marketContext.notes).length) return null;
 
   return (
-    <footer className="rounded-2xl border border-white/[0.06] bg-black/20 p-4">
+    <footer className="border-t border-white/[0.08] pt-4">
       {contextItems.length > 0 && (
         <div className="grid grid-cols-2 gap-2 text-xs md:grid-cols-3">
           {contextItems.map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-white/[0.05] bg-white/[0.025] p-2">
+            <div key={label} className="border-b border-white/[0.06] pb-2">
               <p className="text-[9px] font-black uppercase tracking-widest text-white/35">{label}</p>
               <p className="mt-1 font-bold text-white/72">{value}</p>
             </div>
@@ -282,14 +283,14 @@ function ContextFooter({ marketContext }: { marketContext?: ValidationMap["marke
 
 function NoTradeCard({ message }: { message?: string }) {
   return (
-    <Card className="overflow-hidden border-white/[0.08] bg-[#050609]/98">
-      <CardHeader className="pb-3">
+    <Card className="overflow-hidden border-0 border-b border-white/[0.08] bg-transparent shadow-none">
+      <CardHeader className="px-0 pb-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <CardTitle className="text-lg font-black tracking-[-0.03em] text-white">Mapa de Validacao Andros</CardTitle>
+          <CardTitle className="text-base font-semibold tracking-[-0.02em] text-white">Mapa de Validacao Andros</CardTitle>
           <StatusBadge>Sem estrutura suficiente</StatusBadge>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-0 pb-4">
         {message && <p className="text-sm leading-relaxed text-white/62">{message}</p>}
       </CardContent>
     </Card>
@@ -313,25 +314,25 @@ export function ValidationMapCard({ validationMap, analysisStatus, fallbackMessa
 
   return (
     <div className={className}>
-      <Card className="overflow-hidden border-white/[0.08] bg-[#050609]/98">
-        <CardHeader className="pb-4">
+      <Card className="overflow-hidden border-0 bg-transparent shadow-none">
+        <CardHeader className="px-0 pb-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div>
               <p className="text-[10px] font-black uppercase tracking-[0.2em] text-white/35">{validationMap.symbol}</p>
-              <CardTitle className="mt-1 text-lg font-black tracking-[-0.03em] text-white">Mapa de Validacao Andros</CardTitle>
+              <CardTitle className="mt-1 text-base font-semibold tracking-[-0.02em] text-white">Mapa de validação</CardTitle>
             </div>
             <StatusBadge tone="warning">Setup em formacao</StatusBadge>
           </div>
         </CardHeader>
 
-        <CardContent className="grid gap-4">
+        <CardContent className="grid gap-4 px-0 pb-0">
           <Section title="Decisao atual">
-            {validationMap.currentDecision?.message && <p className="text-sm font-semibold leading-relaxed text-white/78">{validationMap.currentDecision.message}</p>}
+            {validationMap.currentDecision?.message && <p className="text-sm font-semibold leading-relaxed text-white/78">{getUserFacingDecisionReason(validationMap.currentDecision.message, "A leitura atual aguarda confirmação dos dados e da estrutura do mercado.")}</p>}
             {validationMap.currentDecision?.mainReason && <p className="mt-2 text-xs leading-relaxed text-white/45">{validationMap.currentDecision.mainReason}</p>}
           </Section>
 
           {hasLong && hasShort && (
-            <div className="rounded-2xl border border-sky-300/18 bg-sky-300/[0.06] p-3 text-xs font-semibold leading-relaxed text-sky-100/80">
+            <div className="border-l-2 border-[#C7A85F]/60 pl-3 text-xs font-semibold leading-relaxed text-white/65">
               Ativo em zona de decisao - ambos os cenarios sao tecnicamente possiveis.
             </div>
           )}

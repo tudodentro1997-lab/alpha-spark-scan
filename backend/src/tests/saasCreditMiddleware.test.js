@@ -8,6 +8,8 @@ import { saasManager } from '../services/saasManager.js';
 function createResponse(statusCode) {
   const response = new EventEmitter();
   response.statusCode = statusCode;
+  response.writableFinished = true;
+  response.destroyed = false;
   response.status = (status) => {
     response.statusCode = status;
     return response;
@@ -39,7 +41,7 @@ describe('saasCreditMiddleware refund policy', () => {
       const response = createResponse(500);
       let nextCalled = false;
       await middleware(
-        { user: { uid: 'uid', email: 'user@example.com' } },
+        { user: { uid: 'uid', email: 'user@example.com' }, headers: {} },
         response,
         () => { nextCalled = true; },
       );
@@ -49,7 +51,7 @@ describe('saasCreditMiddleware refund policy', () => {
       assert.equal(nextCalled, true);
       assert.equal(refunds.length, 1);
       assert.equal(refunds[0][0], 'user-id');
-      assert.match(refunds[0][2], /failed_http_500/);
+      assert.match(refunds[0][2], /failed_or_aborted_finish_status_500/);
     } finally {
       User.findOne = originalFindOne;
       saasManager.consumeCredits = originalConsume;
@@ -77,15 +79,45 @@ describe('saasCreditMiddleware refund policy', () => {
     try {
       const middleware = requireCredits('analise_fundamental', { refundOnFailure: true });
       const response = createResponse(200);
+      let nextCalled = false;
       await middleware(
-        { user: { uid: 'uid', email: 'user@example.com' } },
+        { user: { uid: 'uid', email: 'user@example.com' }, headers: {} },
         response,
-        () => {},
+        () => { nextCalled = true; },
       );
       response.emit('finish');
       await new Promise((resolve) => setImmediate(resolve));
 
+      assert.equal(nextCalled, true);
       assert.equal(refunded, false);
+    } finally {
+      User.findOne = originalFindOne;
+      saasManager.consumeCredits = originalConsume;
+      saasManager.refundCredits = originalRefund;
+    }
+  });
+
+  it('estorna uma unica vez quando finish e close sao emitidos para a mesma falha', async () => {
+    const originalFindOne = User.findOne;
+    const originalConsume = saasManager.consumeCredits;
+    const originalRefund = saasManager.refundCredits;
+    const refunds = [];
+    User.findOne = async () => ({ _id: 'fixture-user' });
+    saasManager.consumeCredits = async () => ({ cost: 15, referenceId: 'fixture-usage' });
+    saasManager.refundCredits = async (...args) => { refunds.push(args); return true; };
+    try {
+      const response = createResponse(500);
+      let nextCalled = false;
+      await requireCredits('analise_fundamental', { refundOnFailure: true })(
+        { user: { uid: 'fixture-uid', email: 'fixture@example.com' }, headers: {} }, response,
+        () => { nextCalled = true; },
+      );
+      assert.equal(nextCalled, true);
+      response.emit('finish');
+      response.emit('close');
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(refunds.length, 1);
+      assert.equal(refunds[0][0], 'fixture-user');
     } finally {
       User.findOne = originalFindOne;
       saasManager.consumeCredits = originalConsume;

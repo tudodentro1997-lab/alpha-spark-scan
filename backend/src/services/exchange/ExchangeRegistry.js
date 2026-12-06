@@ -16,6 +16,7 @@ import logger from '../../utils/logger.js';
 class ExchangeRegistry {
   constructor() {
     this.adapters = {};
+    this.paperAdapters = new WeakMap();
     this.paperMode = false; // Estado global simulado
   }
 
@@ -102,7 +103,12 @@ class ExchangeRegistry {
     const isPaperExecution = this.paperMode || mode === 'PAPER' || mode === 'SIMULATION' || !adapter.apiKey;
     
     if (isPaperExecution) {
-      return new PaperExchangeAdapter(adapter);
+      let paper = this.paperAdapters.get(adapter);
+      if (!paper) {
+        paper = new PaperExchangeAdapter(adapter);
+        this.paperAdapters.set(adapter, paper);
+      }
+      return paper;
     }
 
     return adapter;

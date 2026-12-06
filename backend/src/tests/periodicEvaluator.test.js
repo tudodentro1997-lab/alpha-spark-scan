@@ -4,9 +4,79 @@ import {
   filterClosedFutureCandles,
   getCandlesClosedInsideWindow,
   getCandleCloseTime,
-  isOperationalSignalOutcomeEligible
+  isOperationalSignalOutcomeEligible,
+  getDirectionEvaluation,
+  evaluateSignal,
+  analyzeGroups,
+  buildMarkdownReportText,
+  resolveValidationStatus
 } from '../services/periodicEvaluator.js';
+import { exchange } from '../services/exchange.js';
 import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
+
+test('direction conflicts fail closed without fetching candles or rewriting historical outcomes', async () => {
+  const fetch = exchange.fetchOHLCV;
+  let calls = 0;
+  exchange.fetchOHLCV = async () => { calls++; return []; };
+  try {
+    const original = { symbol: 'BTC/USDT', timestamp: 1, direction: 'SHORT', outcome: 'WIN_TP1',
+      directionEvidence: { consistency: 'CONFLICT', analytical: 'SHORT', operationalPlan: 'LONG' },
+      frozenPlan: { direction: 'LONG' }, windowEvaluations: { old: { result: 'WIN_TP1' } } };
+    const result = await evaluateSignal(original);
+    assert.strictEqual(calls, 0);
+    assert.strictEqual(result.outcome, 'WIN_TP1');
+    assert.deepStrictEqual(result.windowEvaluations, original.windowEvaluations);
+    assert.strictEqual(result.directionEvaluation.status, 'INDETERMINATE');
+    assert.strictEqual(result.directionEvaluation.reason, 'DIRECTION_CONFLICT');
+  } finally { exchange.fetchOHLCV = fetch; }
+});
+
+test('report excludes conflicting direction evidence without erasing historical records', () => {
+  const record = { symbol: 'BTCUSDT', marketType: 'spot', outcome: 'WIN_TP1', mfe: 5,
+    observationOutcome: 'WIN_TP1', observationResolvedAt: 10,
+    directionEvidence: { consistency: 'CONFLICT', analytical: 'SHORT', operationalPlan: 'LONG' } };
+  const report = analyzeGroups([record]);
+  assert.strictEqual(report.overall.total, 1);
+  assert.strictEqual(report.overall.directionIndeterminate, 1);
+  assert.strictEqual(report.overall.observedResolved, 0);
+  assert.strictEqual(report.overall.tp1Hits, 0);
+  assert.strictEqual(report.overall.totalPotentialR, 0);
+  assert.match(buildMarkdownReportText('teste', report), /Direcao indeterminada/);
+  assert.strictEqual(record.outcome, 'WIN_TP1');
+});
+
+test('direction integrity checks contradictory and incomplete evidence without inventing legacy proof', () => {
+  const consistent = { consistency: 'CONSISTENT', analytical: 'LONG', operationalPlan: 'LONG' };
+  const cases = [
+    [{ direction: 'LONG', frozenPlan: { direction: 'LONG' }, directionEvidence: consistent }, 'CONSISTENT', null],
+    [{ direction: 'SHORT', frozenPlan: { direction: 'SHORT' }, directionEvidence: { consistency: 'CONSISTENT', analytical: 'SHORT', operationalPlan: 'SHORT' } }, 'CONSISTENT', null],
+    [{ directionEvidence: { ...consistent, consistency: 'CONFLICT' } }, 'INDETERMINATE', 'DIRECTION_CONFLICT'],
+    [{ direction: 'SHORT', directionEvidence: consistent }, 'INDETERMINATE', 'DIRECTION_CONFLICT'],
+    [{ frozenPlan: { direction: 'SHORT' }, directionEvidence: consistent }, 'INDETERMINATE', 'DIRECTION_CONFLICT'],
+    [{ directionEvidence: { ...consistent, operationalPlan: null } }, 'INDETERMINATE', 'DIRECTION_NOT_VERIFIED'],
+    [{ directionEvidence: { ...consistent, analytical: null } }, 'INDETERMINATE', 'DIRECTION_NOT_VERIFIED'],
+    [{ directionEvidence: { ...consistent, consistency: 'INDETERMINATE' } }, 'INDETERMINATE', 'DIRECTION_NOT_VERIFIED'],
+    [{ direction: 'LONG', frozenPlan: { direction: 'SHORT' } }, 'INDETERMINATE', 'DIRECTION_CONFLICT'],
+    [{ direction: 'LONG' }, 'LEGACY_UNVERIFIED', null],
+    [{ directionEvidence: {} }, 'INDETERMINATE', 'DIRECTION_NOT_VERIFIED']
+  ];
+  for (const [signal, status, reason] of cases) {
+    assert.deepStrictEqual(getDirectionEvaluation(signal), { status, reason });
+    if (status === 'INDETERMINATE') assert.strictEqual(isOperationalSignalOutcomeEligible({ ...signal, decisionStatus: 'EXECUTABLE' }), false);
+  }
+});
+
+test('direction exclusions are separate from totals in mixed and per-market reports', () => {
+  const safe = { symbol: 'BTCUSDT', marketType: 'spot', outcome: 'PENDING', mfe: 2, direction: 'LONG', frozenPlan: { direction: 'LONG' },
+    directionEvidence: { consistency: 'CONSISTENT', analytical: 'LONG', operationalPlan: 'LONG' } };
+  const conflict = { ...safe, mfe: 100, directionEvidence: { consistency: 'CONFLICT', analytical: 'LONG', operationalPlan: 'SHORT' } };
+  const report = analyzeGroups([safe, conflict]);
+  assert.strictEqual(report.overall.total, 2);
+  assert.strictEqual(report.overall.eligibleTotal, 1);
+  assert.strictEqual(report.overall.directionIndeterminate, 1);
+  assert.strictEqual(report.overall.avgMfeR, 2);
+  assert.strictEqual(report.byMarketType.spot.directionIndeterminate, 1);
+});
 
 test('periodic evaluator excludes the open 15m candle and derives close time deterministically', () => {
   const timeframeMs = 15 * 60 * 1000;
@@ -71,6 +141,40 @@ test('periodic evaluator only resolves operational signals as trade outcomes', (
   }), true);
 });
 
+test('reports mark fewer than 100 closed outcomes as insufficient sample', () => {
+  const signals = Array.from({ length: 99 }, (_, index) => ({
+    symbol: 'BTC/USDT',
+    marketType: 'spot',
+    assetClass: 'crypto',
+    outcome: index % 2 === 0 ? 'WIN_TP1' : 'LOSS_SL',
+    entry: 100,
+    stopLoss: 95,
+    takeProfit1: 110
+  }));
+  const report = analyzeGroups(signals);
+
+  assert.strictEqual(resolveValidationStatus({ resolved: 99 }), 'INSUFFICIENT_SAMPLE');
+  assert.strictEqual(report.overall.validationStatus, 'INSUFFICIENT_SAMPLE');
+  assert.match(buildMarkdownReportText('teste', report), /Nenhuma conclusao de eficacia deve ser feita/);
+});
+
+test('reports keep market classes separated and do not expose win rate for zero closed outcomes', () => {
+  const report = analyzeGroups([
+    { symbol: 'BTCUSDT', marketType: 'spot', outcome: 'PENDING' },
+    { symbol: 'NVDA', marketType: 'stock', outcome: 'PENDING' },
+    { symbol: 'EURJPY=X', marketType: 'forex', outcome: 'PENDING' }
+  ]);
+  const markdown = buildMarkdownReportText('teste', report);
+
+  assert.strictEqual(report.byAsset['BTC/USDT'].total, 1);
+  assert.strictEqual(report.byAsset.NVDA.total, 1);
+  assert.strictEqual(report.byAsset['EURJPY=X'].total, 1);
+  assert.strictEqual(report.byAssetClass.crypto.total, 1);
+  assert.strictEqual(report.byAssetClass.stock.total, 1);
+  assert.strictEqual(report.byAssetClass.forex.total, 1);
+  assert.match(markdown, /\| \*\*Win Rate\*\* \| N\/A \|/);
+});
+
 test('mapRouteToGroup correctly categorizes setups', () => {
   assert.strictEqual(mapRouteToGroup('TREND_CONTINUATION', 'pullback'), 'trend');
   assert.strictEqual(mapRouteToGroup('BREAKOUT_CONFIRMED', 'breakout'), 'breakout');
@@ -125,7 +229,8 @@ test('evaluateFrozenPlan handles LONG wins and losses correctly', () => {
   assert.strictEqual(outcome2.stopHit, true);
   assert.strictEqual(outcome2.result, 'LOSS_SL');
   assert.strictEqual(outcome2.candlesToResult, 2);
-  assert.strictEqual(outcome2.pnlR, -1);
+  assert.strictEqual(outcome2.pathReturnR, -1);
+  assert.strictEqual(outcome2.realizedPnlR, null);
 });
 
 test('evaluateFrozenPlan handles same-candle TP/SL as SL (conservative rule)', () => {
@@ -140,12 +245,53 @@ test('evaluateFrozenPlan handles same-candle TP/SL as SL (conservative rule)', (
     stopLoss: 90,
     takeProfits,
     futureCandles,
-    maxCandles: 10
+    maxCandles: 10,
+    entryFillPolicy: 'assume_filled'
   });
   
   assert.strictEqual(outcome.stopHit, true);
   assert.strictEqual(outcome.result, 'LOSS_SL_SAME_CANDLE');
-  assert.strictEqual(outcome.pnlR, -1);
+  assert.strictEqual(outcome.pathReturnR, -1);
+  assert.strictEqual(outcome.realizedPnlR, null);
+});
+
+test('evaluateFrozenPlan does not score an unfilled limit entry as a win', () => {
+  const outcome = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 95,
+    takeProfits: [110],
+    futureCandles: [
+      { openTime: 1000, open: 106, high: 112, low: 104, close: 110 },
+      { openTime: 2000, open: 110, high: 114, low: 108, close: 112 }
+    ],
+    maxCandles: 10,
+    entryFillPolicy: 'limit_touch_strict'
+  });
+
+  assert.strictEqual(outcome.result, 'INVALIDATED_BEFORE_FILL');
+  assert.strictEqual(outcome.entryFilled, false);
+  assert.strictEqual(outcome.targetHit, false);
+  assert.strictEqual(outcome.stopHit, false);
+});
+
+test('evaluateFrozenPlan keeps an entry candle with stop or target ambiguous', () => {
+  const outcome = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 95,
+    takeProfits: [110],
+    futureCandles: [
+      { openTime: 1000, open: 103, high: 111, low: 94, close: 100 }
+    ],
+    maxCandles: 10,
+    entryFillPolicy: 'limit_touch_strict'
+  });
+
+  assert.strictEqual(outcome.result, 'ENTRY_AMBIGUOUS_SAME_CANDLE');
+  assert.strictEqual(outcome.entryFilled, true);
+  assert.strictEqual(outcome.targetHit, false);
+  assert.strictEqual(outcome.stopHit, false);
 });
 
 test('classifyFrozenPlanResult counts TP1 then SL as partial win', () => {

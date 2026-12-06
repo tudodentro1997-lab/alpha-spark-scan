@@ -8,6 +8,7 @@ import {
   Star, Crown, X, TrendingUp, Lock, Sparkles, Settings,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { getUserFacingErrorMessage } from "@/lib/public-messages";
 
 // â”€â”€â”€ Design Tokens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const BG     = "#05070B";
@@ -205,9 +206,8 @@ function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: () => void; onError
     try {
       await loginWithGoogle();
       onSuccess(); 
-    } catch (err: any) {
-      console.error("Google Login Error:", err);
-      onError(t("google_error") || "Falha ao entrar com Google");
+    } catch (err) {
+      onError(getUserFacingErrorMessage(err, t("google_error") || "Não foi possível entrar com Google. Tente novamente."));
     } finally {
       setLoading(false);
     }
@@ -233,7 +233,7 @@ function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: () => void; onError
 
 function FacebookLoginBtn({ onError }: { onSuccess: () => void; onError: (msg: string) => void }) {
   const handleFacebook = () => {
-    onError("Login com Facebook estÃ¡ desativado no app pÃºblico. Use Google ou e-mail.");
+    onError("Login com Facebook está desativado no app público. Use Google ou e-mail.");
   };
 
   return (
@@ -299,7 +299,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
     e.preventDefault();
     const errs: Record<string, string> = {};
     const eErr = validateEmail(email); if (eErr) errs.email = eErr;
-    if (!password) errs.password = "Senha Ã© obrigatÃ³ria";
+    if (!password) errs.password = "Senha é obrigatória";
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setErrors({}); setGlobalError(""); setIsLoading(true);
     try {
@@ -310,8 +310,8 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
         return;
       }
       setDone(true);
-    } catch (error: any) {
-      setGlobalError(error?.message || "Falha ao entrar. Verifique suas credenciais.");
+    } catch (error) {
+      setGlobalError(getUserFacingErrorMessage(error, "Não foi possível entrar. Confira suas credenciais e tente novamente."));
     } finally {
       setIsLoading(false);
     }
@@ -320,7 +320,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   const handleOtpSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!otpCode.trim()) {
-      setGlobalError("Informe o cÃ³digo enviado ao seu e-mail.");
+      setGlobalError("Informe o código enviado ao seu e-mail.");
       return;
     }
     setGlobalError("");
@@ -328,8 +328,8 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
     try {
       await verifyEmailCode(email, otpCode.trim());
       setDone(true);
-    } catch (error: any) {
-      setGlobalError(error?.message || "CÃ³digo invÃ¡lido.");
+    } catch (error) {
+      setGlobalError(getUserFacingErrorMessage(error, "Não foi possível confirmar o código. Confira os dados e tente novamente."));
     } finally {
       setIsLoading(false);
     }
@@ -349,9 +349,9 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
       <Divider />
       {otpPending ? (
       <form onSubmit={handleOtpSubmit} noValidate>
-        <InputField label="CÃ³digo de verificaÃ§Ã£o" value={otpCode} onChange={setOtpCode} error={errors.otp} placeholder="000000" autoComplete="one-time-code" />
+        <InputField label="Código de verificação" value={otpCode} onChange={setOtpCode} error={errors.otp} placeholder="000000" autoComplete="one-time-code" />
         <p style={{ margin: "0 0 14px", color: MUTED, fontSize: "12px", lineHeight: 1.5 }}>
-          Enviamos um cÃ³digo para {email}. Confirme para liberar a sessÃ£o no backend.
+          Enviamos um código para {email}. Confirme para concluir a verificação e entrar na sua conta.
         </p>
         {globalError && (
           <div style={{ padding: "10px 14px", background: `${ERROR}12`, border: `1px solid ${ERROR}35`, borderRadius: "8px", marginBottom: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
@@ -359,7 +359,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
             <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
           </div>
         )}
-        <SubmitBtn isLoading={isLoading}><span>Verificar cÃ³digo</span> <ArrowRight size={15} /></SubmitBtn>
+        <SubmitBtn isLoading={isLoading}><span>Verificar código</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
       ) : (
       <form onSubmit={handleSubmit} noValidate>
@@ -413,7 +413,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
     const eErr = validateEmail(email); if (eErr) errs.email = eErr;
     const pErr = validatePassword(password); if (pErr) errs.password = pErr;
     if (!confirm) errs.confirm = "Confirme sua senha";
-    else if (confirm !== password) errs.confirm = "As senhas nÃ£o coincidem";
+    else if (confirm !== password) errs.confirm = "As senhas não coincidem";
     return errs;
   };
 
@@ -425,8 +425,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
     try {
       await registerWithEmail(nome, email, password);
       setOtpPending(true);
-    } catch (error: any) {
-      setGlobalError(error?.message || "Falha ao criar conta.");
+    } catch (error) {
+      setGlobalError(getUserFacingErrorMessage(error, "Não foi possível criar sua conta. Confira os dados e tente novamente."));
     } finally {
       setIsLoading(false);
     }
@@ -435,7 +435,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   const handleOtpSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!otpCode.trim()) {
-      setGlobalError("Informe o cÃ³digo enviado ao seu e-mail.");
+      setGlobalError("Informe o código enviado ao seu e-mail.");
       return;
     }
     setGlobalError("");
@@ -443,8 +443,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
     try {
       await verifyEmailCode(email, otpCode.trim());
       setDone(true);
-    } catch (error: any) {
-      setGlobalError(error?.message || "CÃ³digo invÃ¡lido.");
+    } catch (error) {
+      setGlobalError(getUserFacingErrorMessage(error, "Não foi possível confirmar o código. Confira os dados e tente novamente."));
     } finally {
       setIsLoading(false);
     }
@@ -464,9 +464,9 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
       <Divider />
       {otpPending ? (
       <form onSubmit={handleOtpSubmit} noValidate>
-        <InputField label="CÃ³digo de verificaÃ§Ã£o" value={otpCode} onChange={setOtpCode} error={errors.otp} placeholder="000000" autoComplete="one-time-code" />
+        <InputField label="Código de verificação" value={otpCode} onChange={setOtpCode} error={errors.otp} placeholder="000000" autoComplete="one-time-code" />
         <p style={{ margin: "0 0 14px", color: MUTED, fontSize: "12px", lineHeight: 1.5 }}>
-          Enviamos um cÃ³digo para {email}. Confirme para ativar sua conta.
+          Enviamos um código para {email}. Confirme para ativar sua conta.
         </p>
         {globalError && (
           <div style={{ padding: "10px 14px", background: `${ERROR}12`, border: `1px solid ${ERROR}35`, borderRadius: "8px", marginBottom: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
@@ -474,7 +474,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
             <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
           </div>
         )}
-        <SubmitBtn isLoading={isLoading}><span>Verificar cÃ³digo</span> <ArrowRight size={15} /></SubmitBtn>
+        <SubmitBtn isLoading={isLoading}><span>Verificar código</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
       ) : (
       <form onSubmit={handleSubmit} noValidate>
@@ -588,10 +588,10 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
 
         <div style={{ marginTop: "18px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", background: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.2)", borderRadius: "20px" }}>
           <Star size={13} color={BLUE} />
-          <span style={{ fontSize: "12px", color: BLUE }}>Plano Free incluÃ­do Â· Upgrade disponÃ­vel</span>
+          <span style={{ fontSize: "12px", color: BLUE }}>Plano Free incluído · Upgrade disponível</span>
         </div>
         <p style={{ marginTop: "14px", fontSize: "11px", color: "#334155", textAlign: "center" }}>
-          Sem cartÃ£o necessÃ¡rio Â· Dados protegidos localmente
+          Sem cartão necessário · Dados protegidos localmente
         </p>
       </div>
 
@@ -709,12 +709,12 @@ export function LoginWall({ feature }: { feature: string }) {
 export function UpgradeWall({ feature, requiredPlan = "PLUS" }: { feature: string; requiredPlan?: "PLUS" | "PRO" }) {
   const plans = requiredPlan === "PRO"
     ? [
-        { name: "PLUS", color: "#00D1FF", locked: true,  price: "R$ 29,90/mÃªs", features: ["Sinais automÃ¡ticos", "Live Pro", "AnÃ¡lise Institucional"] },
-        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mÃªs", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
+        { name: "PLUS", color: "#00D1FF", locked: true,  price: "R$ 29,90/mês", features: ["Sinais automáticos", "Live Pro", "Análise Institucional"] },
+        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mês", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
       ]
     : [
-        { name: "PLUS", color: "#00D1FF", locked: false, price: "R$ 29,90/mÃªs", features: ["Sinais automÃ¡ticos", "Live Pro", "AnÃ¡lise Institucional"] },
-        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mÃªs", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
+        { name: "PLUS", color: "#00D1FF", locked: false, price: "R$ 29,90/mês", features: ["Sinais automáticos", "Live Pro", "Análise Institucional"] },
+        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mês", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
       ];
 
   return (
@@ -729,9 +729,9 @@ export function UpgradeWall({ feature, requiredPlan = "PLUS" }: { feature: strin
           Recurso exclusivo para assinantes
         </h3>
         <p style={{ margin: "0 0 28px", fontSize: "13px", color: MUTED, lineHeight: 1.7 }}>
-          <strong style={{ color: "#00D1FF" }}>{feature}</strong> estÃ¡ disponÃ­vel nos planos{" "}
+          <strong style={{ color: "#00D1FF" }}>{feature}</strong> está disponível nos planos{" "}
           {requiredPlan === "PRO" ? <strong style={{ color: "#4F46E5" }}>PRO</strong> : <><strong style={{ color: "#00D1FF" }}>PLUS</strong> e <strong style={{ color: "#4F46E5" }}>PRO</strong></>}.
-          FaÃ§a upgrade e desbloqueie todas as ferramentas profissionais.
+          Faça upgrade e desbloqueie todas as ferramentas profissionais.
         </p>
 
         {/* Mini plan cards */}

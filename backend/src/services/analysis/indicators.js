@@ -7,6 +7,9 @@
  * - Sem fallback 50 para RSI, sem fallback 20 para ADX, sem fallback 0.02 para ATR
  */
 
+import { nativeIndicator } from './indicatorContext.js';
+import { CANDLE_TIMEFRAME_MS } from './candleIntegrity.js';
+
 // ─────────────────────────────────────────────
 // GUARD helpers
 // ─────────────────────────────────────────────
@@ -32,6 +35,8 @@ function assertKlines(klines, min = 2) {
 // EMA
 // ─────────────────────────────────────────────
 export function calcEMA(data, period) {
+  const native = nativeIndicator('ema', data, period);
+  if (native !== undefined) return native.value;
   if (!assertCloses(data, period)) return null;
 
   const k = 2 / (period + 1);
@@ -47,6 +52,8 @@ export function calcEMA(data, period) {
 }
 
 export function calcSMA(data, period) {
+  const native = nativeIndicator('sma', data, period);
+  if (native !== undefined) return native.value;
   if (!Number.isInteger(period) || period <= 0) return null;
   if (!assertCloses(data, period)) return null;
 
@@ -64,6 +71,8 @@ export function calcSMA(data, period) {
 // RSI  — retorna array completo ou último valor
 // ─────────────────────────────────────────────
 export function calcRSI(closes, period = 14, returnArray = false) {
+  const native = nativeIndicator('rsi', closes, period, returnArray);
+  if (native !== undefined) return native.value;
   if (!assertCloses(closes, period + 1)) return null;
 
   const rsiValues = [];
@@ -104,6 +113,8 @@ export function calcRSI(closes, period = 14, returnArray = false) {
 // MACD — retorna objeto com arrays ou último valor
 // ─────────────────────────────────────────────
 export function calcMACD(closes, returnArrays = false) {
+  const native = nativeIndicator('macd', closes, 14, returnArrays);
+  if (native !== undefined) return native.value;
   if (!assertCloses(closes, 35)) return null;
 
   const ema12 = calcEMA(closes, 12);
@@ -152,8 +163,10 @@ export function calcMACD(closes, returnArrays = false) {
 // ─────────────────────────────────────────────
 // ADX — null se dados insuficientes
 // ─────────────────────────────────────────────
-export function calcADX(klines, period = 14) {
-  if (!assertKlines(klines, period * 3)) return null;
+export function calcADX(klines, period = 14, { returnSeries = false } = {}) {
+  const native = nativeIndicator('adx', klines, period, false, { returnSeries });
+  if (native !== undefined) return native.value;
+  if (!Number.isInteger(period) || period < 2 || !assertKlines(klines, period * 2)) return null;
 
   // 1. True Range, +DM, -DM
   const tr = [], pDMs = [], nDMs = [];
@@ -167,21 +180,24 @@ export function calcADX(klines, period = 14) {
   }
 
   // 2. Wilder's Smoothing (RMA) para ATR14, +DM14, -DM14
-  let atr14 = tr.slice(0, period).reduce((a, b) => a + b, 0);
-  let pDM14 = pDMs.slice(0, period).reduce((a, b) => a + b, 0);
-  let nDM14 = nDMs.slice(0, period).reduce((a, b) => a + b, 0);
+  // Seed p-1 transitions, then consume every subsequent transition once.
+  // The first p DX observations end at candle index 2*p-1 (27 for ADX14).
+  let atr14 = tr.slice(0, period - 1).reduce((a, b) => a + b, 0);
+  let pDM14 = pDMs.slice(0, period - 1).reduce((a, b) => a + b, 0);
+  let nDM14 = nDMs.slice(0, period - 1).reduce((a, b) => a + b, 0);
 
   const dxValues = [];
-  for (let i = period; i < tr.length; i++) {
-    if (i > period) {
+  const intermediate = [];
+  for (let i = period - 1; i < tr.length; i++) {
       atr14 = atr14 - (atr14 / period) + tr[i];
       pDM14 = pDM14 - (pDM14 / period) + pDMs[i];
       nDM14 = nDM14 - (nDM14 / period) + nDMs[i];
-    }
     const pDI = atr14 > 0 ? (pDM14 / atr14) * 100 : 0;
     const nDI = atr14 > 0 ? (nDM14 / atr14) * 100 : 0;
     const diSum = pDI + nDI;
-    dxValues.push(diSum > 0 ? (Math.abs(pDI - nDI) / diSum) * 100 : 0);
+    const dx = diSum > 0 ? (Math.abs(pDI - nDI) / diSum) * 100 : 0;
+    dxValues.push(dx);
+    if (returnSeries) intermediate.push({ index: i + 1, tr: tr[i], smoothedTR: atr14, plusDI: pDI, minusDI: nDI, dx });
   }
 
   // 3. ADX = Wilder's Smoothing (RMA) do DX
@@ -195,13 +211,16 @@ export function calcADX(klines, period = 14) {
 
   const prevAdx = adxValues.length >= 2 ? adxValues[adxValues.length - 2] : adx;
   const interpretation = adx > 40 ? "Tendência forte" : adx > 20 ? "Tendência" : "Lateral";
-  return { value: adx, prevValue: prevAdx, interpretation };
+  return { value: adx, prevValue: prevAdx, interpretation,
+    ...(returnSeries ? { firstValidIndex: period * 2 - 1, intermediate, series: Array(period * 2 - 1).fill(null).concat(adxValues) } : {}) };
 }
 
 // ─────────────────────────────────────────────
 // ATR — retorna array completo ou último valor
 // ─────────────────────────────────────────────
 export function calcATR(klines, period = 14, returnArray = false) {
+  const native = nativeIndicator('atr', klines, period, returnArray);
+  if (native !== undefined) return native.value;
   if (!assertKlines(klines, period + 1)) return null;
 
   const tr = [0]; // padding inicial
@@ -234,6 +253,8 @@ export function calcATR(klines, period = 14, returnArray = false) {
 // BOLLINGER BANDS — retorna arrays ou último valor
 // ─────────────────────────────────────────────
 export function calcBollingerBands(closes, period = 20, returnArrays = false) {
+  const native = nativeIndicator('bb', closes, period, returnArrays);
+  if (native !== undefined) return native.value;
   if (!assertCloses(closes, period)) return null;
 
   const uppers = [];
@@ -286,6 +307,8 @@ export function calcBollingerBands(closes, period = 20, returnArrays = false) {
 // OBV
 // ─────────────────────────────────────────────
 export function calcOBV(klines) {
+  const native = nativeIndicator('obv', klines);
+  if (native !== undefined) return native.value;
   if (!assertKlines(klines, 10)) return null;
 
   let obv = 0;
@@ -430,25 +453,31 @@ export const calcCVDFromKlines = calcVolumeMomentum;
  * @param {Array} klines — Array de velas OHLCV
  * @returns {{ vwap: number, upperBand1: number, lowerBand1: number, upperBand2: number, lowerBand2: number } | null}
  */
-export function calcVWAP(klines) {
-  if (!assertKlines(klines, 5)) return null;
+export function calcVWAP(klines, { timeframe = null } = {}) {
+  if (!assertKlines(klines, 1)) return null;
 
   // Reset diário: usar apenas candles do dia atual (UTC)
   const getCandleTime = (k) => k?.time ?? k?.openTime ?? k?.timestamp;
   const lastTime = getCandleTime(klines[klines.length - 1]);
   let todayKlines = klines;
+  let anchorStart = null;
+  let anchorType = 'INPUT_WINDOW_UNTIMED';
+  let sessionComplete = null;
+  let windowStart = null;
 
-  if (lastTime) {
+  if (lastTime != null && Number.isFinite(new Date(lastTime).getTime())) {
     const dayStart = new Date(lastTime);
     dayStart.setUTCHours(0, 0, 0, 0);
     const dayStartMs = dayStart.getTime();
-    const filtered = klines.filter(k => (getCandleTime(k) ?? 0) >= dayStartMs);
-    if (filtered.length >= 2) {
-      todayKlines = filtered;
-    } else {
-      // Fallback: últimas 24 candles se timestamp não disponível
-      todayKlines = klines.slice(-24);
-    }
+    todayKlines = klines.filter(k => getCandleTime(k) != null && new Date(getCandleTime(k)).getTime() >= dayStartMs);
+    anchorStart = dayStartMs;
+    const times = todayKlines.map(k => new Date(getCandleTime(k)).getTime());
+    windowStart = Number.isFinite(times[0]) ? times[0] : null;
+    const duration = CANDLE_TIMEFRAME_MS[timeframe];
+    const ordered = times.every((time, index) => Number.isFinite(time) && (index === 0 || time > times[index - 1]));
+    const continuous = duration && ordered && times.every((time, index) => index === 0 || time - times[index - 1] === duration);
+    sessionComplete = windowStart !== dayStartMs ? false : duration ? Boolean(continuous) : null;
+    anchorType = sessionComplete === true ? 'UTC_SESSION' : sessionComplete === false ? 'UTC_PARTIAL_WINDOW' : 'UTC_WINDOW_UNVERIFIED';
   }
 
   let cumulativePV = 0;
@@ -472,6 +501,12 @@ export function calcVWAP(klines) {
 
   return {
     vwap,
+    anchorType,
+    anchorStart,
+    windowStart,
+    sessionComplete,
+    completenessScope: 'FROM_ANCHOR_TO_LAST_INPUT_CANDLE',
+    sampleCount: todayKlines.length,
     upperBand1: vwap + stdDev,
     lowerBand1: vwap - stdDev,
     upperBand2: vwap + stdDev * 2,
@@ -529,6 +564,8 @@ export function analyzeVWAPPosition(currentPrice, vwapData) {
 // Stochastic RSI — Suavizado clássico de Wilder
 // ─────────────────────────────────────────────
 export function calcStochasticRSI(closes, period = 14, kSmooth = 3, dSmooth = 3, returnArrays = false) {
+  const native = nativeIndicator('stochRsi', closes, period, returnArrays, { kSmooth, dSmooth });
+  if (native !== undefined) return native.value;
   if (!assertCloses(closes, period * 2)) return null;
 
   const rsiValues = calcRSI(closes, period, true);

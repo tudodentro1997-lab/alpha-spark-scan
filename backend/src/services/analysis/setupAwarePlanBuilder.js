@@ -66,6 +66,7 @@ const isLong = signal => signal === 'LONG';
 
 const targetOk = (signal, entry, target) => (
   Number.isFinite(target) &&
+  target > 0 &&
   Number.isFinite(entry) &&
   (isLong(signal) ? target > entry : target < entry)
 );
@@ -345,6 +346,9 @@ export function refineSetupAwarePlan({
   const stopLoss = chosenStop.stop;
   const risk = Math.abs(entry - stopLoss);
   const targetPlan = normalizeTargets({ signal, entry, risk, profile, plan, warnings });
+  const targetValues = [targetPlan.takeProfit1, targetPlan.takeProfit2, targetPlan.takeProfit3];
+  const targetsValid = targetValues.every((target, index) => targetOk(signal, entry, target) &&
+    (index === 0 || (isLong(signal) ? target > targetValues[index - 1] : target < targetValues[index - 1])));
   const riskPlanQuality = assessRiskPlanQuality({
     setupClass,
     chosenStop,
@@ -357,7 +361,7 @@ export function refineSetupAwarePlan({
     warnings
   });
   const adjusted = chosenStop.adjusted || targetPlan.rebuilt;
-  const valid = stopOk(signal, entry, stopLoss) && targetOk(signal, entry, targetPlan.takeProfit1) && risk > 0;
+  const valid = stopOk(signal, entry, stopLoss) && targetsValid && risk > 0;
 
   const tpSource = targetPlan.rebuilt
     ? `Setup-Aware ${setupClass} RR`
@@ -367,11 +371,12 @@ export function refineSetupAwarePlan({
     ...plan,
     entry,
     stopLoss,
-    takeProfit1: targetPlan.takeProfit1,
-    takeProfit2: targetPlan.takeProfit2,
-    takeProfit3: targetPlan.takeProfit3,
+    takeProfit1: targetPlan.takeProfit1 > 0 ? targetPlan.takeProfit1 : null,
+    takeProfit2: targetPlan.takeProfit2 > 0 ? targetPlan.takeProfit2 : null,
+    takeProfit3: targetPlan.takeProfit3 > 0 ? targetPlan.takeProfit3 : null,
     adjusted,
     valid,
+    ...(!targetsValid ? { executionBlocker: 'TARGET_GEOMETRY_INVALID' } : {}),
     setupClass,
     profile: profile.label,
     warnings,

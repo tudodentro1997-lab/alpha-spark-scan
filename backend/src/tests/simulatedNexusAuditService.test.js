@@ -21,11 +21,14 @@ function withEnv(name, value, fn) {
     });
 }
 
+const authorizedEvidence = { version: 'journal-authority-v2', signalApproved: true };
+
 test('aceita apenas sinal com direcao, entrada, stop e alvo tecnicamente validos', () => {
   const valid = isEligibleSimulatedNexusSignal({
     signalId: 'signal-1',
     direction: 'LONG',
     decisionStatus: 'PUBLISHED',
+    journalEvidence: authorizedEvidence,
     entry: 100,
     stopLoss: 95,
     takeProfit1: 110
@@ -35,6 +38,7 @@ test('aceita apenas sinal com direcao, entrada, stop e alvo tecnicamente validos
     signalId: 'signal-2',
     direction: 'LONG',
     decisionStatus: 'PUBLISHED',
+    journalEvidence: authorizedEvidence,
     entry: 100,
     stopLoss: 105,
     takeProfit1: 110
@@ -68,6 +72,8 @@ test('auditoria autoscan aceita somente sinais que poderiam aparecer na aba Sina
     direction: 'LONG',
     signalStage: 'ENTRY',
     decisionStatus: 'PUBLISHED',
+    journalEvidence: authorizedEvidence,
+    tradePlan: { planExecutionApproved: true, targets: [{ structural: true }] },
     score: 78,
     entry: 100,
     stopLoss: 95,
@@ -84,6 +90,8 @@ test('auditoria autoscan aceita somente sinais que poderiam aparecer na aba Sina
     direction: 'LONG',
     signalStage: 'SETUP',
     decisionStatus: 'PUBLISHED',
+    journalEvidence: authorizedEvidence,
+    tradePlan: { planExecutionApproved: true, targets: [{ structural: true }] },
     score: 78,
     entry: 100,
     stopLoss: 95,
@@ -100,6 +108,7 @@ test('auditoria autoscan aceita somente sinais que poderiam aparecer na aba Sina
     direction: 'LONG',
     signalStage: 'ENTRY',
     decisionStatus: 'PUBLISHED',
+    journalEvidence: authorizedEvidence,
     score: 78,
     entry: 100,
     stopLoss: 95,
@@ -108,7 +117,7 @@ test('auditoria autoscan aceita somente sinais que poderiam aparecer na aba Sina
     takeProfit3: 115
   });
 
-  assert.equal(validFeedSignal.eligible, true);
+  assert.equal(validFeedSignal.eligible, true, JSON.stringify(validFeedSignal));
   assert.equal(setupOnly.eligible, false);
   assert.equal(setupOnly.reason, 'NOT_IN_AUTO_SIGNAL_FEED');
   assert.equal(genericScan.eligible, true);

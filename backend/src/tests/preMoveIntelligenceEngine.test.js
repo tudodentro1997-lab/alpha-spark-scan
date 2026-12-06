@@ -210,8 +210,11 @@ test('CVD indisponivel nao quebra analise', () => {
 });
 
 test('CVD divergente entra quando disponivel', () => {
+  const now = Date.now();
   const result = analyze(buildExhaustion({ direction: 'LONG' }), {
-    realCvd: { delta: -500, absorption: 'BEARISH' }
+    realCvd: { delta: -500, absorption: 'BEARISH', volume: 1000, available: true, state: 'READY',
+      lastEventAt: now, receivedAt: now, windowStart: now - 300000, windowEnd: now, validUntil: now + 120000,
+      provenance: { exchange: 'binance', marketType: 'futures', symbol: 'BTCUSDT', historical: false } }
   });
   assert.equal(result.evidence.cvdDivergence.available, true);
   assert.equal(result.evidence.cvdDivergence.detected, true);
@@ -242,6 +245,50 @@ test('REVERSAL_FORMING exige confirmacao e nao entrada cheia', () => {
   });
   assert.equal(result.phase, 'REVERSAL_FORMING');
   assert.equal(result.operationalAdvice.action, 'REVERSAL_WATCH');
+});
+
+const bullishSweep = { type: 'BULLISH_SWEEP' };
+const bearishSweep = { type: 'BEARISH_SWEEP' };
+
+for (const [name, direction, sweeps, aligned, count] of [
+  ['LONG com sweep bullish', 'LONG', [bullishSweep], true, 1],
+  ['LONG com sweep bearish', 'LONG', [bearishSweep], false, 1],
+  ['SHORT com sweep bearish', 'SHORT', [bearishSweep], true, 1],
+  ['SHORT com sweep bullish', 'SHORT', [bullishSweep], false, 1],
+  ['sem sweep', 'LONG', [], false, 0],
+  ['sweeps em ambos os lados', 'SHORT', [bullishSweep, bearishSweep], true, 2],
+  ['sweep alinhado duplicado', 'LONG', [bullishSweep, bullishSweep], true, 2],
+  ['sweep contrario duplicado', 'SHORT', [bullishSweep, bullishSweep], false, 2],
+  ['sweeps ausentes', 'SHORT', undefined, false, 0],
+  ['sweeps fora do schema', 'LONG', bullishSweep, false, 0],
+  ['eventos sem tipo valido', 'LONG', [null, {}, { type: 'NOT_BULLISH_SWEEP' }], false, 3]
+]) {
+  test(`pre-move preserva alinhamento e score de sweep: ${name}`, () => {
+    const candles = buildCompression({ direction });
+    const read = events => analyze(candles, {
+      earlyMove: { direction },
+      smartMoneyContext: { stage1: {}, stage2: { sweeps: events } }
+    });
+    const baseline = read([]);
+    const result = read(sweeps);
+    assert.equal(result.directionBias, direction);
+    assert.equal(result.reversalReadinessScore - baseline.reversalReadinessScore, aligned ? 14 : 0);
+    assert.deepEqual(result.evidence.liquiditySweep, { detected: aligned, sweeps: count });
+    assert.equal(result.evidence.failedBreakout.detected, aligned && result.evidence.wickAbsorption.detected);
+    if (!aligned) assert.equal(result.phase, baseline.phase);
+  });
+}
+
+test('pavio de rejeicao nao transforma sweep contrario em false breakout alinhado', () => {
+  const candles = buildExhaustion({ direction: 'LONG' });
+  const read = sweeps => analyze(candles, {
+    earlyMove: { direction: 'LONG' },
+    smartMoneyContext: { stage1: {}, stage2: { sweeps } }
+  });
+  const contrary = read([bearishSweep]);
+  assert.equal(contrary.evidence.wickAbsorption.detected, true);
+  assert.equal(contrary.evidence.failedBreakout.detected, false);
+  assert.equal(read([bullishSweep]).evidence.failedBreakout.detected, true);
 });
 
 test('nao usa Andros IA Inteligente no calculo do pre-move', () => {

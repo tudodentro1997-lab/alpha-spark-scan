@@ -7,7 +7,7 @@ import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle, ChevronRight, Loc
 import { useAuth } from "@/context/AuthContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { humanizeDecisionReason, humanizeWatcherState } from "@/lib/decision-reasons";
+import { getUserFacingDecisionReason, getUserFacingStageLabel } from "@/lib/public-messages";
 
 interface CryptoCardProps extends React.HTMLAttributes<HTMLDivElement> {
   asset: CryptoAsset;
@@ -21,27 +21,39 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
   const stage = asset.signalStage || (asset.isExecutable ? "EXECUTABLE" : asset.signal !== "Aguardar" ? "ENTRY" : "WATCHING");
-  const stageLabel = humanizeWatcherState(stage);
-  const movementScore = Number(isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score) || asset.confidenceScore || 0;
-  const movementDir = (isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel) || (asset.signal === "Short" ? "SHORT" : "LONG");
+  const stageLabel = getUserFacingStageLabel(stage, "Em observação");
+  const movementDirRaw = [
+    ...(isConfirmed
+      ? [asset.confirmedMovement?.direcao, asset.rawSignal, asset.preMovimento?.direcaoProvavel]
+      : [asset.rawSignal, asset.preMovimento?.direcaoProvavel, asset.confirmedMovement?.direcao]),
+    asset.signal,
+  ].map(value => String(value || '').toUpperCase())
+    .find(value => value.includes('LONG') || value.includes('BULL') || value.includes('SHORT') || value.includes('BEAR')) || '';
+  const movementDir = movementDirRaw === "LONG"
+    ? "LONG"
+    : movementDirRaw === "SHORT" ? "SHORT" : null;
   const executionBlocked = asset.blockedByGuard || (asset.executionBlockers?.length ?? 0) > 0;
   const executionBlockReasonRaw = asset.guardReason || asset.executionBlockers?.[0] || "";
-  const executionBlockReason = humanizeDecisionReason(executionBlockReasonRaw);
+  const executionBlockReason = getUserFacingDecisionReason(executionBlockReasonRaw, "Um filtro de risco pede cautela nesta leitura.");
   const isActionable = stage === "EXECUTABLE" && !executionBlocked;
   const decisionVerdict = isActionable
-    ? "Sinal acionavel"
-    : executionBlocked
-      ? "Nao operar agora"
+    ? "Plano liberado para revisão"
+    : movementDir
+      ? `Direção provável: ${movementDir} · entrada não liberada`
+      : executionBlocked
+      ? "Aguardar revisão de risco"
       : stage === "ENTRY"
         ? "Aguardar gatilho"
         : "Em observacao";
   const decisionHint = isActionable
-    ? "Entrada, stop e alvo devem estar no plano antes de executar."
+    ? "Confira entrada, stop, alvo, custos e limite de perda antes de qualquer decisão."
+    : movementDir
+      ? getUserFacingDecisionReason(executionBlockReasonRaw || asset.signalReason, "Tese direcional em observação. Abra a análise individual para ver o gatilho e os níveis condicionais disponíveis.")
     : executionBlocked
-      ? executionBlockReason || "Bloqueado pelo guard de risco."
+      ? executionBlockReason
       : stage === "ENTRY"
-        ? "Trade so fica bom se confirmar entrada e invalidacao."
-        : "Priorizar como radar; nao antecipar operacao.";
+        ? "Aguarde confirmação do preço e do nível que invalida a leitura."
+        : "Mantenha no radar; não antecipe uma operação.";
   const stageClass = stage === "EXECUTABLE"
     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
     : stage === "ENTRY"
@@ -50,10 +62,10 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
         ? "bg-violet-500/15 text-violet-300 border-violet-500/30"
         : "bg-slate-500/15 text-slate-300 border-slate-500/30";
   const marketLabel = ({
-    spot: "SPOT",
+    spot: "À vista",
     futures: "FUTUROS",
-    forex: "FOREX",
-    stock: "ACOES",
+    forex: "CÂMBIO",
+    stock: "AÇÕES",
     commodity: "COMMODITIES"
   } as const)[asset.marketType] || String(asset.marketType).toUpperCase();
 
@@ -71,8 +83,18 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       <div
         ref={ref}
         onClick={onClick}
+        onKeyDown={(event) => {
+          if (onClick && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        }}
+        role={onClick ? "button" : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        aria-label={onClick ? `Abrir análise individual de ${asset.symbol}` : undefined}
         className={cn(
           "glass-premium p-3 active:scale-[0.98] transition-all flex items-center justify-between gap-3 border",
+          onClick && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8BE78]",
           rank === 0 && (asset.signal === 'Long' || asset.signal === 'Short')
             ? 'border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.15)] animate-pulse'
             : asset.signal === 'Long' || asset.signal === 'Short'
@@ -105,7 +127,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
                 title={executionBlockReason}
               >
                 <AlertTriangle size={9} />
-                Exec off
+                Em revisão
               </span>
             )}
           </div>
@@ -114,7 +136,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
                {isPositive ? "+" : ""}{asset.change24h.toFixed(2)}%
              </span>
              <div className="w-1 h-1 rounded-full bg-white/10" />
-             <span className="text-[10px] text-white/40 font-bold uppercase tracking-wider">Score: {movementScore}</span>
+             <span className="text-[10px] text-white/40 font-bold uppercase tracking-wider">24h</span>
           </div>
           <p className={cn(
             "text-[9px] font-black uppercase tracking-wider",
@@ -126,7 +148,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
 
         <div className="flex flex-col items-end gap-1">
           <span className={cn("text-sm font-black number-mono tracking-tight", isFree ? "text-transparent bg-clip-text bg-gradient-to-r from-white/20 to-white/5 blur-[3px] select-none" : "text-white")}>
-            {isFree ? "$00.00" : formatCurrency(asset.price)}
+            {isFree ? "Não incluído" : formatCurrency(asset.price)}
           </span>
           <div className={cn(
             "px-2 py-0.5 rounded text-[9px] font-black uppercase text-black",
@@ -145,6 +167,15 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
     <div
       ref={ref}
       onClick={onClick}
+      onKeyDown={(event) => {
+        if (onClick && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={onClick ? `Abrir análise individual de ${asset.symbol}` : undefined}
       className={`glass-card-hover p-5 cursor-pointer group relative overflow-hidden ${
         rank === 0 && (asset.signal === 'Long' || asset.signal === 'Short')
           ? `ring-2 ring-amber-400 shadow-[0_0_30px_rgba(251,191,36,0.2)] animate-pulse`
@@ -208,7 +239,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
         </div>
         <div className="text-right">
           <p className={cn("text-lg font-bold number-mono", isFree ? "text-transparent bg-clip-text bg-gradient-to-r from-foreground/20 to-foreground/5 blur-[4px] select-none" : "text-foreground")}>
-            {isFree ? "$00.00" : formatCurrency(asset.price)}
+            {isFree ? "Não incluído" : formatCurrency(asset.price)}
           </p>
           <div className={`flex items-center gap-1 text-sm number-mono justify-end ${isPositive ? "text-success" : "text-destructive"}`}>
             {isPositive ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
@@ -220,10 +251,8 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       <div className="flex items-end justify-between mb-3">
         <Sparkline data={asset.sparklineData} width={140} height={36} />
         <div className="text-right">
-          <p className="text-xs text-muted-foreground mb-1">Score</p>
-          <p className={`text-sm font-bold number-mono ${movementScore >= 75 ? "text-success" : movementScore >= 60 ? "text-warning" : "text-muted-foreground"}`}>
-            {movementScore}/100
-          </p>
+          <p className="text-xs text-muted-foreground mb-1">Leitura</p>
+          <p className="text-sm font-bold text-foreground">{stageLabel}</p>
         </div>
       </div>
 
@@ -250,12 +279,12 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       <div className="flex items-center justify-between pt-3 border-t border-border/50">
         <div className="flex items-center gap-2">
           <RiskIndicator level={asset.riskLevel} />
-          <span className={`text-xs font-semibold ${movementDir === "LONG" ? "text-success" : "text-destructive"}`}>
-            {movementDir === "LONG" ? "↑ LONG" : "↓ SHORT"}
-          </span>
+          {movementDir && <span className={`text-xs font-semibold ${movementDir === "LONG" ? "text-success" : "text-destructive"}`}>
+            {isActionable ? `Direção: ${movementDir}` : `Direção provável: ${movementDir} · não liberada`}
+          </span>}
         </div>
         <p className="text-xs text-muted-foreground max-w-[50%] truncate">
-          {executionBlocked ? executionBlockReason || humanizeDecisionReason(asset.signalReason) : humanizeDecisionReason(asset.signalReason)}
+          {executionBlocked ? executionBlockReason : getUserFacingDecisionReason(asset.signalReason, "Leitura técnica em acompanhamento.")}
         </p>
       </div>
     </div>

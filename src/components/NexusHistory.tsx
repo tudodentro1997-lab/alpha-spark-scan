@@ -17,11 +17,37 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 
+interface PerformanceMetrics {
+  winRate: number;
+  wins: number;
+  losses: number;
+  totalPnl: number;
+  profitFactor: number;
+  mathExpectancy: number;
+  totalTrades: number;
+  avgWin: number;
+  avgLoss: number;
+}
+
+interface PerformanceTrade {
+  tradeId: string;
+  exitTime: string;
+  symbol: string;
+  side: string;
+  entryPrice: number;
+  exitPrice: number;
+  quantity: number;
+  pnl: number;
+  pnlPercentage: number;
+  exitType: string;
+  isManualTrade?: boolean;
+}
+
 export const NexusHistory = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'history'>('overview');
-  const [metrics, setMetrics] = useState<any>(null);
-  const [equityData, setEquityData] = useState<any[]>([]);
-  const [trades, setTrades] = useState<any[]>([]);
+  const [metrics, setMetrics] = useState<PerformanceMetrics>(null);
+  const [equityData, setEquityData] = useState<Array<{ date: string; equity: number }>>([]);
+  const [trades, setTrades] = useState<PerformanceTrade[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchData = async () => {

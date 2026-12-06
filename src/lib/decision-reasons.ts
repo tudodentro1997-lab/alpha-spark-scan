@@ -249,7 +249,27 @@ export function humanizeDecisionReason(reason?: string | null): string {
     return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}.`;
   }
 
-  return raw.replaceAll("_", " ").toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase());
+  return raw.split("_").join(" ").toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase());
+}
+
+export function humanizePublicDecisionReason(reason?: string | null, fallback = "Aguardando confirmação do mercado."): string {
+  const raw = String(reason || "").trim();
+  if (!raw) return fallback;
+
+  const isKnownCode = Boolean(REASON_LABELS[raw])
+    || /^SCORE_BELOW_(?:ALPHA_ENTRY|MICRO_SCOUT|SCOUT)_\d+$/.test(raw)
+    || /^SCOUT_TRIGGER_SCORE_BELOW_\d+$/.test(raw)
+    || /^HYBRID_TRIGGER_SCORE_BELOW_[A-Z_]+_\d+$/.test(raw)
+    || /^regime_(?:trend|breakout|reversal|squeeze|range)_watchable$/i.test(raw)
+    || ["range_extreme_or_sweep_context", "scout_candidate", "prefilter_scout_candidate", "prefilter_marked_watch_candidate", "partial_flow_context", "timing_watchable", "structural_target_visible", "score_near_scout_but_waiting_trigger"].includes(raw.toLowerCase());
+  const looksLikeCode = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(raw)
+    || /\b(?:HTTP\s*\d{3}|TypeError|ReferenceError|SyntaxError|undefined|null|NaN|Failed to fetch|ECONN[A-Z]+|internal server error|invalid json|request failed|unauthorized|forbidden)\b/i.test(raw)
+    || /https?:\/\/|\/(?:api|v\d+)\//i.test(raw);
+  if (looksLikeCode && !isKnownCode) return fallback;
+
+  const translated = humanizeDecisionReason(raw);
+  if (/\b(?:HTTP\s*\d{3}|TypeError|ReferenceError|SyntaxError|undefined|null|NaN|Failed to fetch|ECONN[A-Z]+|internal server error|invalid json|request failed|unauthorized|forbidden)\b/i.test(translated) || /https?:\/\/|\/(?:api|v\d+)\//i.test(translated)) return fallback;
+  return translated || fallback;
 }
 
 export function humanizeWatcherState(state?: string | null): string {

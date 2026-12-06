@@ -3,18 +3,34 @@ import path from 'path';
 import axios from 'axios';
 import { evaluateFrozenPlan, num, normalizeReplaySignal } from '../services/sharedEvaluator.js';
 import { analyzeAsset } from '../services/analysis/index.js';
+import { detectStructure } from '../services/analysis/smartMoney.js';
 import { buildExecutionWatcherDecision } from '../services/scanner/executionWatcher.js';
 import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from '../services/scanner/hybridTrigger.js';
 import { applyRegimeExecutionPlanToSignal } from '../services/scanner/regimeExecutionPlanBuilder.js';
 import { TradeSimulator } from './tradeSimulator.js';
+import { partialWeightsFor, managementStrategyFor } from './replayManagementPolicy.js';
 import { buildRejectedRecord, evaluateRejectedTrades } from './rejectedTradesAnalyzer.js';
-import { TF_MS, candleOpenTime, candleCloseTime, maxClosedCandleCloseTime, validateReplayInput, lookaheadStatus } from './noLookaheadValidator.js';
-import { buildMarkdownReport, summarizeByKey, summarizeTrades, buildAuditMarkdownReport, buildRejectedStats, buildSlTpStats, buildErrorClassification } from './performanceReport.js';
+import { TF_MS, candleCloseTime, lookaheadStatus } from './noLookaheadValidator.js';
+import { buildMarkdownReport, summarizeByKey, summarizeTrades, buildAuditMarkdownReport, buildRejectedStats, buildSlTpStats, buildErrorClassification, getReplayEvidenceVerdict } from './performanceReport.js';
 import { compareAnalyses, evaluateComparisonOutcome, aggregateComparisons } from './nexusVsManualAuditor.js';
 import { buildDecisionAuditTrail, buildAuditTrailSummary, compactAuditTrail } from './replayAuditTrail.js';
 import { compareReplayWithProduction } from './productionReplayComparator.js';
 import { analyzeMovementCapture, compareMovementCapture } from './movementCaptureAnalyzer.js';
 import { PRODUCTION_BLOCKED_ENTRY_UTC_HOURS } from '../services/operationalRiskPolicy.js';
+import {
+  PRODUCTION_ANALYSIS_LIMITS,
+  buildReplayInput,
+  closedCandlesUntil
+} from './replayInputBuilder.js';
+import { buildReplayParityGate } from './historicalMarketContext.js';
+import { describeOperationalReplayClocks } from './operationalReplayClock.js';
+import { buildReplayClockTimeline, buildOperationalResearchTimeline, replayAnalysisEvents } from './replayClock.js';
+import {
+  SIGNAL_15M_5M_STATES,
+  createSignal15mThesis,
+  evaluateSignal5mTrigger,
+  summarizeSignal15m5mShadow
+} from './signal15m5mShadow.js';
 
 const DEFAULT_SYMBOLS = [
   { display: 'BTC/USDT', alternatives: ['BTCUSDT'] },
@@ -25,18 +41,10 @@ const DEFAULT_SYMBOLS = [
   { display: 'SHIB/USDT', alternatives: ['1000SHIBUSDT', 'SHIBUSDT'] },
 ];
 
-const TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d'];
+const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
 const BINANCE_FAPI = 'https://fapi.binance.com/fapi/v1/klines';
 const BINANCE_SPOT_API = 'https://api.binance.com/api/v3/klines';
 const LIMIT = 1500;
-const PRODUCTION_ANALYSIS_LIMITS = Object.freeze({
-  '5m': 50,
-  '15m': 50,
-  '1h': 150,
-  '4h': 150,
-  '1d': 200
-});
-
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
@@ -130,14 +138,16 @@ async function fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cach
   return unique;
 }
 
-async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, refresh, marketType = 'futures' }) {
+async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, refresh, marketType = 'futures', htfStartTime = null }) {
   let lastError = null;
   for (const exchangeSymbol of symbolConfig.alternatives) {
     try {
       const byTimeframe = {};
       for (const timeframe of TIMEFRAMES) {
-        byTimeframe[timeframe] = await fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cacheDir, refresh, marketType });
-        if (byTimeframe[timeframe].length < 20 && timeframe !== '1d') {
+        const historyStart = ['1d', '1w'].includes(timeframe) && Number.isFinite(htfStartTime) ? Math.min(startTime, htfStartTime) : startTime;
+        byTimeframe[timeframe] = await fetchKlines({ exchangeSymbol, timeframe, startTime: historyStart, endTime, cacheDir, refresh, marketType });
+        const minimumHistory = timeframe === '1w' ? 8 : timeframe === '1d' ? 30 : 20;
+        if (byTimeframe[timeframe].length < minimumHistory) {
           throw new Error(`Historico curto para ${exchangeSymbol} ${timeframe}: ${byTimeframe[timeframe].length}`);
         }
       }
@@ -145,6 +155,7 @@ async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, r
         display: symbolConfig.display,
         exchangeSymbol,
         byTimeframe,
+        byClose1m: new Map(byTimeframe['1m'].map(candle => [candleCloseTime(candle, '1m'), candle])),
         byClose5m: new Map(byTimeframe['5m'].map(candle => [candleCloseTime(candle, '5m'), candle]))
       };
     } catch (error) {
@@ -152,112 +163,6 @@ async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, r
     }
   }
   throw new Error(`Falha ao baixar ${symbolConfig.display}: ${lastError?.message || 'sem detalhe'}`);
-}
-
-function closedCandlesUntil(candles = [], timeframe, decisionTime, maxCandles = null) {
-  let low = 0;
-  let high = candles.length;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (candleCloseTime(candles[mid], timeframe) <= decisionTime) low = mid + 1;
-    else high = mid;
-  }
-  const end = low;
-  const limit = Number(maxCandles);
-  const start = Number.isFinite(limit) && limit > 0
-    ? Math.max(0, end - Math.floor(limit))
-    : 0;
-  return candles.slice(start, end);
-}
-
-function withOpenStub(closed = [], timeframe, decisionTime) {
-  if (!closed.length) return [];
-  const last = closed[closed.length - 1];
-  const stub = {
-    openTime: decisionTime,
-    time: decisionTime,
-    timestamp: decisionTime,
-    open: last.close,
-    high: last.close,
-    low: last.close,
-    close: last.close,
-    volume: 0,
-    closeTime: decisionTime + (TF_MS[timeframe] || TF_MS['5m']) - 1,
-    replayOpenStub: true
-  };
-  return [...closed, stub];
-}
-
-function buildReplayInput(market, decisionTime, analysisLimits = PRODUCTION_ANALYSIS_LIMITS) {
-  const closedByTimeframe = {};
-  const rawByTimeframe = {};
-  for (const timeframe of TIMEFRAMES) {
-    // Live analysis fetches N candles and drops the open candle before deciding.
-    const rawLimit = Number(analysisLimits[timeframe]);
-    const closedLimit = Number.isFinite(rawLimit) && rawLimit > 1 ? rawLimit - 1 : null;
-    const closed = closedCandlesUntil(market.byTimeframe[timeframe], timeframe, decisionTime, closedLimit);
-    closedByTimeframe[timeframe] = closed;
-    rawByTimeframe[timeframe] = withOpenStub(closed, timeframe, decisionTime);
-  }
-
-  const closed5m = closedByTimeframe['5m'];
-  const last = closed5m[closed5m.length - 1];
-  const dayAgo = closed5m.find(candle => candle.openTime >= decisionTime - 24 * 60 * 60 * 1000) || closed5m[0];
-  const volume24h = closed5m
-    .filter(candle => candle.openTime >= decisionTime - 24 * 60 * 60 * 1000)
-    .reduce((sum, candle) => sum + candle.volume * candle.close, 0);
-  const ticker = {
-    lastPrice: last?.close || 0,
-    last: last?.close || 0,
-    priceChangePercent: dayAgo?.close ? ((last.close - dayAgo.close) / dayAgo.close) * 100 : 0,
-    quoteVolume: volume24h
-  };
-
-  const derivatives = buildDerivativeProxy(closed5m);
-  return {
-    input: {
-      ticker,
-      klines5m: rawByTimeframe['5m'],
-      klines15m: rawByTimeframe['15m'],
-      klines1h: rawByTimeframe['1h'],
-      klines4h: rawByTimeframe['4h'],
-      klines1d: rawByTimeframe['1d'],
-      klines1w: rawByTimeframe['1d'],
-      derivatives
-    },
-    closedByTimeframe,
-    validation: validateReplayInput({ decisionTime, closedByTimeframe }),
-    analysisCandlesMaxTimestamp: Math.max(...Object.entries(closedByTimeframe).map(([tf, candles]) => maxClosedCandleCloseTime(candles, tf)))
-  };
-}
-
-function buildDerivativeProxy(closed5m = []) {
-  const recent = closed5m.slice(-48);
-  const recent12 = closed5m.slice(-12);
-  const volume = recent12.reduce((sum, candle) => sum + num(candle.volume), 0);
-  const avgVolume = recent.length ? recent.reduce((sum, candle) => sum + num(candle.volume), 0) / recent.length : 0;
-  const delta = recent12.reduce((sum, candle) => {
-    const range = Math.max(num(candle.high) - num(candle.low), 1e-12);
-    const body = Math.abs(num(candle.close) - num(candle.open));
-    return sum + num(candle.volume) * (body / range) * (num(candle.close) >= num(candle.open) ? 1 : -1);
-  }, 0);
-  const oiBase = 1_000_000 + volume * 10;
-  const oiChangePct = avgVolume > 0 ? ((volume / Math.max(avgVolume * 12, 1)) - 1) * 10 : 0;
-  return {
-    fundingRate: 0,
-    openInterest: oiBase,
-    openInterestUsd: oiBase,
-    oiHistory: [oiBase * 0.97, oiBase * 0.99, oiBase],
-    oiChangePct,
-    orderFlow: {
-      available: true,
-      delta,
-      volume,
-      deltaRatio: volume > 0 ? delta / volume : 0,
-      imbalance: volume > avgVolume * 18 ? 0.65 : 0.2
-    },
-    replayProxy: true
-  };
 }
 
 function btcExtremeUnstable(btcMarket, decisionTime) {
@@ -273,12 +178,12 @@ function btcExtremeUnstable(btcMarket, decisionTime) {
   return change >= 0.025 || range >= 0.035;
 }
 
-function buildReplayBtcBias(btcMarket, decisionTime) {
+export function buildReplayBtcBias(btcMarket, decisionTime) {
   if (!btcMarket) return { trend1h: 'neutral', trend4h: 'neutral', change24h: 0, timestamp: decisionTime };
-  const closed1h = closedCandlesUntil(btcMarket.byTimeframe['1h'], '1h', decisionTime, 25);
-  const closed4h = closedCandlesUntil(btcMarket.byTimeframe['4h'], '4h', decisionTime, 20);
-  const trend1h = trendFromCandles(closed1h);
-  const trend4h = trendFromCandles(closed4h);
+  const closed1h = closedCandlesUntil(btcMarket.byTimeframe['1h'], '1h', decisionTime, 59);
+  const closed4h = closedCandlesUntil(btcMarket.byTimeframe['4h'], '4h', decisionTime, 59);
+  const trend1h = detectStructure(closed1h, '1h').trend;
+  const trend4h = detectStructure(closed4h, '4h').trend;
   const last = closed1h[closed1h.length - 1];
   const previous24h = closed1h[closed1h.length - 25];
   const change24h = last?.close && previous24h?.close
@@ -289,19 +194,8 @@ function buildReplayBtcBias(btcMarket, decisionTime) {
     trend4h,
     change24h,
     timestamp: decisionTime,
-    source: 'live_replay_historical_btc'
+    source: 'official_detectStructure_closed59_historical_btc'
   };
-}
-
-function trendFromCandles(candles = []) {
-  if (candles.length < 20) return 'neutral';
-  const last = candles[candles.length - 1];
-  const sample = candles.slice(-20);
-  const avg = sample.reduce((sum, candle) => sum + candle.close, 0) / sample.length;
-  const change = sample[0]?.close ? (last.close - sample[0].close) / sample[0].close : 0;
-  if (last.close > avg && change > 0.002) return 'bullish';
-  if (last.close < avg && change < -0.002) return 'bearish';
-  return 'ranging';
 }
 
 function mapSetup(analysis = {}) {
@@ -364,6 +258,26 @@ function stringifyReason(item) {
   return String(item);
 }
 
+export function resolveReplayBlockReason({
+  canOpen = {},
+  executionMode = 'WATCH',
+  hasProtection = false,
+  hybridReason = null,
+  scoutBlocker = null,
+  watcherReason = null,
+  analysisBlocker = null
+} = {}) {
+  if (canOpen.allowed === false) return canOpen.reason || 'RISK_GUARD_BLOCKED';
+
+  const genericWatcherState = /^EXECUTION_PLAN_(CONTEXT_BLOCKED|WAIT_PULLBACK|WAIT_RETEST|WAIT_RR|WAIT_VOLUME|WAIT_ACCEPTANCE)$/i.test(String(hybridReason || ''));
+  const waitingReason = genericWatcherState
+    ? watcherReason || scoutBlocker || analysisBlocker || hybridReason
+    : hybridReason || scoutBlocker || watcherReason || analysisBlocker || 'WATCH';
+  if (String(executionMode || 'WATCH').toUpperCase() === 'WATCH') return waitingReason;
+  if (!hasProtection) return 'PLANO_SEM_SL_TP_VALIDO';
+  return waitingReason;
+}
+
 
 function buildOpportunityAuditRow({
   mode,
@@ -378,6 +292,7 @@ function buildOpportunityAuditRow({
   takeProfits,
   futureCandles,
   horizonCandles,
+  entryFillPolicy,
   executionMode,
   canOpen,
   hasProtection,
@@ -390,7 +305,8 @@ function buildOpportunityAuditRow({
     stopLoss,
     takeProfits,
     futureCandles,
-    maxCandles: horizonCandles
+    maxCandles: horizonCandles,
+    entryFillPolicy
   });
   return {
     timestamp: iso(timestamp),
@@ -408,6 +324,9 @@ function buildOpportunityAuditRow({
     takeProfit1: num(takeProfits?.[0]),
     takeProfit2: num(takeProfits?.[1]),
     takeProfit3: num(takeProfits?.[2]),
+    entryFillPolicy,
+    entryFilled: outcome.entryFilled === true,
+    entryFillTimestamp: outcome.entryFillTimestamp || '',
     hasProtection: hasProtection === true,
     executionMode: executionMode || 'WATCH',
     wouldBeExecutable: executionMode !== 'WATCH' && canOpen?.allowed === true && hasProtection === true,
@@ -416,7 +335,9 @@ function buildOpportunityAuditRow({
     targetHit: outcome.targetHit,
     targetLevel: outcome.targetLevel,
     stopHit: outcome.stopHit,
-    pnlR: num(outcome.pnlR).toFixed(4),
+    pnlR: '',
+    pathReturnR: outcome.pathReturnR,
+    measurementKind: outcome.measurementKind,
     maxFavorableR: num(outcome.maxFavorableR).toFixed(4),
     maxAdverseR: num(outcome.maxAdverseR).toFixed(4),
     candlesToResult: outcome.candlesToResult,
@@ -429,50 +350,29 @@ function buildOpportunityAuditRow({
 }
 
 function summarizeOpportunityAudit(rows = []) {
-  const valid = rows.filter(row => row.invalidReason === '');
-  const targetHits = valid.filter(row => row.targetHit).length;
-  const stopHits = valid.filter(row => row.stopHit && !row.targetHit).length;
+  const protectedPlans = rows.filter(row => row.invalidReason === '');
+  const filled = protectedPlans.filter(row => row.entryFilled === true);
+  const unfilled = protectedPlans.filter(row => row.result === 'NOT_FILLED');
+  const ambiguousEntry = rows.filter(row => row.result === 'ENTRY_AMBIGUOUS_SAME_CANDLE');
+  const targetHits = filled.filter(row => row.targetHit).length;
+  const stopHits = filled.filter(row => row.stopHit && !row.targetHit).length;
   const executable = rows.filter(row => row.wouldBeExecutable).length;
   return {
     total: rows.length,
-    validPlans: valid.length,
-    invalidPlans: rows.length - valid.length,
+    validPlans: protectedPlans.length,
+    invalidPlans: rows.length - protectedPlans.length,
+    filled: filled.length,
+    unfilled: unfilled.length,
+    ambiguousEntry: ambiguousEntry.length,
     targetHits,
-    targetHitPct: valid.length ? (targetHits / valid.length) * 100 : 0,
+    targetHitPct: filled.length ? (targetHits / filled.length) * 100 : 0,
     stopHits,
-    stopHitPct: valid.length ? (stopHits / valid.length) * 100 : 0,
+    stopHitPct: filled.length ? (stopHits / filled.length) * 100 : 0,
     executable,
     watchOnly: rows.length - executable
   };
 }
 
-function partialWeightsFor(model = null) {
-  const normalized = String(model || '').toLowerCase();
-  if (normalized === 'principal' || normalized === 'main') return { tp1_weight: 0.50, tp2_weight: 0.25, tp3_weight: 0.25 };
-  if (normalized === 'conservador' || normalized === 'conservative') return { tp1_weight: 0.70, tp2_weight: 0.20, tp3_weight: 0.10 };
-  if (normalized === 'agressivo' || normalized === 'aggressive') return { tp1_weight: 0.33, tp2_weight: 0.33, tp3_weight: 0.34 };
-  return null;
-}
-
-function managementStrategyFor(setup, executionMode = 'FULL', partialModel = null) {
-  const promptWeights = partialWeightsFor(partialModel);
-  if (promptWeights) return promptWeights;
-
-  const mode = String(executionMode || 'FULL').toUpperCase();
-  const normalizedSetup = String(setup || '').toUpperCase();
-  const isContinuation = /CONTINUATION|PULLBACK|BREAKOUT|BREAKDOWN/.test(normalizedSetup);
-  if (isContinuation) {
-    return mode === 'SCOUT'
-      ? { tp1_weight: 0.30, tp2_weight: 0.25, tp3_weight: 0.20 }
-      : { tp1_weight: 0.40, tp2_weight: 0.25, tp3_weight: 0.20 };
-  }
-  if (/REVERSAL/.test(normalizedSetup)) {
-    return { tp1_weight: 0.50, tp2_weight: 0.25, tp3_weight: 0.15 };
-  }
-  return mode === 'SCOUT'
-    ? { tp1_weight: 0.40, tp2_weight: 0.25, tp3_weight: 0.20 }
-    : { tp1_weight: 0.50, tp2_weight: 0.30, tp3_weight: 0.20 };
-}
 
 function decisionRecord({ timestamp, symbol, analysis, plan, validation, replayAudit = null }) {
   return {
@@ -571,25 +471,37 @@ export function modeDefinitions(options = {}) {
 
 export async function runLiveReplayBinance30d(options = {}) {
   const compactOutput = options.compactOutput === true;
+  const operationalCadence = options.operationalCadence === true;
+  const managementTimeframe = options.managementTimeframe || '1m';
+  if (!['1m', '5m'].includes(managementTimeframe)) throw new Error('Invalid managementTimeframe');
+  if (operationalCadence && options.marketType !== 'spot') throw new Error('Operational replay currently supports Spot; Futures requires frozen thesis parity');
   const requestedEndTime = Number(options.endTime);
   const now = Number.isFinite(requestedEndTime) && requestedEndTime > 0 ? requestedEndTime : Date.now();
   const decisionStepMs = TF_MS[options.decisionTimeframe || '5m'] || TF_MS['5m'];
+  const analysisTargetTimeframe = TF_MS[options.analysisTargetTimeframe]
+    ? options.analysisTargetTimeframe
+    : '15m';
+  const executionTimeframe = options.executionTimeframe || '5m';
+  if (executionTimeframe !== '5m') {
+    throw new Error(`Replay atual suporta executionTimeframe=5m; recebido ${executionTimeframe}`);
+  }
   const decisionSampleStep = Math.max(1, Math.round(num(options.decisionSampleStep, 1)));
   const endDecisionTime = Math.floor(now / decisionStepMs) * decisionStepMs;
   const days = num(options.days, 30);
   const warmupDays = num(options.warmupDays, 30);
   const testStart = endDecisionTime - days * DAY_MS;
   const fetchStart = testStart - warmupDays * DAY_MS;
-  const fetchEnd = endDecisionTime - TF_MS['5m'];
+  const fetchEnd = endDecisionTime - TF_MS['1m'];
   const root = options.root || process.cwd();
   const outputDir = options.outputDir || path.join(root, 'audit_results', 'live_replay_binance_30d');
-  const cacheDir = path.join(outputDir, 'cache');
+  const cacheDir = options.cacheDir || path.join(outputDir, 'cache');
   const marketType = String(options.marketType || options.market || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
   const riskPct = Math.max(0.001, num(options.riskPct, 0.01));
   const maxSimultaneous = Math.max(1, Math.round(num(options.maxSimultaneous, 3)));
   const maxTradesPerDay = Math.max(1, Math.round(num(options.maxTradesPerDay, 5)));
   const feeRate = num(options.feeRate, 0.001);
   const defaultSlippage = num(options.defaultSlippage, 0.0005);
+  const spreadRate = num(options.spreadRate, 0);
   const highSlippageMin = num(options.highSlippageMin, 0.0010);
   const highSlippageMax = num(options.highSlippageMax, 0.0025);
   const partialModel = options.partialModel || 'principal';
@@ -612,23 +524,31 @@ export async function runLiveReplayBinance30d(options = {}) {
         endTime: fetchEnd,
         cacheDir,
         refresh: options.refresh === true,
-        marketType
+        marketType,
+        htfStartTime: options.htfStartTime
       });
     markets[market.display] = market;
   }
 
-  const decisionsTimeline = [];
-  for (let time = testStart + decisionStepMs; time <= endDecisionTime; time += decisionStepMs) {
-    decisionsTimeline.push(time);
-  }
+  const replayTimeline = operationalCadence ? buildOperationalResearchTimeline({ startTime: testStart, endTime: endDecisionTime, marketType }) : buildReplayClockTimeline({
+    startTime: testStart,
+    endTime: endDecisionTime,
+    decisionTimeframe: options.decisionTimeframe || '5m',
+    executionTimeframe: managementTimeframe
+  });
+  const totalDecisionTicks = replayTimeline.filter(item => item.isDecisionTick).length;
 
   const modeResults = [];
   let totalLookaheadFailures = 0;
+  let lastHistoricalContext = null;
 
   const auditCompare = options.auditCompare === true;
   const auditSampleInterval = Math.max(1, Math.round(num(options.auditSampleInterval, 12)));
   const opportunityAudit = options.opportunityAudit === true;
+  const opportunityEntryFillPolicy = options.opportunityEntryFillPolicy || 'limit_touch_strict';
   const targetAuditHorizonCandles = Math.max(1, Math.round(num(options.targetAuditHorizonCandles, 288)));
+  const signal15m5mShadowEnabled = options.signal15m5mShadow === true;
+  const signal15m5mTtlMinutes = Math.max(5, Math.round(num(options.signal15m5mTtlMinutes, 60)));
 
   for (const mode of modeDefinitions({
     lifecycleCompare: options.lifecycleCompare === true,
@@ -643,26 +563,79 @@ export async function runLiveReplayBinance30d(options = {}) {
       blockedUtcHours: PRODUCTION_BLOCKED_ENTRY_UTC_HOURS,
       feeRate,
       defaultSlippage,
+      spreadRate,
+      marketType,
       highSlippageMin,
       highSlippageMax
     });
     const rejected = [];
     const decisions = [];
+    let decisionsCount = 0;
+    const skippedRejections = new Map();
+    const addRejected = record => {
+      if (options.evaluateRejectedDiagnostics !== false) rejected.push(buildRejectedRecord(record));
+      else skippedRejections.set(record.reasonBlocked, (skippedRejections.get(record.reasonBlocked) || 0) + 1);
+    };
     const auditComparisons = [];
     const opportunityAuditRows = [];
     const btcMarket = markets['BTC/USDT'];
     const firstDetectionTime = new Map();
     const lastSeenTime = new Map();
+    const watcherPlans = new Map();
+    const signal15m5mActive = new Map();
+    const signal15m5mTheses = [];
+    const signal15m5mTransitions = [];
+    const signal15m5mRejected = [];
 
-    const progressStep = Math.max(1, Math.floor(decisionsTimeline.length / 20));
-    for (let decisionIndex = 0; decisionIndex < decisionsTimeline.length; decisionIndex += 1) {
-      const decisionTime = decisionsTimeline[decisionIndex];
-      if (options.progress !== false && (decisionIndex === 0 || decisionIndex % progressStep === 0)) {
-        const completedPct = Math.floor((decisionIndex / decisionsTimeline.length) * 100);
-        console.log(`[LIVE REPLAY] ${mode.label}: ${completedPct}% (${decisionIndex}/${decisionsTimeline.length} candles de decisao).`);
+    const progressStep = Math.max(1, Math.floor(totalDecisionTicks / 20));
+    let decisionOrdinal = -1;
+    for (const clockTick of replayTimeline) {
+      const decisionTime = clockTick.timestamp;
+      for (const [displaySymbol, market] of Object.entries(markets)) {
+        const justClosedExecutionCandle = (managementTimeframe === '1m' ? market.byClose1m : market.byClose5m).get(decisionTime);
+        if (justClosedExecutionCandle) simulator.onCandle(displaySymbol, justClosedExecutionCandle, decisionTime);
+
+        if (signal15m5mShadowEnabled) {
+          const active = signal15m5mActive.get(displaySymbol);
+          if (active) {
+            const closed5m = closedCandlesUntil(market.byTimeframe['5m'], '5m', decisionTime, 50);
+            const microTrigger = detectRegimeMicroTrigger(closed5m, active.thesis.direction, {
+              result: active.analysis,
+              executionPlan: active.plan
+            });
+            const transition = evaluateSignal5mTrigger({
+              thesis: active.thesis,
+              candles5m: closed5m,
+              microTrigger: {
+                ...microTrigger,
+                signal: active.thesis.direction
+              },
+              asOfTime: decisionTime
+            });
+            if (transition.state !== active.lastState) {
+              signal15m5mTransitions.push(transition);
+              active.lastState = transition.state;
+            }
+            if ([
+              SIGNAL_15M_5M_STATES.ENTRY_5M_READY,
+              SIGNAL_15M_5M_STATES.INVALIDATED,
+              SIGNAL_15M_5M_STATES.EXPIRED
+            ].includes(transition.state)) {
+              signal15m5mActive.delete(displaySymbol);
+            }
+          }
+        }
       }
 
-      // Limpeza de oportunidades expiradas ha mais de 4 horas sem ver o sinal
+      if (!clockTick.isDecisionTick) continue;
+      decisionOrdinal += 1;
+
+      if (options.progress !== false && (decisionOrdinal === 0 || decisionOrdinal % progressStep === 0)) {
+        const completedPct = Math.floor((decisionOrdinal / totalDecisionTicks) * 100);
+        console.log(`[LIVE REPLAY] ${mode.label}: ${completedPct}% (${decisionOrdinal}/${totalDecisionTicks} candles de decisao).`);
+      }
+
+      // Limpeza de oportunidades expiradas ha mais de 4 horas sem ver o sinal.
       for (const [key, lastTime] of lastSeenTime.entries()) {
         if (decisionTime - lastTime > 4 * 60 * 60 * 1000) {
           firstDetectionTime.delete(key);
@@ -670,17 +643,25 @@ export async function runLiveReplayBinance30d(options = {}) {
         }
       }
 
-      for (const [displaySymbol, market] of Object.entries(markets)) {
-        const justClosed5m = market.byClose5m.get(decisionTime);
-        if (justClosed5m) simulator.onCandle(displaySymbol, justClosed5m, decisionTime);
-      }
-
-      if (decisionSampleStep > 1 && decisionIndex % decisionSampleStep !== 0) {
+      if (decisionSampleStep > 1 && decisionOrdinal % decisionSampleStep !== 0) {
         continue;
       }
 
+      for (const analysisEvent of replayAnalysisEvents(clockTick, { operationalCadence, analysisTargetTimeframe })) {
       for (const [displaySymbol, market] of Object.entries(markets)) {
-        const replay = buildReplayInput(market, decisionTime);
+        if (operationalCadence && analysisEvent.phase === 'trigger' && !watcherPlans.has(`${marketType}:${displaySymbol}`)) continue;
+        const historicalProvider = options.marketContextProviders?.[displaySymbol] ||
+          options.marketContextProviders?.[market.exchangeSymbol] ||
+          options.marketContextProvider || null;
+        const historicalContext = historicalProvider?.getSnapshot
+          ? await historicalProvider.getSnapshot(decisionTime)
+          : null;
+        if (historicalContext?.integrity?.lookaheadPass === false) {
+          totalLookaheadFailures += 1;
+          continue;
+        }
+        if (historicalContext) lastHistoricalContext = historicalContext;
+        const replay = buildReplayInput(market, decisionTime, PRODUCTION_ANALYSIS_LIMITS, historicalContext);
         if (!replay.validation.pass) {
           totalLookaheadFailures += replay.validation.failures.length;
           continue;
@@ -693,27 +674,36 @@ export async function runLiveReplayBinance30d(options = {}) {
         const btcBias = buildReplayBtcBias(btcMarket, decisionTime);
         let analysis;
         try {
-          analysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, '15m', {
+          analysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, analysisEvent.targetTimeframe, {
             ...mode.analysisOptions,
-            btcBias
+            ...(operationalCadence ? { source: `radar_${analysisEvent.phase}`, useMtfConfluence: true } : {}),
+            btcBias,
+            historicalCvdSnapshot: historicalContext?.cvdSnapshot || null,
+            ...(historicalContext?.orderBookDepth ? { orderBookDepth: historicalContext.orderBookDepth } : {}),
+            historicalNewsGuardResult: historicalContext?.newsGuardResult || null,
+            historicalSessionSnapshot: historicalContext?.sessionSnapshot || null
           });
         } catch (error) {
-          rejected.push(buildRejectedRecord({
+          addRejected({
             timestamp: decisionTime,
             symbol: displaySymbol,
             reasonBlocked: `ANALYSIS_ERROR: ${error.message}`,
             filter: 'ANALYSIS_ERROR',
             dataUsedUntil: replay.analysisCandlesMaxTimestamp
-          }));
+          });
           continue;
         }
 
         // ── AUDIT COMPARE: Run manual mode (1h) analysis for comparison ──
-        if (auditCompare && auditSampleInterval > 0 && decisionIndex % auditSampleInterval === 0) {
+        if (auditCompare && auditSampleInterval > 0 && decisionOrdinal % auditSampleInterval === 0) {
           try {
             const manualAnalysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, '1h', {
               ...mode.analysisOptions,
-              btcBias
+              btcBias,
+              historicalCvdSnapshot: historicalContext?.cvdSnapshot || null,
+              ...(historicalContext?.orderBookDepth ? { orderBookDepth: historicalContext.orderBookDepth } : {}),
+              historicalNewsGuardResult: historicalContext?.newsGuardResult || null,
+              historicalSessionSnapshot: historicalContext?.sessionSnapshot || null
             });
             const comparison = compareAnalyses(analysis, manualAnalysis, {
               symbol: displaySymbol,
@@ -744,26 +734,96 @@ export async function runLiveReplayBinance30d(options = {}) {
           } catch { /* skip audit comparison on error */ }
         }
 
-        const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);
+        const watcherKey = `${marketType}:${displaySymbol}`;
+        const previousPlan = watcherPlans.get(watcherKey) || null;
+        const plan = buildExecutionWatcherDecision(analysis, previousPlan, {
+          ...mode.watcherOptions,
+          phase: analysisEvent.phase,
+          decisionTime
+        });
+        if (plan.state === 'INVALIDATED') watcherPlans.delete(watcherKey);
+        else watcherPlans.set(watcherKey, plan);
         const side = getSide(analysis);
+
+        if (signal15m5mShadowEnabled) {
+          const existingShadow = signal15m5mActive.get(displaySymbol);
+          if (existingShadow && side !== 'NO_TRADE' && existingShadow.thesis.direction !== side) {
+            signal15m5mTransitions.push({
+              version: existingShadow.thesis.version,
+              thesisId: existingShadow.thesis.thesisId,
+              symbol: displaySymbol,
+              marketType,
+              direction: existingShadow.thesis.direction,
+              setup: existingShadow.thesis.setup,
+              state: SIGNAL_15M_5M_STATES.INVALIDATED,
+              reason: 'OPPOSITE_15M_THESIS_DETECTED',
+              timestampMs: decisionTime,
+              timestamp: iso(decisionTime)
+            });
+            signal15m5mActive.delete(displaySymbol);
+          }
+
+          if (!signal15m5mActive.has(displaySymbol)) {
+            const created = createSignal15mThesis({
+              analysis,
+              executionPlan: plan,
+              symbol: displaySymbol,
+              marketType,
+              timestamp: decisionTime,
+              ttlMinutes: signal15m5mTtlMinutes
+            });
+            if (created.accepted) {
+              signal15m5mTheses.push(created.thesis);
+              signal15m5mTransitions.push({
+                version: created.thesis.version,
+                thesisId: created.thesis.thesisId,
+                symbol: displaySymbol,
+                marketType,
+                direction: created.thesis.direction,
+                setup: created.thesis.setup,
+                state: SIGNAL_15M_5M_STATES.SETUP_15M_DETECTED,
+                reason: created.reason,
+                timestampMs: decisionTime,
+                timestamp: iso(decisionTime)
+              });
+              signal15m5mActive.set(displaySymbol, {
+                thesis: created.thesis,
+                analysis,
+                plan,
+                lastState: SIGNAL_15M_5M_STATES.SETUP_15M_DETECTED
+              });
+            } else if (side !== 'NO_TRADE') {
+              signal15m5mRejected.push({
+                timestampMs: decisionTime,
+                timestamp: iso(decisionTime),
+                symbol: displaySymbol,
+                marketType,
+                direction: side,
+                setup: mapSetup(analysis),
+                reason: created.reason
+              });
+            }
+          }
+        }
+
         const triggerSide = side !== 'NO_TRADE'
           ? side
           : normalizeReplaySignal(plan.direction || analysis.earlyMove?.direction || analysis.movementLifecycle?.direction);
-        const microCandles = replay.closedByTimeframe['1m'] || replay.closedByTimeframe['5m'] || [];
+        const microCandles = operationalCadence ? replay.closedByTimeframe['5m'] : replay.closedByTimeframe['1m'] || replay.closedByTimeframe['5m'] || [];
         const microTrigger = detectRegimeMicroTrigger(microCandles, triggerSide, {
           result: analysis,
           executionPlan: plan
         });
         const hybridTrigger = buildHybridTriggerDecision(analysis, { signal: triggerSide }, {
-          phase: 'trigger',
+          phase: analysisEvent.phase,
           microTrigger,
-          marketType: 'futures',
+          marketType,
           ...mode.watcherOptions,
           executionPlan: plan
         });
         analysis.hybridTrigger = {
           ...hybridTrigger,
-          replayMicroTimeframe: replay.closedByTimeframe['1m'] ? '1m' : '5m_proxy'
+          replayMicroTimeframe: operationalCadence ? '5m' : replay.closedByTimeframe['1m'] ? '1m' : '5m_proxy'
         };
 
         // ── SETUP TIME LIMIT GUARD ──
@@ -823,7 +883,10 @@ export async function runLiveReplayBinance30d(options = {}) {
           validation: replay.validation,
           replayAudit: compactOutput ? null : getAuditTrail()
         });
-        decisions.push(record);
+        record.replayPhase = analysisEvent.phase;
+        record.targetTimeframe = analysisEvent.targetTimeframe;
+        decisionsCount++;
+        if (!compactOutput || options.captureDiagnostics !== false) decisions.push(record);
 
         const resolvedTradeSide = normalizeReplaySignal(analysis.rawSignal || analysis.direction || hybridTrigger.signal || side);
         const wantsTrade = resolvedTradeSide === 'LONG' || resolvedTradeSide === 'SHORT';
@@ -833,11 +896,15 @@ export async function runLiveReplayBinance30d(options = {}) {
         const stopLoss = num(analysis.tradeStrategy?.stopLoss);
         const tps = takeProfitsFrom(analysis);
         const hasProtection = entry > 0 && stopLoss > 0 && tps.length > 0;
-        const blockReason = !canOpen.allowed
-          ? canOpen.reason
-          : !hasProtection
-            ? 'PLANO_SEM_SL_TP_VALIDO'
-            : hybridTrigger.reason || plan.scout?.blockers?.[0] || plan.reasons?.[0] || analysis.executionBlockers?.[0] || 'WATCH';
+        const blockReason = resolveReplayBlockReason({
+          canOpen,
+          executionMode,
+          hasProtection,
+          hybridReason: hybridTrigger.reason,
+          scoutBlocker: plan.scout?.blockers?.[0],
+          watcherReason: plan.reasons?.[0],
+          analysisBlocker: analysis.executionBlockers?.[0]
+        });
 
         if (opportunityAudit) {
           const candidateSide = resolvedTradeSide !== 'NO_TRADE'
@@ -872,6 +939,7 @@ export async function runLiveReplayBinance30d(options = {}) {
               takeProfits: tps,
               futureCandles,
               horizonCandles: targetAuditHorizonCandles,
+              entryFillPolicy: opportunityEntryFillPolicy,
               executionMode,
               canOpen,
               hasProtection,
@@ -903,10 +971,11 @@ export async function runLiveReplayBinance30d(options = {}) {
             reason: record.reason,
             analysisCandlesMaxTimestamp: replay.analysisCandlesMaxTimestamp,
             managementStrategy: managementStrategyFor(setup, executionMode, partialModel),
-            replayAudit: getAuditTrail()
+            replayAudit: getAuditTrail(),
+            entryFillPolicy: opportunityEntryFillPolicy
           });
           if (!opened.opened) {
-            rejected.push(buildRejectedRecord({
+            addRejected({
               timestamp: decisionTime,
               symbol: displaySymbol,
               analysis,
@@ -914,29 +983,26 @@ export async function runLiveReplayBinance30d(options = {}) {
               reasonBlocked: opened.reason,
               filter: 'SIMULATOR_EXECUTION',
               dataUsedUntil: replay.analysisCandlesMaxTimestamp,
-              replayAudit: getAuditTrail()
-            }));
+              replayAudit: options.evaluateRejectedDiagnostics === false ? null : getAuditTrail()
+            });
           }
         } else if (wantsTrade || plan.candidateReady || plan.scoutCandidate?.ready) {
-          rejected.push(buildRejectedRecord({
+          addRejected({
             timestamp: decisionTime,
             symbol: displaySymbol,
             analysis,
             plan,
-            reasonBlocked: !canOpen.allowed
-              ? canOpen.reason
-              : !hasProtection
-                ? 'PLANO_SEM_SL_TP_VALIDO'
-                : blockReason,
+            reasonBlocked: blockReason,
             filter: !canOpen.allowed ? 'RISK_GUARD_SIMULADO' : plan.state,
             dataUsedUntil: replay.analysisCandlesMaxTimestamp,
-            replayAudit: getAuditTrail()
-          }));
+            replayAudit: options.evaluateRejectedDiagnostics === false ? null : getAuditTrail()
+          });
         }
+      }
       }
     }
     if (options.progress !== false) {
-      console.log(`[LIVE REPLAY] ${mode.label}: 100% (${decisionsTimeline.length}/${decisionsTimeline.length} candles de decisao).`);
+      console.log(`[LIVE REPLAY] ${mode.label}: 100% (${totalDecisionTicks}/${totalDecisionTicks} candles de decisao).`);
     }
 
     for (const [displaySymbol, market] of Object.entries(markets)) {
@@ -960,16 +1026,41 @@ export async function runLiveReplayBinance30d(options = {}) {
     simulator.closeAllOpen(finalPrices, finalTimestamp, 'MARCA_A_MERCADO_NO_FIM');
 
     const auditedRejected = evaluateRejectedTrades(rejected, markets, { horizonCandles: 48 });
-    const rejectedSummary = summarizeRejectedForOutput(auditedRejected);
+    const rejectedSummary = options.evaluateRejectedDiagnostics !== false ? summarizeRejectedForOutput(auditedRejected) : {
+      total: [...skippedRejections.values()].reduce((sum, count) => sum + count, 0),
+      correct: null, missed: null, unresolved: null, missedEpisodes: null, diagnosticsStatus: 'NOT_EVALUATED',
+      topReasons: [...skippedRejections].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count)
+    };
     const summary = summarizeTrades(simulator.closedTrades, simulator.equityCurve, simulator.initialCapital);
     const auditTrailSummary = buildAuditTrailSummary(simulator.closedTrades, auditedRejected, compactOutput ? [] : decisions);
-    const movementCapture = analyzeMovementCapture({
+    const movementCapture = options.captureDiagnostics === false ? { status: 'NOT_EVALUATED', episodes: [] } : analyzeMovementCapture({
       decisions,
       trades: simulator.closedTrades,
       markets,
       horizonCandles: Math.max(12, Math.round(num(options.captureHorizonCandles, 288))),
       minMovePct: num(options.captureMinMovePct, 0.8)
     });
+    const evaluatedSignal15m5mTransitions = signal15m5mShadowEnabled
+      ? signal15m5mTransitions.map(transition => {
+          if (transition.state !== SIGNAL_15M_5M_STATES.ENTRY_5M_READY || !transition.frozenPlan) return transition;
+          const market = markets[transition.symbol];
+          if (!market) return transition;
+          const futureCandles = market.byTimeframe['5m']
+            .filter(candle => candleCloseTime(candle, '5m') > transition.timestampMs)
+            .slice(0, targetAuditHorizonCandles);
+          return {
+            ...transition,
+            outcome: evaluateFrozenPlan({
+              side: transition.direction,
+              entry: transition.shadowEntryPrice,
+              stopLoss: transition.frozenPlan.stopLoss,
+              takeProfits: transition.frozenPlan.targets,
+              futureCandles,
+              maxCandles: targetAuditHorizonCandles
+            })
+          };
+        })
+      : [];
     modeResults.push({
       key: mode.key,
       label: mode.label,
@@ -977,8 +1068,10 @@ export async function runLiveReplayBinance30d(options = {}) {
       summary,
       costs: {
         fees: simulator.totalFees,
-        slippage: simulator.totalSlippageCost
+        slippage: simulator.totalSlippageCost,
+        spread: simulator.totalSpreadCost
       },
+      orderMetrics: simulator.getOrderMetrics(),
       bySymbol: summarizeByKey(simulator.closedTrades, trade => trade.symbol),
       bySetup: summarizeByKey(simulator.closedTrades, trade => trade.setup || 'UNKNOWN'),
       trades: simulator.closedTrades,
@@ -989,13 +1082,24 @@ export async function runLiveReplayBinance30d(options = {}) {
         ? { ...movementCapture, episodes: [], topMissed: movementCapture.topMissed, latestEntries: movementCapture.latestEntries }
         : movementCapture,
       decisions: compactOutput ? [] : decisions,
-      decisionsCount: decisions.length,
+      decisionsCount,
       auditTrailSummary,
       equityCurve: simulator.equityCurve,
       auditComparisons,
       opportunityAuditSummary: summarizeOpportunityAudit(opportunityAuditRows),
       opportunityAuditRows: compactOutput ? [] : opportunityAuditRows,
-      _opportunityAuditRowsForCsv: opportunityAuditRows
+      _opportunityAuditRowsForCsv: opportunityAuditRows,
+      signal15m5mShadow: signal15m5mShadowEnabled ? {
+        summary: summarizeSignal15m5mShadow({
+          theses: signal15m5mTheses,
+          transitions: evaluatedSignal15m5mTransitions,
+          rejected: signal15m5mRejected
+        }),
+        ttlMinutes: signal15m5mTtlMinutes,
+        theses: compactOutput ? [] : signal15m5mTheses,
+        transitions: evaluatedSignal15m5mTransitions,
+        rejected: compactOutput ? [] : signal15m5mRejected
+      } : null
     });
   }
 
@@ -1033,6 +1137,8 @@ export async function runLiveReplayBinance30d(options = {}) {
     symbols: Object.values(markets).map(market => ({ symbol: market.display, exchangeSymbol: market.exchangeSymbol })),
     timeframes: TIMEFRAMES,
     decisionTimeframe: options.decisionTimeframe || '5m',
+    analysisTargetTimeframe,
+    executionTimeframe,
     decisionSampleStep,
     marketType,
     riskConfig: {
@@ -1043,14 +1149,40 @@ export async function runLiveReplayBinance30d(options = {}) {
       blockedUtcHours: PRODUCTION_BLOCKED_ENTRY_UTC_HOURS,
       feeRate,
       defaultSlippage,
+      spreadRate,
       highSlippageMin,
       highSlippageMax,
       partialModel,
       partialWeights: partialWeightsFor(partialModel) || 'regime_default'
     },
     analysisHistoryPolicy,
+    replayParity: {
+      watcherStatePersistent: true,
+      microTimeframe: operationalCadence ? '5m' : '1m',
+      managementTimeframe,
+      intrabarPolicy: 'LOWER_TIMEFRAME_WHEN_AVAILABLE_CONSERVATIVE_NEW_STOP_CONFLICTS',
+      pipelineMode: operationalCadence ? 'SPOT_MULTI_WATCHER_TRIGGER_5M_FIXED_UNIVERSE' : 'PAIRED_ANALYSIS_PROFILE',
+      weeklyTimeframe: '1w',
+      derivativesPolicy: lastHistoricalContext?.derivatives?.available
+        ? 'HISTORICAL_REAL_AS_OF'
+        : 'UNAVAILABLE_NOT_SYNTHESIZED',
+      exactProductionTriggerCadence: operationalCadence,
+      productionClocks: describeOperationalReplayClocks(marketType),
+      gate: buildReplayParityGate(lastHistoricalContext || {
+        integrity: { lookaheadPass: totalLookaheadFailures === 0 },
+        derivatives: { available: false, orderFlow: { available: false } }
+      }, {
+        closedCandles: true,
+        watcherMulti: operationalCadence,
+        trigger5m: operationalCadence,
+        ...(options.productionPipelineParity || {})
+      })
+    },
+    replayConfig: options.replayConfig || null,
     experiments: {
-      timingReentryCompare: options.timingReentryCompare === true
+      timingReentryCompare: options.timingReentryCompare === true,
+      signal15m5mShadow: signal15m5mShadowEnabled,
+      signal15m5mTtlMinutes
     },
     lookaheadFailures: totalLookaheadFailures,
     modes: modeResults,
@@ -1082,6 +1214,9 @@ export async function runLiveReplayBinance30d(options = {}) {
       'takeProfit1',
       'takeProfit2',
       'takeProfit3',
+      'entryFillPolicy',
+      'entryFilled',
+      'entryFillTimestamp',
       'hasProtection',
       'executionMode',
       'wouldBeExecutable',
@@ -1091,6 +1226,8 @@ export async function runLiveReplayBinance30d(options = {}) {
       'targetLevel',
       'stopHit',
       'pnlR',
+      'pathReturnR',
+      'measurementKind',
       'maxFavorableR',
       'maxAdverseR',
       'candlesToResult',
@@ -1103,7 +1240,7 @@ export async function runLiveReplayBinance30d(options = {}) {
     for (const mode of modeResults) {
       const rows = mode._opportunityAuditRowsForCsv || [];
       if (!rows.length) continue;
-      const filePath = path.join(outputDir, `opportunity_target_audit_90d_${mode.key}_${stamp}.csv`);
+      const filePath = path.join(outputDir, `opportunity_target_audit_${days}d_${mode.key}_${stamp}.csv`);
       writeCsv(filePath, rows, columns);
       opportunityAuditFiles.push(filePath);
       delete mode._opportunityAuditRowsForCsv;
@@ -1113,7 +1250,7 @@ export async function runLiveReplayBinance30d(options = {}) {
   }
 
   if (auditCompare && allComparisons.length > 0) {
-    manualAuditCsvPath = path.join(outputDir, `manual_vs_auto_target_audit_90d_${stamp}.csv`);
+    manualAuditCsvPath = path.join(outputDir, `manual_vs_auto_target_audit_${days}d_${stamp}.csv`);
     writeManualAuditCsv(manualAuditCsvPath, allComparisons);
   }
 
@@ -1302,10 +1439,9 @@ function buildVerdict(modeResults, lookaheadFailures) {
   const best = [...modeResults].sort((a, b) => b.summary.finalCapital - a.summary.finalCapital)[0];
   if (!best) return 'Sem trades suficientes para veredito.';
   const s = best.summary;
+  const evidenceVerdict = getReplayEvidenceVerdict(s, best.label);
+  if (evidenceVerdict) return evidenceVerdict;
   const pf = s.profitFactor;
-  if (s.trades < 10) {
-    return `Amostra pequena. Melhor modo: ${best.label}, capital final ${s.finalCapital.toFixed(2)} USDT, mas ainda nao prova edge.`;
-  }
   if (pf >= 1.25 && s.returnPct > 0 && s.maxDrawdownPct <= 12) {
     return `Resultado promissor sem lookahead. Melhor modo: ${best.label}. Ainda exige forward test real antes de dinheiro maior.`;
   }

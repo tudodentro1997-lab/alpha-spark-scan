@@ -7,6 +7,7 @@
 
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
+import { prepareTraditionalTechnicalData } from './traditionalTechnicalData.js';
 import { buildUnavailableMarketAnalysis, canUseDevelopmentMock } from './marketDataFallback.js';
 
 /**
@@ -44,7 +45,7 @@ function calculateEMA(prices, period) {
  * Calculates Relative Strength Index (RSI).
  */
 function calculateRSI(prices, period = 14) {
-  if (prices.length <= period) return 50;
+  if (prices.length <= period) return null;
   let gains = 0;
   let losses = 0;
   for (let i = 1; i <= period; i++) {
@@ -131,6 +132,11 @@ export async function analyzeForex(symbol, options = {}) {
   }
 
   const mockFallback = getMockFallback(symbol);
+  const technicalData = prepareTraditionalTechnicalData(candlesData || [], timeframe, options.asOfTime ?? Date.now());
+  if (candlesData?.length && !technicalData.readiness.ready && !tickerData) return {
+    ...buildUnavailableMarketAnalysis({ symbol, marketType: 'forex', reason: 'Historico fechado insuficiente ou invalido.' }), technicalReadiness: technicalData.readiness
+  };
+  candlesData = technicalData.candles;
 
   const hasRealTicker = !!tickerData;
   const hasRealCandles = candlesData && candlesData.length > 0;
@@ -163,7 +169,7 @@ export async function analyzeForex(symbol, options = {}) {
   let finalBias = 'neutral';
   let trend = 'neutral';
 
-  if (hasRealTicker || hasRealCandles) {
+  if (hasRealCandles) {
     let score = 50;
     let rsi = 50;
     let ema9Value = null;
@@ -180,8 +186,8 @@ export async function analyzeForex(symbol, options = {}) {
       ema21Value = calculateEMA(closePrices, 21);
       supRes = calculateSupportResistance(candlesData, symbol);
 
-      const isAboveEma9 = currentPrice > (ema9Value || 0);
-      const isAboveEma21 = currentPrice > (ema21Value || 0);
+      const isAboveEma9 = Number.isFinite(ema9Value) && currentPrice > ema9Value;
+      const isAboveEma21 = Number.isFinite(ema21Value) && currentPrice > ema21Value;
 
       if (isAboveEma9 && isAboveEma21) {
         trend = rsi > 70 ? 'bullish' : 'bullish_weak';
@@ -224,7 +230,7 @@ export async function analyzeForex(symbol, options = {}) {
       trend,
       indicators: {
         rsi: Math.round(rsi),
-        price: tickerData?.last || (hasRealCandles ? candlesData[candlesData.length - 1].close : null),
+        price: hasRealCandles ? candlesData[candlesData.length - 1].close : null,
         change24h: tickerData?.percentage ?? null,
         ...(ema9Value && { ema9: Number(ema9Value.toFixed(decimals)) }),
         ...(ema21Value && { ema21: Number(ema21Value.toFixed(decimals)) })
@@ -273,7 +279,7 @@ export async function analyzeForex(symbol, options = {}) {
   // 3. Flow Analysis Block
   let flowAnalysis = 'dados indisponíveis';
   const rawVol = tickerData?.volume || 0;
-  let flowSummary = `Fluxo cambial de balcão (OTC) interbancário líquido. Liquidez global contínua garantida por market makers interbancários.`;
+  let flowSummary = 'Dados de preco/volume da fonte; nao representam book interbancario global ou liquidez garantida.';
   
   if (rawVol > 0) {
     flowSummary += ` Volume diário registrado de ${rawVol.toLocaleString()} unidades de contrato.`;
@@ -285,8 +291,8 @@ export async function analyzeForex(symbol, options = {}) {
     score: 50,
     summary: flowSummary,
     orderFlow: finalBias === 'bullish' ? 'comprador' : finalBias === 'bearish' ? 'vendedor' : 'equilibrado',
-    volumeProfile: rawVol > 0 ? `Concentração de negociação diária recente em torno do preço atual.` : 'dados indisponíveis',
-    institutionalParticipation: 'alta'
+    volumeProfile: 'Perfil volume-at-price nao medido',
+    institutionalParticipation: 'indisponivel', evidenceType: 'OHLCV_PRICE_PROXY'
   };
 
   // 4. Catalyst Analysis Block
@@ -348,6 +354,8 @@ export async function analyzeForex(symbol, options = {}) {
     isMock: false,
     source: 'dados_tempo_real',
     technicalAnalysis,
+    technicalReadiness: technicalData.readiness,
+    intrabarObservation: technicalData.observation,
     macroSectorAnalysis,
     flowAnalysis,
     catalystAnalysis,

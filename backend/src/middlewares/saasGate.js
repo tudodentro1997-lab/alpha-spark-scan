@@ -1,6 +1,7 @@
 import { PLAN_LIMITS } from '../config/saasRules.js';
 import { User } from '../models/User.js';
 import { isAdminUser } from './auth.js';
+import { effectivePlan } from '../services/entitlementService.js';
 
 /**
  * Protege uma rota verificando se o plano atual do usuario da acesso ao recurso.
@@ -19,19 +20,13 @@ export const requireSaasFeature = (featureMapKey) => {
         return next();
       }
 
-      const user = await User.findOne({
-        $or: [
-          { uid: req.user.uid },
-          ...(req.user.uid && /^[0-9a-fA-F]{24}$/.test(req.user.uid) ? [{ _id: req.user.uid }] : [])
-        ]
-      });
+      const user = await User.findOne(req.user.userId ? { _id: req.user.userId } : { uid: req.user.uid });
 
       if (!user) {
         return res.status(401).json({ error: 'Usuario nao encontrado no banco.' });
       }
 
-      const rawPlan = String(user.plano || user.plan || 'free').toUpperCase();
-      const plan = rawPlan === 'PREMIUM' ? 'ULTRA' : rawPlan;
+      const plan = effectivePlan(user);
       const limits = PLAN_LIMITS[plan];
 
       if (!limits) {

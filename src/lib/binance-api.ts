@@ -1,7 +1,8 @@
+import type { ProviderCandle } from './exchange-payload-types';
 import { normalizeAsset, NormalizedResult } from "./asset-normalization";
 import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./ai-learning";
 import { fetchUniversalTicker, fetchUniversalKlines, ExchangeName } from "./exchange-api";
-import { getApiBaseUrl } from "./exchange-hub-api";
+import { authFetch, getApiBaseUrl } from "./exchange-hub-api";
 import type { SignalJustification } from "./crypto-data";
 import { formatAssetPrice } from "./price-format";
 
@@ -44,12 +45,11 @@ async function getFuturesSymbols(): Promise<Set<string>> {
   try {
     const res = await fetch(`${getApiBaseUrl()}/market/exchange-info?market=futures`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
     const json = await res.json();
-    const data = json.data || { symbols: [] };
-    futuresSymbolsCache = new Set(data.symbols.map((s: any) => s.symbol));
+    const data: { symbols: Array<{ symbol: string }> } = json.data || { symbols: [] };
+    futuresSymbolsCache = new Set(data.symbols.map((s) => s.symbol));
     futuresCacheTime = Date.now();
     return futuresSymbolsCache;
-  } catch (err) {
-    console.warn("Hub getFuturesSymbols failed:", err);
+  } catch {
     return new Set();
   }
 }
@@ -58,8 +58,8 @@ async function getSpotSymbols(): Promise<Set<string>> {
   try {
     const res = await fetch(`${getApiBaseUrl()}/market/exchange-info?market=spot`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
     const json = await res.json();
-    const data = json.data || { symbols: [] };
-    return new Set(data.symbols.map((s: any) => s.symbol));
+    const data: { symbols: Array<{ symbol: string }> } = json.data || { symbols: [] };
+    return new Set(data.symbols.map((s) => s.symbol));
   } catch {
     return new Set();
   }
@@ -120,7 +120,7 @@ export async function fetch24hTickers(symbols: string[], market: MarketType = "s
   try {
     const promises = symbols.map(async (s) => {
       const formatted = s.replace('/', '-').toUpperCase();
-      const res = await fetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=${market}`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
+      const res = await authFetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=${market}`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
       const json = await res.json();
       const d = json.data?.ticker;
       if (!d) return null;
@@ -136,8 +136,7 @@ export async function fetch24hTickers(symbols: string[], market: MarketType = "s
     });
     const results = await Promise.all(promises);
     return results.filter(r => r !== null) as TickerData[];
-  } catch (err) {
-    console.error("Hub fetch24hTickers failed:", err);
+  } catch {
     return [];
   }
 }
@@ -153,9 +152,9 @@ export async function fetchKlines(
   const res = await fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
   if (!res.ok) throw new Error(`Hub klines error: ${res.status}`);
   const json = await res.json();
-  const raw = json.data || [];
+  const raw: ProviderCandle[] = json.data || [];
   
-  return raw.map((k: any) => ({
+  return raw.map((k) => ({
     openTime: k.openTime,
     open: k.open,
     high: k.high,
@@ -461,7 +460,7 @@ export function detectManipulationEngine(
     justification += " Volume altíssimo no candle reforça completamente a presença de liquidez institucional e valida a manipulação.";
   }
 
-  let probability = score >= 7 ? 85 : score >= 5 ? 65 : score > 0 ? 40 : 0;
+  const probability = score >= 7 ? 85 : score >= 5 ? 65 : score > 0 ? 40 : 0;
   if (score === 0) signal = currentSignal; // Maintain macro integrity
 
   return {
@@ -889,7 +888,7 @@ function buildSignalJustification(
     if (confirmedIndicators.some(i => i.includes("MACD"))) parts.push("MACD positivo");
     if (confirmedIndicators.some(i => i.includes("suporte"))) parts.push("suporte rejeitado");
     if (!candleQuality) parts.push("⚠️ candle fraco");
-    headline = `LONG: ${parts.join(", ")}. Probabilidade ${confluenceScore}%. Stop ajustado por ATR.`;
+    headline = `Viés técnico de alta: ${parts.join(", ")}. O plano considera estrutura de preço e volatilidade; não há probabilidade de resultado validada.`;
   } else if (signal === "Short") {
     const parts = [];
     if (confirmedIndicators.some(i => i.includes("Tend"))) parts.push("tendência de baixa");
@@ -897,7 +896,7 @@ function buildSignalJustification(
     if (confirmedIndicators.some(i => i.includes("MACD"))) parts.push("MACD negativo");
     if (confirmedIndicators.some(i => i.includes("resistência"))) parts.push("resistência rejeitada");
     if (!candleQuality) parts.push("⚠️ candle fraco");
-    headline = `SHORT: ${parts.join(", ")}. Probabilidade ${confluenceScore}%. Stop ajustado por ATR.`;
+    headline = `Viés técnico de baixa: ${parts.join(", ")}. O plano considera estrutura de preço e volatilidade; não há probabilidade de resultado validada.`;
   } else {
     headline = filteredReasons.length > 0
       ? isLateral 
@@ -909,23 +908,24 @@ function buildSignalJustification(
   let riskNote = "";
   if (signal !== "Aguardar") {
     riskNote = confidenceLevel === "Alta"
-      ? "✅ Alta confiança — 4 indicadores alinhados. Operar com tamanho normal."
+      ? "Vários fatores técnicos estão alinhados, mas isso não garante o resultado. Confira o stop e limite o risco antes de decidir."
       : confidenceLevel === "Média"
-      ? "⚠️ Média confiança — 3 indicadores alinhados. Reduzir tamanho da posição."
-      : "🚫 Baixa confiança — menos de 3 indicadores. Não operar.";
+      ? "O alinhamento técnico é parcial. Aguarde confirmação e confira o risco total antes de decidir."
+      : "Poucos fatores técnicos estão alinhados. Considere aguardar novas confirmações.";
 
-    if (conflictCount >= 2) {
-      riskNote += ` ⚡ Atenção: ${conflictCount} sinais conflitantes recentes — agressividade reduzida em ${((1-penaltyFactor)*100).toFixed(0)}%.`;
-    }
+    if (conflictCount >= 2) riskNote += " Há sinais conflitantes; redobre a cautela.";
   } else {
-    riskNote = `🚫 Sinal não emitido. ${filteredReasons.length > 0 ? filteredReasons.join(" | ") : "Condições insuficientes"}. Aguardar próxima vela.`;
+    riskNote = "Ainda não há alinhamento suficiente para liberar uma entrada. Aguarde nova confirmação.";
   }
 
-  const atrNote = `ATR atual: ${atrPct}% do preço (${atr > 0 ? atr.toFixed(currentPrice >= 1 ? 2 : 6) : "N/A"}). Stop baseado em estrutura + ${1.5}x ATR. R:R estimado = 1:${rr}.`;
+  const atrValue = atr > 0 ? atr.toFixed(currentPrice >= 1 ? 2 : 6) : "Indisponível";
+  const atrNote = signal === "Aguardar"
+    ? `Volatilidade recente (ATR): ${atrPct}% do preço (${atrValue}). Sem direção validada, não há relação risco/retorno calculada.`
+    : `Volatilidade recente (ATR): ${atrPct}% do preço (${atrValue}). O stop considera estrutura e volatilidade; relação estimada entre risco e alvo: 1:${rr}.`;
 
   return {
     headline,
-    probability: Math.round(confluenceScore * penaltyFactor),
+    technicalScore: Math.round(confluenceScore * penaltyFactor),
     confidenceLevel,
     indicators: confirmedIndicators,
     riskNote,
@@ -1455,20 +1455,17 @@ export async function analyzeAsset(
   const marketType = forceMarket || normalizedAsset.targetMarket || await resolveMarketType(symbol);
   const exchange = (normalizedAsset.primaryExchange || "binance") as ExchangeName;
   
-  console.log(`[analyzeAsset] Starting: ${symbol} on ${exchange} (${marketType})`);
-  
-  let ticker24h: any = null;
-  let klines1h: any = null;
-  let klinesDaily: any = null;
+  let ticker24h: TickerData | null = null;
+  let klines1h: KlineData[] | null = null;
+  let klinesDaily: KlineData[] | null = null;
   
   // Fetch com retries
-  const fetchWithRetry = async (fn: () => Promise<any>, label: string): Promise<any> => {
+  const fetchWithRetry = async <T>(fn: () => Promise<T>): Promise<T | null> => {
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const result = await fn();
         if (result) return result;
-      } catch (e: any) {
-        console.log(`[analyzeAsset] ${label} attempt ${attempt} failed: ${e.message}`);
+      } catch {
         if (attempt < 3) await new Promise(r => setTimeout(r, 1000 * attempt));
       }
     }
@@ -1478,29 +1475,21 @@ export async function analyzeAsset(
   try {
     ticker24h = await fetchWithRetry(
       () => fetchUniversalTicker(exchange, symbol, marketType),
-      "Ticker"
     );
     klines1h = await fetchWithRetry(
       () => fetchUniversalKlines(exchange, symbol, "1h", 100, marketType),
-      "Klines 1h"
     );
     klinesDaily = await fetchWithRetry(
       () => fetchUniversalKlines(exchange, symbol, "1d", 50, marketType),
-      "Klines 1d"
     ).catch(() => null); // Daily não é crítico
-  } catch (e: any) {
-    console.error(`[analyzeAsset] Fetch error: ${e.message}`);
-  }
+  } catch { /* Optional operation: retain the existing fallback. */ }
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol} on ${exchange}`);
   if (!klines1h || klines1h.length < 20) throw new Error(`Klines insufficient for ${symbol}`);
 
-  console.log(`[analyzeAsset] Data loaded: ${symbol} price=${ticker24h.lastPrice}, klines=${klines1h.length}`);
-
   // NORMALIZATION LAYER QUALITY FILTER - Relaxado para pesquisa manual
   // Apenas rejeita volume extremely baixo (abaixo de 500k)
   if (ticker24h.quoteVolume < 500_000) {
-    console.log(`[analyzeAsset] ${symbol} volume too low: ${ticker24h.quoteVolume}`);
     throw new Error(`Asset ${symbol} REJECTED: Low volume ($${ticker24h.quoteVolume.toLocaleString()})`);
   }
 
@@ -1511,9 +1500,7 @@ export async function analyzeAsset(
   // Processa cérebro IA - Avaliador Automático
   try {
      evaluateActiveTrades(symbol, klines1h);
-  } catch (err) {
-     console.error("Erro na avaliação passiva da IA", err);
-  }
+  } catch { /* Optional operation: retain the existing fallback. */ }
 
   // Core indicators
   const rsi = calcRSI(closes1h);
@@ -1625,7 +1612,7 @@ export async function analyzeAsset(
   }
   
   const adjustedConfluenceScore = Math.round(confluenceScore * penaltyFactor);
-  if (adjustedConfluenceScore > 0) reasons.push(`Score Conservador: ${adjustedConfluenceScore}%. Operando com alta confluência.`);
+  if (adjustedConfluenceScore > 0) reasons.push("A leitura combina fatores técnicos observados; essa síntese não estima chance de lucro.");
   else reasons.push("AGUARDAR: Movimento sem confluência sistêmica ou invalidado por filtros de proteção.");
   
   const signalReason = reasons.length > 0 ? reasons.join(" ") : "Sinais mistos entre indicadores.";
@@ -1656,10 +1643,10 @@ export async function analyzeAsset(
   };
 
   const finalConclusion = decisionFilter.action === "Entrar"
-    ? `✅ Melhor ação agora: ENTRAR ${signal}. ${signalReason} Setup ${setup.name} confirmado com score de confiança ${confidenceScore}/100.`
+    ? `Leitura técnica com viés de ${signal === "Long" ? "alta" : "baixa"}. ${signalReason} O setup ${setup.name} passou pelos critérios atuais; confira o plano e o risco antes de decidir.`
     : decisionFilter.action === "Esperar"
-    ? `⏳ Melhor ação agora: ESPERAR. ${decisionFilter.reasons.join(". ")}. Aguarde confirmação antes de operar.`
-    : `🚫 Melhor ação agora: EVITAR. ${decisionFilter.reasons.join(". ")}. Condições desfavoráveis para operação.`;
+    ? `Aguardar confirmação. ${decisionFilter.reasons.join(". ")}. Não há entrada validada neste momento.`
+    : `Evitar por enquanto. ${decisionFilter.reasons.join(". ")}. As condições atuais não sustentam uma entrada.`;
 
   const stepByStep = [
     `1. Verificar direção: ${signal === "Long" ? "🟢 LONG (compra)" : signal === "Short" ? "🔴 SHORT (venda)" : "🟡 AGUARDAR"}`,
@@ -1755,7 +1742,7 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
       batch.map(sym => {
         const normalized = normalizeAsset(sym);
         const market = normalized.targetMarket || "spot";
-        return analyzeAsset(normalized, market).catch(err => { console.warn(`Failed to analyze ${sym}:`, err.message); return null; });
+        return analyzeAsset(normalized, market).catch(() => null);
       })
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
@@ -1788,47 +1775,33 @@ export async function searchAndAnalyze(query: string): Promise<CryptoAsset | nul
   const normalized = normalizeAsset(query);
   const symbol = normalized.targetTicker;
   
-  // Log para debug
-  console.log(`[Search] Query: "${query}" -> Symbol: ${symbol}, Market: ${normalized.targetMarket}, Fallback: ${normalized.isFallback}`);
-  
   // Tentar em ambos os mercados
   const markets: MarketType[] = ["futures", "spot"];
   
   for (const market of markets) {
     try {
       const result = await analyzeAsset(normalized, market);
-      if (result) {
-        console.log(`[Search] ✓ Found ${symbol} in ${market}`);
-        return result;
-      }
-    } catch (e: any) {
-      console.log(`[Search] ✗ ${symbol} in ${market}: ${e.message}`);
+      if (result) return result;
+    } catch {
       continue;
     }
   }
   
   // Fuzzy search em símbolos conhecidos
   const cleanQuery = query.trim().toUpperCase().replace("USDT", "");
-  console.log(`[Search] Fuzzy search for: ${cleanQuery}`);
-  
   const alternatives = SCAN_SYMBOLS.filter(s =>
     s.replace("USDT", "").toLowerCase().includes(cleanQuery.toLowerCase())
   );
-  console.log(`[Search] Alternatives found: ${alternatives.join(", ")}`);
-  
   for (const sym of alternatives) {
     try {
       const altNorm = normalizeAsset(sym);
-      console.log(`[Search] Trying fuzzy match: ${sym}`);
       const detectedMarket = await resolveMarketType(sym);
       const result = await analyzeAsset(altNorm, detectedMarket);
       if (result) return result;
-    } catch (e: any) {
-      console.log(`[Search] Fuzzy failed ${sym}: ${e.message}`);
+    } catch {
       continue;
     }
   }
   
-  console.log(`[Search] Final: No results for "${query}"`);
   return null;
 }

@@ -1,0 +1,31 @@
+.ads-button.ads-button {
+  min-height: 44px;
+  border-radius: var(--ads-radius-control);
+  color: var(--ads-text);
+  background: var(--ads-surface);
+  border-color: var(--ads-border);
+  transition: background-color var(--ads-duration-normal) var(--ads-ease), border-color var(--ads-duration-normal) var(--ads-ease);
+}
+.ads-button.ads-button--primary { background: var(--ads-gold); border-color: var(--ads-gold); color: var(--ads-on-gold); }
+.ads-button.ads-button--danger { background: transparent; border-color: var(--ads-negative); color: var(--ads-negative); }
+.ads-button:focus-visible, .ads-input:focus-visible { outline: 2px solid var(--ads-gold-highlight); outline-offset: 2px; }
+.ads-card.ads-card { border-radius: var(--ads-radius-card); color: var(--ads-text); }
+.ads-card:not(.radar-premium-card) { background: var(--ads-surface); border-color: var(--ads-border); box-shadow: var(--ads-shadow-card); }
+.ads-badge.ads-badge { color: var(--ads-text); border-color: var(--ads-border); }
+.ads-input.ads-input { border-radius: var(--ads-radius-control); border-color: var(--ads-border); color: var(--ads-text); }
+.ads-metric { display: flex; align-items: flex-start; gap: 9px; }
+.ads-metric-label { color: var(--ads-text-muted); }
+.ads-metric-icon { color: var(--ads-gold); }
+.ads-financial-value { color: var(--ads-text); font-family: var(--ads-font-mono); font-variant-numeric: tabular-nums; }
+.ads-badge.ads-risk--warning, .ads-badge.ads-market-status--delayed { color: var(--ads-warning); }
+.ads-badge.ads-risk--negative, .ads-badge.ads-market-status--offline { color: var(--ads-negative); }
+.ads-badge.ads-market-status--live { color: var(--ads-positive); }
+.ads-trade-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ads-space-3); }
+.ads-trade-levels dt { color: var(--ads-text-muted); font-size: 12px; }
+.ads-trade-levels dd { overflow-wrap: anywhere; color: var(--ads-text); font-variant-numeric: tabular-nums; }
+.ads-state { padding: var(--ads-space-4); color: var(--ads-text-muted); }
+.ads-state-title { color: var(--ads-text); font-weight: 600; }
+.ads-state--error { border-left: 2px solid var(--ads-negative); }
+.ads-section-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ads-space-3); }
+@media (min-width: 621px) { .ads-trade-levels { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .ads-button.ads-button { transition: none; } }

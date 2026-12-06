@@ -1,7 +1,28 @@
-import YahooFinance from 'yahoo-finance2';
 import logger from '../../utils/logger.js';
 
-export const yahooFinance = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
+let yahooClientPromise = null;
+
+async function getYahooClient() {
+  if (!yahooClientPromise) {
+    yahooClientPromise = import('yahoo-finance2')
+      .then(module => {
+        const YahooFinance = module.default || module.YahooFinance;
+        return new YahooFinance({ suppressNotices: ['yahooSurvey'] });
+      })
+      .catch(error => {
+        yahooClientPromise = null;
+        throw new Error(`YAHOO_FINANCE_UNAVAILABLE: ${error.message}`);
+      });
+  }
+  return yahooClientPromise;
+}
+
+// Mutable facade keeps tests and optional traditional-market adapters isolated.
+// Crypto/Futures startup no longer depends on yahoo-finance2 being installed.
+export const yahooFinance = {
+  quote: async (...args) => (await getYahooClient()).quote(...args),
+  chart: async (...args) => (await getYahooClient()).chart(...args)
+};
 
 const TRANSIENT_ERROR = /fetch failed|429|rate limit|too many requests|timeout|socket|network/i;
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));

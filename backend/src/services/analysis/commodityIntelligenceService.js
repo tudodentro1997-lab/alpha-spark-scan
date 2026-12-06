@@ -7,6 +7,7 @@
 
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
+import { prepareTraditionalTechnicalData } from './traditionalTechnicalData.js';
 import { buildUnavailableMarketAnalysis, canUseDevelopmentMock } from './marketDataFallback.js';
 
 /**
@@ -85,7 +86,7 @@ function calculateEMA(prices, period) {
  * Calculates Relative Strength Index (RSI).
  */
 function calculateRSI(prices, period = 14) {
-  if (prices.length <= period) return 50;
+  if (prices.length <= period) return null;
   let gains = 0;
   let losses = 0;
   for (let i = 1; i <= period; i++) {
@@ -165,6 +166,11 @@ export async function analyzeCommodity(symbol, options = {}) {
   }
 
   const mockFallback = getMockFallback(symbol);
+  const technicalData = prepareTraditionalTechnicalData(candlesData || [], timeframe, options.asOfTime ?? Date.now());
+  if (candlesData?.length && !technicalData.readiness.ready && !tickerData) return {
+    ...buildUnavailableMarketAnalysis({ symbol, marketType: 'commodity', reason: 'Historico fechado insuficiente ou invalido.' }), technicalReadiness: technicalData.readiness
+  };
+  candlesData = technicalData.candles;
 
   const hasRealTicker = !!tickerData;
   const hasRealCandles = candlesData && candlesData.length > 0;
@@ -197,7 +203,7 @@ export async function analyzeCommodity(symbol, options = {}) {
   let finalBias = 'neutral';
   let trend = 'neutral';
 
-  if (hasRealTicker || hasRealCandles) {
+  if (hasRealCandles) {
     let score = 50;
     let rsi = 50;
     let ema9Value = null;
@@ -214,8 +220,8 @@ export async function analyzeCommodity(symbol, options = {}) {
       ema21Value = calculateEMA(closePrices, 21);
       supRes = calculateSupportResistance(candlesData);
 
-      const isAboveEma9 = currentPrice > (ema9Value || 0);
-      const isAboveEma21 = currentPrice > (ema21Value || 0);
+      const isAboveEma9 = Number.isFinite(ema9Value) && currentPrice > ema9Value;
+      const isAboveEma21 = Number.isFinite(ema21Value) && currentPrice > ema21Value;
 
       if (isAboveEma9 && isAboveEma21) {
         trend = rsi > 70 ? 'bullish' : 'bullish_weak';
@@ -258,7 +264,7 @@ export async function analyzeCommodity(symbol, options = {}) {
       trend,
       indicators: {
         rsi: Math.round(rsi),
-        price: tickerData?.last || (hasRealCandles ? candlesData[candlesData.length - 1].close : null),
+        price: hasRealCandles ? candlesData[candlesData.length - 1].close : null,
         change24h: tickerData?.percentage ?? null,
         ...(ema9Value && { ema9: Number(ema9Value.toFixed(2)) }),
         ...(ema21Value && { ema21: Number(ema21Value.toFixed(2)) })
@@ -297,17 +303,17 @@ export async function analyzeCommodity(symbol, options = {}) {
   let flowSummary = `Fluxo comercial de contratos futuros em bolsas de derivativos reguladas (COMEX/NYMEX/ICE).`;
 
   if (rawVol > 0) {
-    flowSummary += ` Volume de negociação diária registrado de ${rawVol.toLocaleString()} contratos futuros abertos, indicando alta liquidez institucional e posicionamento estruturado de fundos de hedge.`;
+    flowSummary += ` Volume informado: ${rawVol.toLocaleString()}; nao e open interest nem identifica fundos ou investidores.`;
   } else {
-    flowSummary += ` Nota: Participação institucional expressiva de produtores comerciais e fundos de investimento gerenciados (COT).`;
+    flowSummary += ' Volume indisponivel; COT e identidade de participantes nao foram consultados.';
   }
 
   flowAnalysis = {
     score: 50,
     summary: flowSummary,
     orderFlow: finalBias === 'bullish' ? 'bullish' : finalBias === 'bearish' ? 'bearish' : 'equilibrado',
-    volumeProfile: rawVol > 0 ? `Suporte financeiro e acúmulo de ordens concentrado na média de cotação atual.` : 'dados indisponíveis',
-    institutionalParticipation: 'alta'
+    volumeProfile: 'Perfil volume-at-price nao medido',
+    institutionalParticipation: 'indisponivel', evidenceType: 'OHLCV_PRICE_PROXY'
   };
 
   // 4. Catalyst Analysis Block
@@ -360,6 +366,8 @@ export async function analyzeCommodity(symbol, options = {}) {
     isMock: false,
     source: 'dados_tempo_real',
     technicalAnalysis,
+    technicalReadiness: technicalData.readiness,
+    intrabarObservation: technicalData.observation,
     macroSectorAnalysis,
     flowAnalysis,
     catalystAnalysis,

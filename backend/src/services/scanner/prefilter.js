@@ -1,5 +1,6 @@
 import * as smartMoney from '../analysis/smartMoney.js';
 import * as indicators from '../analysis/indicators.js';
+import { getCandleCloseTime, selectClosedCandles } from '../analysis/candleIntegrity.js';
 
 const avg = (values = []) => {
   const clean = values.map(Number).filter(Number.isFinite);
@@ -312,6 +313,7 @@ export function structurePrefilter(asset, klines, options = {}) {
   }
 
   const mode = options.mode || 'safe';
+  const forceDeepAnalysis = options.fixedCycleAsset === true;
   const marketType = String(options.marketType || asset.marketType || 'spot').toLowerCase();
   const volatilityPolicy = {
     forex: { minRangeRatio: 0.00035, rangeScoutRatio: 0.0005, chopRatio: 0.001, maxExpansionPct: 3 },
@@ -321,7 +323,13 @@ export function structurePrefilter(asset, klines, options = {}) {
     commodities: { minRangeRatio: 0.001, rangeScoutRatio: 0.0018, chopRatio: 0.0025, maxExpansionPct: 12 }
   }[marketType] || { minRangeRatio: 0.0025, rangeScoutRatio: 0.0035, chopRatio: 0.005, maxExpansionPct: 15 };
   const timeframe = options.timeframe || (options.fastLane ? '15m' : '1h');
-  const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
+  const closedKlines = selectClosedCandles(klines);
+  if (closedKlines.length < 20) return { pass: false, reason: 'Dados insuficientes' };
+  const asOfTime = Number.isFinite(options.asOfTime) ? options.asOfTime : Date.now();
+  if (closedKlines.some(candle => {
+    const closeTime = getCandleCloseTime(candle, timeframe);
+    return closeTime !== null && closeTime > asOfTime;
+  })) return { pass: false, reason: 'Candle futuro', hardBlocker: 'FUTURE_CANDLE' };
   const structure = smartMoney.detectStructure(closedKlines, timeframe);
   const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
   const compression = detectPrefilterCompression(closedKlines);
@@ -343,22 +351,22 @@ export function structurePrefilter(asset, klines, options = {}) {
     maxExpansion <= volatilityPolicy.maxExpansionPct;
 
   // 1. Tendência (Pular se for focado ou candidato a Squeeze)
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
+  if (!forceDeepAnalysis && !options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 
   // 2. Volatilidade Mínima e Chop Filter (Pular se for Squeeze em compressão preparatória)
   // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
-  if (avgRange < lastCandle.close * volatilityPolicy.minRangeRatio && !isSqueeze && !turningPoint.isTurningPointCandidate) {
+  if (!forceDeepAnalysis && avgRange < lastCandle.close * volatilityPolicy.minRangeRatio && !isSqueeze && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
   }
   
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * volatilityPolicy.chopRatio && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
+  if (!forceDeepAnalysis && !options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * volatilityPolicy.chopRatio && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
   // 3. Filtro Anti-FOMO
-  if (maxExpansion > volatilityPolicy.maxExpansionPct && !compression.isCompression && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
+  if (!forceDeepAnalysis && maxExpansion > volatilityPolicy.maxExpansionPct && !compression.isCompression && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: `Movimento exaurido (Anti-FOMO > ${volatilityPolicy.maxExpansionPct}%)` };
   }
 
@@ -386,6 +394,7 @@ export function structurePrefilter(asset, klines, options = {}) {
     timeframe,
     marketType,
     volatilityPolicy,
-    maxExpansion
+    maxExpansion,
+    fixedCycleObservation: forceDeepAnalysis
   };
 }

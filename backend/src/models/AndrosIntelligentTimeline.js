@@ -50,6 +50,23 @@ const androsIntelligentTimelineSchema = new mongoose.Schema({
   eventType: { type: String, required: true, index: true },
   expectedDirection: { type: String, default: 'neutral', enum: ['up', 'down', 'neutral'] },
   anchorTime: { type: Date, required: true, index: true },
+  timelineReadyAt: { type: Date, default: null, index: true },
+  status: {
+    type: String,
+    default: 'pending_future',
+    enum: [
+      'pending_future',
+      'complete_pending_learning',
+      'complete_with_gaps_pending_learning',
+      'complete',
+      'complete_with_gaps'
+    ],
+    index: true
+  },
+  availableWindows: { type: Number, default: 0 },
+  requiredWindows: { type: Number, default: 8 },
+  learningAppliedAt: { type: Date, default: null, index: true },
+  schemaVersion: { type: String, default: 'ANDROS_TIMELINE_V2' },
   anchorPrice: { type: Number, default: null },
   outcomeLabel: { type: String, default: null, index: true },
   confirmed: { type: Boolean, default: false },

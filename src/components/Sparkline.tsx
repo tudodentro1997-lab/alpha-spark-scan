@@ -10,10 +10,10 @@ interface SparklineProps {
 }
 
 export function Sparkline({ data, width = 120, height = 40, color, className = "", renderAsCandles = true }: SparklineProps) {
-  if (!data || data.length < 2) return null;
 
   // 1. Interpolate to N=16 candles to make it look detailed and rich, not blocky.
   const chartData = useMemo(() => {
+    if (!data || data.length < 2) return [];
     const targetLength = 16;
     if (data.length >= targetLength) return data;
     
@@ -76,6 +76,8 @@ export function Sparkline({ data, width = 120, height = 40, color, className = "
       };
     });
   }, [chartData, width, height, min, max, range, stepX]);
+
+  if (!data || data.length < 2) return null;
 
   if (!renderAsCandles) {
     const path = data

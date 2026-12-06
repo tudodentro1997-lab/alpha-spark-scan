@@ -10,7 +10,10 @@ import { config } from '../config/env.js';
 
 dotenv.config();
 
-describe('Security Hardening & Protection Tests', () => {
+// Never use the app's MONGO_URI: these tests create and remove fixture records.
+const testUri = process.env.SECURITY_TEST_MONGO_URI || '';
+const safeTestDatabase = /^mongodb:\/\/(?:127\.0\.0\.1|localhost):\d+\/andros-security-test(?:\?.*)?$/.test(testUri);
+describe('Security Hardening & Protection Tests', { skip: !safeTestDatabase }, () => {
   let server;
   let baseUrl;
   let normalUserToken;
@@ -22,18 +25,20 @@ describe('Security Hardening & Protection Tests', () => {
 
   before(async () => {
     // Connect to database
-    const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://localhost:27017/alpha-spark-test';
+    const mongoUri = testUri;
     if (mongoose.connection.readyState === 0) {
       await mongoose.connect(mongoUri);
     }
+    assert.equal(mongoose.connection.name, 'andros-security-test', 'Refuse cleanup outside the disposable test database');
 
     // Override admin email for security testing to avoid duplicate key errors on real users
     originalAdminEmail = config.adminEmail;
     config.adminEmail = 'admin-security-test@security-test.com';
 
     // Clear test accounts if existing
+    const fixtureUsers = await User.find({ email: /@security-test\.com$/ }).select('_id').lean();
+    await UserCredit.deleteMany({ userId: { $in: fixtureUsers.map(user => user._id) } });
     await User.deleteMany({ email: /@security-test\.com$/ });
-    await UserCredit.deleteMany({});
 
     // Create test accounts
     normalUser = await User.create({
@@ -81,10 +86,12 @@ describe('Security Hardening & Protection Tests', () => {
       config.adminEmail = originalAdminEmail;
     }
     // Clean up
-    await User.deleteMany({ email: /@security-test\.com$/ });
-    await UserCredit.deleteMany({});
+    if (mongoose.connection.name === 'andros-security-test') {
+      await UserCredit.deleteMany({ userId: { $in: [normalUser?._id, adminUser?._id].filter(Boolean) } });
+      await User.deleteMany({ email: /@security-test\.com$/ });
+    }
     await mongoose.disconnect();
-    await new Promise((resolve) => server.close(resolve));
+    if (server) await new Promise((resolve) => server.close(resolve));
   });
 
   test('CORS não deve expor origin wildcard "*" com credenciais em rotas da API', async () => {

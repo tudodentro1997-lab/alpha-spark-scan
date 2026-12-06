@@ -1,0 +1,97 @@
+.radar-premium-hero {
+  background:
+    linear-gradient(120deg, transparent 55%, var(--ads-radar-teal-light) 78%, transparent 100%),
+    linear-gradient(165deg, var(--ads-radar-gold-light), transparent 21%),
+    linear-gradient(110deg, #080b0d 0%, #040c0e 48%, #062226 100%);
+  border-color: var(--ads-radar-gold-edge);
+  box-shadow: inset 0 2px 12px -6px var(--ads-gold-highlight), inset 0 -2px 14px -9px var(--ads-gold), 0 2px 10px -6px var(--ads-gold);
+}
+
+.radar-more-tabs > summary {
+  cursor: pointer;
+  padding: 8px 4px;
+  color: var(--ads-text-muted);
+  font-size: var(--ads-type-meta);
+}
+.radar-more-tabs > summary:focus-visible { outline: 2px solid var(--ads-gold-highlight); outline-offset: 2px; }
+.radar-main-actions > button > span { min-width: 0; white-space: nowrap; border-radius: 999px; }
+.radar-instrument > img { mix-blend-mode: screen; }
+.radar-header > div:first-child > div { border-radius: 50%; }
+.radar-header > div:first-child > span { font-weight: 800; letter-spacing: 0; }
+.radar-main-actions > button:first-child > span {
+  background: linear-gradient(135deg, #a97929 0%, #f4d679 52%, #c89d43 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 205, 0.36), 0 2px 9px -5px var(--ads-gold);
+}
+.radar-main-actions > button:not(:first-child) > span { background: linear-gradient(160deg, #1b2225, #090e11); }
+.radar-metric-highlight .ads-metric-value { color: var(--ads-gold); }
+.radar-metrics .ads-metric-value, .radar-schedule { font-variant-numeric: tabular-nums; }
+.radar-blockers h3, .radar-published h3, .radar-risk h3, .radar-equity h3, .radar-activity h3 { text-transform: uppercase; }
+.radar-premium-card.radar-premium-card {
+  background: var(--ads-radar-card-surface);
+  border: 1px solid var(--ads-radar-card-border);
+  box-shadow: var(--ads-radar-card-shadow);
+}
+
+.radar-premium-card.radar-blockers,
+.radar-premium-card.radar-equity,
+.radar-premium-card.radar-activity {
+  background:
+    linear-gradient(145deg, rgba(231, 187, 89, 0.09), transparent 26%),
+    linear-gradient(335deg, rgba(231, 187, 89, 0.045), transparent 28%),
+    var(--ads-radar-card-surface);
+  border-color: rgba(195, 184, 157, 0.32);
+  box-shadow: inset 1px 1px 12px -9px var(--ads-gold-highlight), inset -1px -1px 12px -10px var(--ads-gold), var(--ads-radar-card-shadow);
+}
+
+/* O brilho e decorativo: nao representa validacao de risco ou sinal. */
+.radar-premium-card.radar-published,
+.radar-premium-card.radar-risk {
+  background:
+    linear-gradient(155deg, var(--ads-radar-gold-light), transparent 28%),
+    linear-gradient(345deg, rgba(231, 187, 89, 0.10), transparent 34%),
+    var(--ads-radar-card-surface);
+  border-color: var(--ads-radar-gold-edge);
+  box-shadow: inset 1px 1px 10px -7px var(--ads-gold-highlight), inset -1px -1px 12px -9px var(--ads-gold), 0 1px 5px -4px var(--ads-gold);
+}
+
+
+.radar-premium-bar {
+  background: linear-gradient(90deg, #d9a837, #f4cb61);
+}
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .radar-wide-reference .radar-wide-header { min-height: 100px; padding: 16px 36px; }
+  .radar-wide-reference .radar-wide-header > div:first-child > div { width: 42px; height: 42px; }
+  .radar-wide-reference .radar-wide-header > div:first-child > span { font-size: 22px; }
+  .radar-wide-reference .radar-premium-hero { min-height: 275px; padding: 24px 32px; }
+  .radar-wide-reference .radar-instrument { width: 270px; height: 270px; right: 20px; }
+  .radar-wide-reference .radar-kicker { font-size: 16px; }
+  .radar-wide-reference .radar-title { font-size: 48px; line-height: 1.05; }
+  .radar-wide-reference .radar-description { font-size: 16px; max-width: 430px; margin-top: 14px; }
+  .radar-wide-reference .radar-status-row { margin-top: 16px; }
+  .radar-wide-reference .radar-schedule > div > p:nth-child(2) { font-size: 26px; line-height: 1; }
+  .radar-wide-reference .radar-main-actions > button { min-height: 63px; }
+  .radar-wide-reference .radar-main-actions > button > span { height: 58px; font-size: 15px; }
+  .radar-wide-reference .radar-main-actions svg { width: 20px; height: 20px; }
+  .radar-wide-reference .radar-metrics > div { min-height: 105px; padding: 15px; }
+  .radar-wide-reference .ads-metric-icon { width: 24px; height: 24px; }
+  .radar-wide-reference .ads-metric-label { font-size: 13px; text-transform: uppercase; }
+  .radar-wide-reference .ads-metric-value { font-size: 26px; }
+  .radar-wide-reference .radar-blockers { min-height: 302px; }
+  .radar-wide-reference .radar-published { min-height: 150px; }
+  .radar-wide-reference .radar-risk { min-height: 140px; }
+  .radar-wide-reference .radar-equity, .radar-wide-reference .radar-activity { min-height: 285px; }
+  .radar-wide-reference .radar-blockers h3, .radar-wide-reference .radar-published h3,
+  .radar-wide-reference .radar-risk h3, .radar-wide-reference .radar-equity h3,
+  .radar-wide-reference .radar-activity h3 { font-size: 15px; text-transform: uppercase; }
+  .radar-wide-reference .radar-blockers li, .radar-wide-reference .radar-activity li { font-size: 13px; }
+  .radar-wide-reference .radar-blockers li > div:first-child { font-size: 13px; }
+  .radar-wide-reference .radar-blockers ul { display: flex; flex-direction: column; justify-content: space-between; height: 236px; }
+  .radar-wide-reference .radar-blockers li > div:last-child { height: 9px; }
+  .radar-wide-reference .radar-published p:first-child { font-size: 22px; }
+  .radar-wide-reference .radar-risk p, .radar-wide-reference .radar-published p { font-size: 13px; }
+  .radar-wide-nav > div { min-height: 110px; }
+  .radar-wide-nav button { min-height: 90px; }
+  .radar-wide-nav button svg { width: 26px; height: 26px; }
+  .radar-wide-nav button span { font-size: 13px; }
+}

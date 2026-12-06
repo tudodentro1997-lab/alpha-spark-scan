@@ -128,6 +128,10 @@ export function isEligibleSimulatedNexusSignal(record = {}) {
   if (decisionStatus && !VALID_DECISION_STATUSES.has(decisionStatus)) {
     return { eligible: false, reason: 'UNSUPPORTED_DECISION_STATUS' };
   }
+  // A published observation or legacy candidate is not an authorized trade.
+  if (record.journalEvidence?.version !== 'journal-authority-v2' || record.journalEvidence.signalApproved !== true) {
+    return { eligible: false, reason: 'AUTHORIZATION_UNVERIFIED' };
+  }
   if (sourceGroupFromRecord(record) === 'autoscan' && !isAutoSignalFeedEligibleRecord(record)) {
     return { eligible: false, reason: 'NOT_IN_AUTO_SIGNAL_FEED' };
   }

@@ -1,9 +1,40 @@
 import ccxt from 'ccxt';
 import logger from '../utils/logger.js';
 import { YahooFinanceAdapter } from './exchange/yahooFinanceAdapter.js';
+import { androsMetrics } from './observability/metrics.js';
+import { protectObservationClient } from './exchange/observationExecutionLock.js';
+import { registerCollectorCandles } from './analysis/candleProvenance.js';
 
 const TRADITIONAL_MARKETS = new Set(['forex', 'stock', 'stocks', 'commodity', 'commodities']);
 const isTraditionalMarket = (marketType) => TRADITIONAL_MARKETS.has(String(marketType || '').toLowerCase());
+const TIMEFRAME_MS = Object.freeze({
+  '1m': 60_000,
+  '3m': 3 * 60_000,
+  '5m': 5 * 60_000,
+  '15m': 15 * 60_000,
+  '30m': 30 * 60_000,
+  '1h': 60 * 60_000,
+  '4h': 4 * 60 * 60_000,
+  '1d': 24 * 60 * 60_000,
+  '1w': 7 * 24 * 60 * 60_000
+});
+
+export function normalizeOhlcvCandle(candle, timeframe, asOfTime = Date.now()) {
+  const openTime = Number(candle?.[0]);
+  const duration = TIMEFRAME_MS[timeframe];
+  const closeTime = Number.isFinite(openTime) && Number.isFinite(duration) ? openTime + duration : null;
+  return {
+    time: openTime,
+    openTime,
+    closeTime,
+    isClosed: Number.isFinite(closeTime) ? closeTime <= Number(asOfTime) : false,
+    open: parseFloat(candle?.[1]),
+    high: parseFloat(candle?.[2]),
+    low: parseFloat(candle?.[3]),
+    close: parseFloat(candle?.[4]),
+    volume: parseFloat(candle?.[5])
+  };
+}
 
 /**
  * Classe para controle de concorrência, Rate Limit RPM e Circuit Breaker para chamadas CCXT
@@ -72,11 +103,13 @@ class RequestQueueAndCircuitBreaker {
     }
   }
 
-  async execute(exchangeName, marketType, fn) {
+  async execute(exchangeName, marketType, fn, operation = 'market_data') {
     const key = `${exchangeName}:${marketType}`;
     const state = this.getCircuitState(exchangeName, marketType);
+    const startedAt = Date.now();
     
     if (state === 'OPEN') {
+      androsMetrics.recordCircuitOpen({ provider: exchangeName, market: marketType });
       throw new Error(`CIRCUIT_BREAKER_OPEN: Conexões com ${key} estão temporariamente suspensas.`);
     }
 
@@ -86,9 +119,12 @@ class RequestQueueAndCircuitBreaker {
       this.requestsInLastMinute.push(Date.now());
       const result = await fn();
       this.recordSuccess(exchangeName, marketType);
+      androsMetrics.recordProvider({ provider: exchangeName, operation, market: marketType, result: 'success', durationMs: Date.now() - startedAt });
       return result;
     } catch (error) {
       this.recordFailure(exchangeName, marketType, error);
+      const message = String(error?.message || '').toLowerCase();
+      androsMetrics.recordProvider({ provider: exchangeName, operation, market: marketType, result: message.includes('timeout') ? 'timeout' : (message.includes('429') || message.includes('rate limit') ? 'rate_limited' : 'error'), durationMs: Date.now() - startedAt, error, statusCode: error?.status || error?.statusCode });
       throw error;
     }
   }
@@ -136,14 +172,14 @@ class ExchangeService {
       ...commonConfig,
       options: { defaultType: 'spot', fetchMarkets: { types: ['spot'] } }
     };
-    this.binanceSpot = new ccxt.binance(binanceSpotConfig);
+    this.binanceSpot = protectObservationClient(new ccxt.binance(binanceSpotConfig));
 
     // 2. Configuração da Binance Futures
     const binanceFuturesConfig = { 
       ...commonConfig, 
       options: { defaultType: 'future', fetchMarkets: { types: ['linear'] } } 
     };
-    this.binanceFutures = new ccxt.binance(binanceFuturesConfig);
+    this.binanceFutures = protectObservationClient(new ccxt.binance(binanceFuturesConfig));
     this.binanceSpotPrivate = this.createPrivateBinanceClient('spot', commonConfig);
     this.binanceFuturesPrivate = this.createPrivateBinanceClient('futures', commonConfig);
 
@@ -153,7 +189,7 @@ class ExchangeService {
       bybitSpotConfig.apiKey = process.env.BYBIT_API_KEY;
       bybitSpotConfig.secret = process.env.BYBIT_API_SECRET;
     }
-    this.bybitSpot = new ccxt.bybit(bybitSpotConfig);
+    this.bybitSpot = protectObservationClient(new ccxt.bybit(bybitSpotConfig));
 
     // 4. Configuração da ByBit Futures
     const bybitFuturesConfig = { 
@@ -164,7 +200,7 @@ class ExchangeService {
       bybitFuturesConfig.apiKey = process.env.BYBIT_API_KEY;
       bybitFuturesConfig.secret = process.env.BYBIT_API_SECRET;
     }
-    this.bybitFutures = new ccxt.bybit(bybitFuturesConfig);
+    this.bybitFutures = protectObservationClient(new ccxt.bybit(bybitFuturesConfig));
 
     // 5. Configuração da OKX Spot
     const okxSpotConfig = {
@@ -176,7 +212,7 @@ class ExchangeService {
       okxSpotConfig.secret = process.env.OKX_API_SECRET;
       okxSpotConfig.password = process.env.OKX_API_PASSWORD;
     }
-    this.okxSpot = new ccxt.okx(okxSpotConfig);
+    this.okxSpot = protectObservationClient(new ccxt.okx(okxSpotConfig));
 
     // 6. Configuração da OKX Futures
     const okxFuturesConfig = {
@@ -188,7 +224,7 @@ class ExchangeService {
       okxFuturesConfig.secret = process.env.OKX_API_SECRET;
       okxFuturesConfig.password = process.env.OKX_API_PASSWORD;
     }
-    this.okxFutures = new ccxt.okx(okxFuturesConfig);
+    this.okxFutures = protectObservationClient(new ccxt.okx(okxFuturesConfig));
 
     // Alias legado
     this.binance = this.binanceSpot;
@@ -214,7 +250,7 @@ class ExchangeService {
       config.apiKey = process.env.BINANCE_API_KEY;
       config.secret = process.env.BINANCE_API_SECRET;
     }
-    return new ccxt.binance(config);
+    return protectObservationClient(new ccxt.binance(config));
   }
 
   // Seletor de motor aprimorado
@@ -404,20 +440,21 @@ class ExchangeService {
   }
 
   async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance", marketType = 'spot', since = undefined) {
+    const requestedAt = Date.now();
     try {
       return await this.limiter.execute(exchangeName, marketType, async () => {
         const client = this.getClient(exchangeName, marketType);
         const candles = await client.fetchOHLCV(symbol, timeframe, since, limit);
-        return candles.map(c => ({
-          time: c[0],
-          openTime: c[0],
-          open: parseFloat(c[1]),
-          high: parseFloat(c[2]),
-          low: parseFloat(c[3]),
-          close: parseFloat(c[4]),
-          volume: parseFloat(c[5])
-        }));
-      });
+        const asOfTime = Date.now();
+        const result = candles.map(c => normalizeOhlcvCandle(c, timeframe, asOfTime));
+        const provenance = { requestedAt, receivedAt: asOfTime, exchange: exchangeName, marketType, symbol, timeframe,
+          requestedLimit: limit, source: 'exchange.fetchOHLCV' };
+        const knownCrypto = ['binance', 'bybit', 'okx'].includes(String(exchangeName).toLowerCase()) &&
+          ['spot', 'futures'].includes(marketType);
+        if (knownCrypto) registerCollectorCandles(result, provenance);
+        else Object.defineProperty(result, 'collection', { enumerable: false, value: Object.freeze(provenance) });
+        return result;
+      }, 'ohlcv');
     } catch (error) {
       logger.error(`❌ [CCXT] Erro ao buscar OHLCV (${symbol}, ${timeframe}, ${exchangeName}): ${error.message}`);
       return [];
@@ -429,7 +466,7 @@ class ExchangeService {
       const client = this.getClient(exchangeName, marketType);
       const normalized = this.normalizeSymbol(symbol, marketType);
       return await client.fetchTicker(normalized);
-    });
+    }, 'ticker');
   }
 
   async fetchFundingRate(symbol, exchangeName = "binance", marketType = 'futures') {
@@ -475,7 +512,7 @@ class ExchangeService {
   }
 
   extractOpenInterestValue(point) {
-    if (!point) return 0;
+    if (!point) return null;
     const value = point.openInterestValue ??
       point.quoteVolume ??
       point.sumOpenInterestValue ??
@@ -490,7 +527,7 @@ class ExchangeService {
       point.info?.openInterest;
 
     const numeric = Number(value);
-    return Number.isFinite(numeric) ? numeric : 0;
+    return Number.isFinite(numeric) ? numeric : null;
   }
 
   buildDerivativesPayload(funding, openInterest, openInterestHistory = []) {
@@ -499,24 +536,35 @@ class ExchangeService {
       .filter(value => Number.isFinite(value) && value > 0);
 
     const currentFromSnapshot = this.extractOpenInterestValue(openInterest);
-    const currentFromHistory = oiHistory[oiHistory.length - 1] || 0;
-    const currentOI = currentFromHistory || currentFromSnapshot || 0;
-    const prevOI = oiHistory.length >= 5 ? oiHistory[oiHistory.length - 5] : oiHistory[0] || 0;
-    const oiChangePct = prevOI > 0 && currentOI > 0
+    const currentFromHistory = oiHistory[oiHistory.length - 1] ?? null;
+    const currentOI = currentFromHistory ?? currentFromSnapshot;
+    const prevOI = oiHistory.length >= 5 ? oiHistory[oiHistory.length - 5] : oiHistory[0] ?? null;
+    const oiChangePct = Number(prevOI) > 0 && Number(currentOI) > 0
       ? ((currentOI - prevOI) / prevOI) * 100
-      : 0;
+      : null;
+    const fundingRate = funding?.fundingRate == null ? null : Number(funding.fundingRate);
+    const openInterestBase = openInterest?.baseUnits ?? openInterest?.openInterestAmount ?? currentOI;
+    const openInterestUsd = openInterest?.quoteUnits ?? openInterest?.openInterestValue ?? currentOI;
+    const normalizedOpenInterest = openInterestBase == null ? null : Number(openInterestBase);
+    const normalizedOpenInterestUsd = openInterestUsd == null ? null : Number(openInterestUsd);
+    const available = Number.isFinite(fundingRate) || Number.isFinite(normalizedOpenInterest) ||
+      Number.isFinite(normalizedOpenInterestUsd);
 
     return {
-      fundingRate: funding?.fundingRate || 0,
-      openInterest: openInterest?.baseUnits || openInterest?.openInterestAmount || currentOI,
-      openInterestUsd: openInterest?.quoteUnits || openInterest?.openInterestValue || currentOI,
+      available,
+      fundingRate: Number.isFinite(fundingRate) ? fundingRate : null,
+      openInterest: Number.isFinite(normalizedOpenInterest) ? normalizedOpenInterest : null,
+      openInterestUsd: Number.isFinite(normalizedOpenInterestUsd) ? normalizedOpenInterestUsd : null,
       oiHistory,
       oiChangePct,
-      openInterestChangePct: oiChangePct
+      openInterestChangePct: oiChangePct,
+      source: available ? 'exchange_derivatives' : null,
+      reason: available ? null : 'DERIVATIVES_SOURCE_RETURNED_NO_DATA'
     };
   }
 
   async fetchDerivatives(symbol, exchangeName = "binance", marketType = 'futures') {
+    const requestedAt = Date.now();
     if (marketType !== 'futures' && marketType !== 'future') {
       return this.buildDerivativesPayload(null, null, []);
     }
@@ -527,7 +575,7 @@ class ExchangeService {
       this.fetchOpenInterestHistory(symbol, exchangeName, marketType, '1h', 6).catch(() => [])
     ]);
 
-    return this.buildDerivativesPayload(funding, openInterest, openInterestHistory);
+    return { ...this.buildDerivativesPayload(funding, openInterest, openInterestHistory), requestedAt, receivedAt: Date.now() };
   }
 
   async fetchAggressorFlow(symbol, exchangeName = "binance", marketType = 'futures', limit = 500) {

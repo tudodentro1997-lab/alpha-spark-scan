@@ -147,6 +147,24 @@ Validacao:
 
 Links:
 - [[motor_de_analise]]
+
+## 2026-07-22 - Gate Zero de integridade do replay
+
+Tipo: correcao critica de pesquisa, sem impacto em producao
+
+- Separados os relogios de execucao, decisao e alvo de analise.
+- Garantido processamento de cada candle fechado de 5m pelo simulador.
+- Corrigido e versionado ADX Wilder como `WILDER_V2`.
+- Derivativos sinteticos desativados por padrao e isolados como ablacao.
+- Exportacao ampliada para seis datasets reconciliados com hashes SHA-256.
+- Adicionada deduplicacao economica que preserva observacoes originais.
+- Smoke 7d reproduzido duas vezes em 15m e 1h, Conservador e Cacador, com hashes identicos.
+- Nenhum threshold, setup ou comportamento publico foi alterado.
+
+Links:
+- [[backtest]]
+- [[bugs_resolvidos]]
+- [[decisoes_importantes]]
 - [[score_e_filtros]]
 - [[multi_timeframe]]
 

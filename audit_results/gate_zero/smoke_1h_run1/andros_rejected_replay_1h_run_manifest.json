@@ -1,0 +1,89 @@
+{
+  "schema": "andros-rejected-opportunity-replay-run-v1",
+  "generatedAt": "2026-07-22T10:46:40.050Z",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "arguments": {
+    "days": 7,
+    "warmupDays": 30,
+    "decisionTimeframe": "1h",
+    "analysisTargetTimeframe": "1h",
+    "executionTimeframe": "5m",
+    "decisionSampleStep": 1,
+    "modes": [
+      "conservative",
+      "hunter"
+    ],
+    "marketType": "spot",
+    "targetAuditHorizonCandles": 576,
+    "captureHorizonCandles": 576,
+    "captureMinMovePct": 0.8,
+    "endTime": 1782777600000,
+    "derivativesMode": "disabled",
+    "ablationStudy": false,
+    "seed": 0,
+    "symbolNames": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT"
+    ],
+    "refresh": false,
+    "keepEngineJson": false,
+    "outputDir": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_1h_run1"
+  },
+  "reproducibility": {
+    "gitCommit": "6038c68d0bf55a654a5836882b029e4f150a1513",
+    "branch": "research/gate-zero-replay-integrity",
+    "nodeVersion": "v24.14.1",
+    "operatingSystem": "win32 10.0.19045 x64",
+    "timezone": "America/Sao_Paulo"
+  },
+  "symbols": [
+    "BTC/USDT",
+    "ETH/USDT",
+    "SOL/USDT"
+  ],
+  "fixedEndTimeProvided": true,
+  "modes": [
+    {
+      "mode": "conservative",
+      "manifestPath": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_1h_run1\\1h_conservative\\full_export\\andros_rejected_replay_1h_manifest.json",
+      "markdownReportPath": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_1h_run1\\1h_conservative\\live_replay_binance_30d_2026-07-22T10-46-35-962Z.md",
+      "engineJsonPath": null,
+      "status": "COMPLETE",
+      "completenessPass": true,
+      "deterministicHash": "f221c34b3da811e6161d7f7c0a6a851470160a859ea32f9a5d5f8d83aca511fa",
+      "lookaheadFailures": 0,
+      "counts": [
+        {
+          "key": "conservative",
+          "decisionsExpected": 504,
+          "decisionsExported": 504,
+          "rejectedExpected": 252,
+          "rejectedExported": 252,
+          "opportunitiesExported": 275
+        }
+      ]
+    },
+    {
+      "mode": "hunter",
+      "manifestPath": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_1h_run1\\1h_hunter\\full_export\\andros_rejected_replay_1h_manifest.json",
+      "markdownReportPath": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_1h_run1\\1h_hunter\\live_replay_binance_30d_2026-07-22T10-46-39-876Z.md",
+      "engineJsonPath": null,
+      "status": "COMPLETE",
+      "completenessPass": true,
+      "deterministicHash": "3c8f0d2fffe0211278d904a050dda4f3f85f6da4606e5deee1699c0adce661ef",
+      "lookaheadFailures": 0,
+      "counts": [
+        {
+          "key": "hunter",
+          "decisionsExpected": 504,
+          "decisionsExported": 504,
+          "rejectedExpected": 252,
+          "rejectedExported": 252,
+          "opportunitiesExported": 275
+        }
+      ]
+    }
+  ]
+}

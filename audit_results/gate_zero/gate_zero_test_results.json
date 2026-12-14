@@ -1,0 +1,30 @@
+{
+  "schema": "andros-gate-zero-test-results-v1",
+  "date": "2026-07-22",
+  "status": "PASS",
+  "nodeTests": {
+    "command": "node --test backend/src/backtest/fullDecisionExporter.test.js backend/src/backtest/liveReplayEngine.test.js backend/src/backtest/replayClock.test.js backend/src/services/analysis/indicators.test.js backend/src/backtest/economicEventDeduplicator.test.js backend/src/backtest/tradeSimulator.test.js backend/src/backtest/rejectedTradesAnalyzer.test.js backend/src/backtest/movementCaptureAnalyzer.test.js",
+    "passed": 27,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "build": {
+    "command": "npm.cmd run build",
+    "passed": true,
+    "warnings": [
+      "caniuse-lite desatualizado",
+      "chunks do frontend acima de 500 kB"
+    ]
+  },
+  "remoteCi": {
+    "workflow": "Gate Zero Replay Integrity",
+    "runId": 29913794433,
+    "attemptsObserved": 2,
+    "status": "INFRASTRUCTURE_FAILURE_BEFORE_STEPS",
+    "steps": [],
+    "testsExecuted": false,
+    "codeFailureProven": false
+  },
+  "failedTests": []
+}

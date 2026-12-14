@@ -1,0 +1,79 @@
+{
+  "schema": "andros-full-replay-export-manifest-v2",
+  "generatedAt": "2026-07-22T10:46:11.652Z",
+  "status": "COMPLETE",
+  "sourceReplayVersion": "live-replay-binance-30d-v2",
+  "gitCommit": "6038c68d0bf55a654a5836882b029e4f150a1513",
+  "branch": "research/gate-zero-replay-integrity",
+  "nodeVersion": "v24.14.1",
+  "operatingSystem": "win32 10.0.19045 x64",
+  "timezone": "America/Sao_Paulo",
+  "startTime": 1782172800000,
+  "endTime": 1782777600000,
+  "warmupStart": 1779580800000,
+  "symbols": [
+    {
+      "symbol": "BTC/USDT",
+      "exchangeSymbol": "BTCUSDT"
+    },
+    {
+      "symbol": "ETH/USDT",
+      "exchangeSymbol": "ETHUSDT"
+    },
+    {
+      "symbol": "SOL/USDT",
+      "exchangeSymbol": "SOLUSDT"
+    }
+  ],
+  "market": "spot",
+  "seed": 0,
+  "decisionTimeframe": "15m",
+  "analysisTargetTimeframe": "15m",
+  "executionTimeframe": "5m",
+  "indicatorVersions": {
+    "adx": "WILDER_V2"
+  },
+  "derivativesMode": "disabled",
+  "derivativesSource": "DISABLED_FOR_REPLAY",
+  "syntheticDerivativesUsed": false,
+  "engineHash": "068656d87e5babc79fb5d9df97d867329a43276ed41035f422a154cd297b5ab5",
+  "configHash": "d4aab5685f504e3ee975c8b704cb1361a78ac1006085d829b6b4cd082933151b",
+  "windowHash": "3948661f54e0a2802cc6c767cb6ed9a0eacce89cef1ee1185fc0c5bbbc909f92",
+  "symbolsHash": "e938577803667e60bb374c89b18e887b2411ec261fbddcdd97a2ee9971490832",
+  "modes": [
+    {
+      "key": "conservative",
+      "label": "Conservador",
+      "decisionsExpected": 2016,
+      "decisionsExported": 2016,
+      "rejectedExpected": 1006,
+      "rejectedExported": 1006,
+      "opportunitiesExpected": 1128,
+      "opportunitiesExported": 1128,
+      "fillsExported": 1,
+      "outcomesExported": 1,
+      "economicEvents": 1941,
+      "primaryObservations": 1941,
+      "files": {
+        "decisions": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_15m_run2\\15m_conservative\\full_export\\andros_rejected_replay_15m_conservative_decisions.jsonl",
+        "opportunities": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_15m_run2\\15m_conservative\\full_export\\andros_rejected_replay_15m_conservative_opportunities.jsonl",
+        "rejected": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_15m_run2\\15m_conservative\\full_export\\andros_rejected_replay_15m_conservative_rejected.jsonl",
+        "fills": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_15m_run2\\15m_conservative\\full_export\\andros_rejected_replay_15m_conservative_fills.jsonl",
+        "outcomes": "C:\\Users\\rob-s\\OneDrive\\Desktop\\Projeto titan\\alpha-spark-gate-zero\\audit_results\\gate_zero\\smoke_15m_run2\\15m_conservative\\full_export\\andros_rejected_replay_15m_conservative_outcomes.jsonl"
+      },
+      "hashes": {
+        "decisionsSha256": "1bebcc3f2b92103df608905d45065b39a6604355a33fd3fac63ccd8e22a3a408",
+        "opportunitiesSha256": "6413aae30a97024c61931afc86ea8685297df18aaec54bc90db1fb80bf2e5c7e",
+        "rejectedSha256": "e8e49d0490c23b6beb3bc65bce2b8429260a6ec868b8f9b3344a3dc1358bc1c3",
+        "fillsSha256": "c25be3c4d89c4dad2cd7f5f3759c5865bd23c2300fea9c53ece3e51689a47ea0",
+        "outcomesSha256": "b474966758fb9ed49b5365de33b85b504a491d8e5a1a0825899277a4c0269681"
+      },
+      "errors": []
+    }
+  ],
+  "completenessPass": true,
+  "lookaheadFailures": 0,
+  "limitations": [],
+  "errors": [],
+  "deterministicHash": "6dfcf0c3bc2c1b8c6d1589012f94069e185b74fd499ca2b2d411bccc26ef61e6"
+}

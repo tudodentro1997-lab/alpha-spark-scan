@@ -1145,6 +1145,35 @@ Validacao:
 Links:
 - [[live_pro]]
 - [[changelog]]
+
+## 2026-07-22 - Gate Zero corrigiu o instrumento de replay
+
+Severidade: CRITICO
+Modulo: Backtest / indicadores / exportacao
+
+Falhas corrigidas:
+- candles intermediarios de 5m ignorados quando a decisao era mais lenta;
+- replay 1h executando analise 15m;
+- ADX Wilder com primeira atualizacao pulada;
+- derivativos sinteticos apresentados como disponiveis;
+- completude validada antes da transformacao final;
+- ausencia de reconciliacao entre decisao, fill e outcome;
+- deduplicacao incapaz de relacionar observacoes 15m/1h do mesmo movimento.
+
+Validacao:
+- 27 testes aprovados e zero falhos;
+- build aprovado;
+- oito manifestos `COMPLETE`;
+- quatro pares de hashes identicos em duas execucoes;
+- zero falhas de lookahead.
+
+Consequencia:
+- resultados antigos nao podem promover setups sem novo replay completo.
+
+Links:
+- [[backtest]]
+- [[decisoes_importantes]]
+- [[changelog]]
 # 2026-06-19 - Feed Futures preso em `EM ANÁLISE`
 
 - **Sintoma:** a aba Sinais exibia carregamento quase permanente mesmo depois de ciclos concluídos.

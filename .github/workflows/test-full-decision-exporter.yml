@@ -1,10 +1,19 @@
-name: Test Full Decision Exporter
+name: Gate Zero Replay Integrity
 
 on:
   pull_request:
     paths:
       - 'backend/src/backtest/fullDecisionExporter.js'
       - 'backend/src/backtest/fullDecisionExporter.test.js'
+      - 'backend/src/backtest/liveReplayEngine.js'
+      - 'backend/src/backtest/liveReplayEngine.test.js'
+      - 'backend/src/backtest/replayClock.js'
+      - 'backend/src/backtest/replayClock.test.js'
+      - 'backend/src/backtest/replayDerivatives.js'
+      - 'backend/src/backtest/economicEventDeduplicator.js'
+      - 'backend/src/backtest/economicEventDeduplicator.test.js'
+      - 'backend/src/services/analysis/indicators.js'
+      - 'backend/src/services/analysis/indicators.test.js'
       - 'backend/scripts/liveReplayRejectedOpportunities.mjs'
       - '.github/workflows/test-full-decision-exporter.yml'
   workflow_dispatch:
@@ -28,5 +37,11 @@ jobs:
       - name: Syntax check replay runner
         run: node --check scripts/liveReplayRejectedOpportunities.mjs
 
-      - name: Run exporter tests
-        run: node --test src/backtest/fullDecisionExporter.test.js
+      - name: Run Gate Zero tests
+        run: >-
+          node --test
+          src/backtest/fullDecisionExporter.test.js
+          src/backtest/liveReplayEngine.test.js
+          src/backtest/replayClock.test.js
+          src/backtest/economicEventDeduplicator.test.js
+          src/services/analysis/indicators.test.js

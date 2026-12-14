@@ -1,0 +1,161 @@
+name: Gate Zero Corrected Baseline 180d
+
+on:
+  push:
+    branches:
+      - research/gate-zero-replay-integrity
+    paths:
+      - '.github/workflows/run-gate-zero-baseline-180d.yml'
+      - 'backend/scripts/liveReplayRejectedOpportunities.mjs'
+      - 'backend/src/backtest/**'
+      - 'backend/src/services/analysis/**'
+  pull_request:
+    branches:
+      - research/andros-setup-ideal-simulado-2026-07-21
+    paths:
+      - '.github/workflows/run-gate-zero-baseline-180d.yml'
+      - 'backend/scripts/liveReplayRejectedOpportunities.mjs'
+      - 'backend/src/backtest/**'
+      - 'backend/src/services/analysis/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-zero-baseline-180d-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  integrity-tests:
+    name: Integrity tests (slim runner probe)
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    steps:
+      - name: Runner started
+        run: echo "ubuntu-slim runner started"
+
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run Gate Zero suites
+        run: >-
+          node --test
+          backend/src/backtest/fullDecisionExporter.test.js
+          backend/src/backtest/liveReplayEngine.test.js
+          backend/src/backtest/replayClock.test.js
+          backend/src/backtest/economicEventDeduplicator.test.js
+          backend/src/services/analysis/indicators.test.js
+          backend/src/backtest/tradeSimulator.test.js
+          backend/src/backtest/rejectedTradesAnalyzer.test.js
+          backend/src/backtest/movementCaptureAnalyzer.test.js
+
+      - name: Syntax check replay runner
+        run: node --check backend/scripts/liveReplayRejectedOpportunities.mjs
+
+  corrected-baseline:
+    name: Baseline ${{ matrix.timeframe }} ${{ matrix.mode }}
+    needs: integrity-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        timeframe: [15m, 1h]
+        mode: [conservative, hunter]
+
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run corrected 180-day replay
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TZ: UTC
+        run: >-
+          node backend/scripts/liveReplayRejectedOpportunities.mjs
+          --days=180
+          --warmup-days=60
+          --decision-timeframe=${{ matrix.timeframe }}
+          --analysis-target-timeframe=${{ matrix.timeframe }}
+          --execution-timeframe=5m
+          --modes=${{ matrix.mode }}
+          --market=spot
+          --derivatives-mode=disabled
+          --end-time=1782864000000
+          --seed=0
+          --symbols=BTCUSDT,ETHUSDT,SOLUSDT,AVAXUSDT,LINKUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,PEPEUSDT,SHIBUSDT
+          --target-audit-horizon-candles=576
+          --capture-horizon-candles=576
+          --output-dir=audit_results/gate_zero/revalidation_180d/${{ matrix.timeframe }}_${{ matrix.mode }}
+
+      - name: Enforce complete manifest
+        env:
+          TF: ${{ matrix.timeframe }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const tf = process.env.TF;
+          const mode = process.env.MODE;
+          const root = path.join('audit_results', 'gate_zero', 'revalidation_180d', `${tf}_${mode}`);
+          const runManifestPath = path.join(root, `andros_rejected_replay_${tf}_run_manifest.json`);
+          if (!fs.existsSync(runManifestPath)) throw new Error(`RUN_MANIFEST_MISSING:${runManifestPath}`);
+          const run = JSON.parse(fs.readFileSync(runManifestPath, 'utf8'));
+          if (run.fixedEndTimeProvided !== true) throw new Error('FIXED_END_TIME_NOT_PROVEN');
+          if (!Array.isArray(run.modes) || run.modes.length !== 1) throw new Error('MODE_MANIFEST_COUNT_INVALID');
+          const item = run.modes[0];
+          if (item.mode !== mode) throw new Error(`MODE_MISMATCH:${item.mode}/${mode}`);
+          if (item.status !== 'COMPLETE' || item.completenessPass !== true) throw new Error(`REPLAY_INCOMPLETE:${item.status}`);
+          if (Number(item.lookaheadFailures) !== 0) throw new Error(`LOOKAHEAD_FAILURES:${item.lookaheadFailures}`);
+          if (!item.deterministicHash) throw new Error('DETERMINISTIC_HASH_MISSING');
+          const counts = item.counts?.[0];
+          if (!counts || counts.decisionsExpected !== counts.decisionsExported) throw new Error('DECISION_COUNT_MISMATCH');
+          if (counts.rejectedExpected !== counts.rejectedExported) throw new Error('REJECTED_COUNT_MISMATCH');
+          console.log(JSON.stringify({tf, mode, status: item.status, hash: item.deterministicHash, counts}, null, 2));
+          NODE
+
+      - name: Upload corrected replay artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-zero-baseline-180d-${{ matrix.timeframe }}-${{ matrix.mode }}
+          path: audit_results/gate_zero/revalidation_180d/${{ matrix.timeframe }}_${{ matrix.mode }}
+          if-no-files-found: error
+          retention-days: 30
+
+  baseline-verdict:
+    name: Baseline execution verdict
+    needs: corrected-baseline
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Refuse false success
+        env:
+          RESULT: ${{ needs.corrected-baseline.result }}
+        run: |
+          echo "matrix_result=$RESULT"
+          test "$RESULT" = "success"

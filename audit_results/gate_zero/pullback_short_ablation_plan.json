@@ -1,0 +1,52 @@
+{
+  "schema": "andros-pullback-short-ablation-plan-v1",
+  "status": "PREPARED_NOT_EXECUTED",
+  "prerequisite": "GATE_ZERO_PASSED",
+  "productionImpact": false,
+  "frozenThresholds": {
+    "setup": "PULLBACK_SHORT",
+    "minimumScore": 63,
+    "maximumAtr5mPct": 0.30,
+    "minimumAdxWilder15m": 20,
+    "closedCandlesRequired": true,
+    "structuralPlanRequired": true
+  },
+  "variants": [
+    {
+      "id": "A",
+      "name": "official_engine_without_specialist_policy",
+      "description": "Motor oficial sem politica especializada."
+    },
+    {
+      "id": "B",
+      "name": "pullback_short_core",
+      "description": "Regra congelada com score, ATR 5m, ADX Wilder 15m, plano estrutural e candles fechados."
+    },
+    {
+      "id": "C",
+      "name": "core_with_cross_mode_feature",
+      "description": "Variante B com concordancia entre modos apenas como feature registrada."
+    },
+    {
+      "id": "D",
+      "name": "core_without_adx",
+      "description": "Variante B removendo somente o requisito ADX."
+    },
+    {
+      "id": "E",
+      "name": "core_with_degraded_costs",
+      "description": "Variante B com taxas e slippage degradados em 50%."
+    },
+    {
+      "id": "F",
+      "name": "core_blocking_late_entry",
+      "description": "Variante B bloqueando entrada atrasada/chasing como ablacao independente."
+    }
+  ],
+  "constraints": [
+    "Nao misturar F com o candidato original.",
+    "Nao escolher variante por Profit Factor no mesmo periodo.",
+    "Executar replay completo antes de qualquer shadow ou promocao.",
+    "Manter derivativos desativados salvo estudo de ablacao explicitamente nomeado."
+  ]
+}

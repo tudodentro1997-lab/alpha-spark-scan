@@ -1,6 +1,7 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { annotateEconomicEvents, buildObservationEventId } from './economicEventDeduplicator.js';
 
 function num(value, fallback = null) {
   const parsed = Number(value);
@@ -18,49 +19,24 @@ function normalizeSide(value = '') {
   return 'NO_TRADE';
 }
 
-function stableStringify(value) {
-  return JSON.stringify(value, (_key, item) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-    return Object.keys(item).sort().reduce((out, key) => {
-      out[key] = item[key];
-      return out;
-    }, {});
-  });
+export function stableStringify(value) {
+  if (!value || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
 }
 
-function hashRows(rows) {
-  const hash = crypto.createHash('sha256');
-  for (const row of rows) hash.update(`${stableStringify(row)}\n`);
-  return hash.digest('hex');
+function sha256(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function hashObject(value) {
+  return sha256(stableStringify(value));
 }
 
 function writeJsonl(filePath, rows) {
-  const fd = fs.openSync(filePath, 'w');
-  try {
-    for (const row of rows) fs.writeSync(fd, `${JSON.stringify(row)}\n`);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function decisionKey(row = {}) {
-  return `${num(row.timestampMs, 0)}|${row.symbol || ''}`;
-}
-
-function outcomeKey(row = {}) {
-  return `${decisionKey(row)}|${normalizeSide(row.side || row.candidateSide || row.decision)}`;
-}
-
-function dedupeKey(row = {}) {
-  return [
-    row.symbol || '',
-    row.marketType || '',
-    row.decisionTimeframe || '',
-    row.mode || '',
-    row.closedCandleTimestamp || row.timestamp || '',
-    row.candidateSetup || '',
-    row.candidateSide || ''
-  ].join('|');
+  const body = rows.map(row => JSON.stringify(row)).join('\n');
+  fs.writeFileSync(filePath, body ? `${body}\n` : '', 'utf8');
+  return sha256(fs.readFileSync(filePath));
 }
 
 function riskReward(entry, stop, target) {
@@ -69,300 +45,358 @@ function riskReward(entry, stop, target) {
   const t = num(target);
   if (e == null || s == null || t == null) return null;
   const risk = Math.abs(e - s);
-  return risk > 0 ? Number((Math.abs(t - e) / risk).toFixed(6)) : null;
+  return risk > 0 ? Number((Math.abs(t - e) / risk).toFixed(8)) : null;
 }
 
-function chooseRejection(items = [], side = 'NO_TRADE') {
-  return items.find(item => normalizeSide(item.sideCandidate) === side) || items[0] || null;
+function decisionLookupKey(row = {}, sideOverride = null) {
+  return [
+    num(row.timestampMs, num(row.signalTimestamp, 0)),
+    row.symbol || '',
+    normalizeSide(sideOverride || row.sideCandidate || row.side || row.decision)
+  ].join('|');
 }
 
-function normalizeOutcome(outcome = null, decision = {}, lookaheadPass = null) {
-  if (!outcome) {
-    return {
-      labelingMode: 'NO_PLAN_OUTCOME_AVAILABLE',
-      firstTriggerTimestamp: null,
-      entryWouldFill: null,
-      entryFillTimestamp: null,
-      entryFillPrice: null,
-      maxFavorableR: null,
-      maxAdverseR: null,
-      targetHits: [],
-      stopHit: null,
-      expirationHit: null,
-      exitTimestamp: null,
-      resultR: null,
-      feesR: null,
-      slippageR: null,
-      lookaheadPass,
-      result: null,
-      candlesToResult: null
-    };
+function auditLookaheadPass(audit, fallback) {
+  if (audit) {
+    return audit.lookaheadPass !== false
+      && audit.lookahead?.inputPass !== false
+      && audit.lookahead?.auditPass !== false;
   }
+  if (fallback === 'PASS' || fallback === true) return true;
+  if (fallback === 'FAIL' || fallback === false) return false;
+  return null;
+}
 
-  return {
-    labelingMode: 'FROZEN_PLAN_IMMEDIATE_ENTRY_5M_PATH',
-    firstTriggerTimestamp: null,
-    entryWouldFill: !outcome.invalidReason && num(outcome.entry, num(decision.entry)) > 0,
-    entryFillTimestamp: decision.timestamp || null,
-    entryFillPrice: num(outcome.entry, num(decision.entry)),
-    maxFavorableR: num(outcome.maxFavorableR),
-    maxAdverseR: num(outcome.maxAdverseR),
-    targetHits: outcome.targetHit && outcome.targetLevel ? [outcome.targetLevel] : [],
-    stopHit: outcome.stopHit === true,
-    expirationHit: String(outcome.result || '').includes('EXPIRED'),
-    exitTimestamp: null,
-    resultR: num(outcome.pnlR),
-    feesR: null,
-    slippageR: null,
+function normalizeDecision({ decision, mode, result, rejection = null }) {
+  const audit = decision.replayAudit || null;
+  const side = normalizeSide(decision.decision);
+  const targets = [decision.takeProfit1, decision.takeProfit2, decision.takeProfit3]
+    .map(value => num(value))
+    .filter(value => value != null && value > 0);
+  const lookaheadPass = auditLookaheadPass(audit, decision.lookaheadCheck);
+  const row = {
+    schema: 'andros-replay-decision-v2',
+    eventId: decision.eventId || null,
+    economicEventId: null,
+    isPrimaryObservation: null,
+    duplicateOf: null,
+    timestamp: decision.timestamp || null,
+    timestampMs: num(decision.timestampMs),
+    symbol: decision.symbol || null,
+    marketType: result.marketType || decision.marketType || null,
+    mode: mode.key || mode.label || null,
+    decisionTimeframe: result.decisionTimeframe || decision.decisionTimeframe || null,
+    analysisTargetTimeframe: result.analysisTargetTimeframe || decision.analysisTargetTimeframe || null,
+    executionTimeframe: result.executionTimeframe || decision.executionTimeframe || null,
+    setup: decision.setup || audit?.analysisSummary?.setupType || 'UNKNOWN',
+    side,
+    score: num(decision.score),
+    decision: decision.decision || 'NO_TRADE',
+    approved: decision.approved ?? null,
+    rejected: Boolean(rejection),
+    rejectionReason: rejection?.reasonBlocked || null,
+    rejectionFilter: rejection?.filter || null,
+    entryTimingPhase: audit?.analysisSummary?.entryTimingPhase || decision.movementLifecycle?.phase || null,
+    marketRegime: audit?.analysisSummary?.dominantRegime || decision.marketContext || null,
+    movementLifecycle: decision.movementLifecycle || null,
+    earlyMove: decision.earlyMove || null,
+    btcContext: decision.btcContext || audit?.btcBias || null,
+    indicators: audit?.indicators || null,
+    indicatorVersions: result.indicatorVersions || null,
+    entry: num(decision.entry),
+    stop: num(decision.stopLoss),
+    targets,
+    targetSource: decision.targetSource || null,
+    riskReward: riskReward(decision.entry, decision.stopLoss, targets[0]),
+    filtersPassed: Array.isArray(decision.filtersPassed) ? decision.filtersPassed : [],
+    filtersBlocked: Array.isArray(decision.filtersBlocked) ? decision.filtersBlocked : [],
+    dataUsedUntil: audit?.dataUsedUntil || decision.dataUsedUntil || null,
+    maxCandleUsed: audit?.dataUsedUntil || decision.dataUsedUntil || null,
     lookaheadPass,
-    result: outcome.result || null,
-    candlesToResult: num(outcome.candlesToResult)
+    engineHash: audit?.engineHash || audit?.engineFingerprint?.hash || null,
+    configHash: audit?.configHash || audit?.configFingerprint?.hash || null,
+    proofHash: audit?.proofHash || null
   };
+  row.eventId = row.eventId || buildObservationEventId(row);
+  return row;
 }
 
-export function buildFullDecisionRows({
-  mode,
-  marketType,
-  decisionTimeframe,
-  decisions = [],
-  rejected = [],
-  opportunityAuditRows = []
-} = {}) {
-  const rejectedByDecision = new Map();
+export function buildFullDecisionRows({ mode, result, decisions = [], rejected = [] } = {}) {
+  const rejectionBuckets = new Map();
   for (const item of rejected) {
-    const key = decisionKey(item);
-    if (!rejectedByDecision.has(key)) rejectedByDecision.set(key, []);
-    rejectedByDecision.get(key).push(item);
+    const key = decisionLookupKey(item);
+    if (!rejectionBuckets.has(key)) rejectionBuckets.set(key, []);
+    rejectionBuckets.get(key).push(item);
   }
-
-  const outcomesByDecision = new Map();
-  for (const item of opportunityAuditRows) outcomesByDecision.set(outcomeKey(item), item);
-
-  const rows = [];
-  const seenDecisionKeys = new Set();
-  for (const decision of decisions) {
-    const baseKey = decisionKey(decision);
-    seenDecisionKeys.add(baseKey);
-    const audit = decision.replayAudit || null;
+  const normalized = decisions.map(decision => {
     const side = normalizeSide(decision.decision);
-    const rejection = chooseRejection(rejectedByDecision.get(baseKey), side);
-    const outcome = outcomesByDecision.get(`${baseKey}|${side}`) || null;
-    const lookaheadPass = audit
-      ? audit.lookahead?.inputPass !== false && audit.lookahead?.auditPass !== false
-      : decision.lookaheadCheck === 'PASS';
-    const proposedTargets = [decision.takeProfit1, decision.takeProfit2, decision.takeProfit3]
-      .map(value => num(value))
-      .filter(value => value != null && value > 0);
-    const status = rejection
-      ? 'REJECTED'
-      : outcome?.wouldBeExecutable === true
-        ? 'EXECUTABLE'
-        : side === 'NO_TRADE'
-          ? 'NO_TRADE'
-          : 'WATCH_OR_NOT_OPENED';
-
-    rows.push({
-      schema: 'andros-replay-decision-export-v1',
-      timestamp: decision.timestamp || null,
-      timestampMs: num(decision.timestampMs),
-      symbol: decision.symbol || null,
-      marketType,
-      decisionTimeframe,
-      mode: mode.key || mode.label || String(mode),
-      modeLabel: mode.label || mode.key || String(mode),
-      candidateSetup: decision.setup || audit?.analysisSummary?.setupType || 'UNKNOWN',
-      candidateSide: side,
-      score: num(decision.score),
-      decision: status,
-      rejectionReason: rejection?.reasonBlocked || outcome?.blockedBy || '',
-      rejectionFilter: rejection?.filter || '',
-      entryTimingPhase: audit?.analysisSummary?.entryTimingPhase
-        || decision.movementLifecycle?.phase
-        || decision.earlyMove?.phase
-        || null,
-      closedCandleTimestamp: audit?.dataIntegrity?.byTimeframe?.[decisionTimeframe]?.lastClose
-        || audit?.dataUsedUntil
-        || decision.dataUsedUntil
-        || null,
-      indicators: audit?.indicators || null,
-      marketContext: {
-        label: decision.marketContext || audit?.analysisSummary?.marketContext || null,
-        dominantRegime: audit?.analysisSummary?.dominantRegime || null,
-        regimeAction: audit?.analysisSummary?.regimeAction || null,
-        movementLifecycle: decision.movementLifecycle || null,
-        earlyMove: decision.earlyMove || null,
-        btcContext: decision.btcContext || audit?.btcBias || null
-      },
-      proposedEntry: num(decision.entry),
-      proposedStop: num(decision.stopLoss),
-      proposedTargets,
-      riskReward: riskReward(decision.entry, decision.stopLoss, proposedTargets[0]),
-      filtersPassed: decision.filtersPassed || [],
-      filtersBlocked: decision.filtersBlocked || [],
-      dataUsedUntil: audit?.dataUsedUntil || decision.dataUsedUntil || null,
-      lookaheadPass,
-      proofHash: audit?.proofHash || null,
-      outcome: normalizeOutcome(outcome, decision, lookaheadPass)
-    });
-  }
-
-  // Preserve analysis failures or rejected records created before a normal decision row existed.
-  for (const rejection of rejected) {
-    const baseKey = decisionKey(rejection);
-    if (seenDecisionKeys.has(baseKey)) continue;
-    const audit = rejection.replayAudit || null;
-    const side = normalizeSide(rejection.sideCandidate);
-    const lookaheadPass = audit
-      ? audit.lookahead?.inputPass !== false && audit.lookahead?.auditPass !== false
+    const exact = rejectionBuckets.get(decisionLookupKey(decision, side))?.[0];
+    const neutral = side === 'NO_TRADE'
+      ? rejected.find(item => num(item.timestampMs) === num(decision.timestampMs) && item.symbol === decision.symbol)
       : null;
-    const proposedTargets = [
-      audit?.analysisSummary?.takeProfit1,
-      audit?.analysisSummary?.takeProfit2,
-      audit?.analysisSummary?.takeProfit3
-    ].map(value => num(value)).filter(value => value != null && value > 0);
-
-    rows.push({
-      schema: 'andros-replay-decision-export-v1',
-      timestamp: rejection.timestamp || null,
-      timestampMs: num(rejection.timestampMs),
-      symbol: rejection.symbol || null,
-      marketType,
-      decisionTimeframe,
-      mode: mode.key || mode.label || String(mode),
-      modeLabel: mode.label || mode.key || String(mode),
-      candidateSetup: audit?.analysisSummary?.setupType || 'UNKNOWN',
-      candidateSide: side,
-      score: num(rejection.score),
-      decision: 'REJECTED_WITHOUT_DECISION_ROW',
-      rejectionReason: rejection.reasonBlocked || '',
-      rejectionFilter: rejection.filter || '',
-      entryTimingPhase: audit?.analysisSummary?.entryTimingPhase || null,
-      closedCandleTimestamp: audit?.dataUsedUntil || rejection.dataUsedUntil || null,
-      indicators: audit?.indicators || null,
-      marketContext: {
-        label: audit?.analysisSummary?.marketContext || null,
-        dominantRegime: audit?.analysisSummary?.dominantRegime || null,
-        regimeAction: audit?.analysisSummary?.regimeAction || null,
-        movementLifecycle: null,
-        earlyMove: null,
-        btcContext: audit?.btcBias || null
-      },
-      proposedEntry: num(audit?.analysisSummary?.entry),
-      proposedStop: num(audit?.analysisSummary?.stopLoss),
-      proposedTargets,
-      riskReward: riskReward(
-        audit?.analysisSummary?.entry,
-        audit?.analysisSummary?.stopLoss,
-        proposedTargets[0]
-      ),
-      filtersPassed: [],
-      filtersBlocked: [],
-      dataUsedUntil: audit?.dataUsedUntil || rejection.dataUsedUntil || null,
-      lookaheadPass,
-      proofHash: audit?.proofHash || null,
-      outcome: normalizeOutcome(null, rejection, lookaheadPass)
-    });
-  }
-
-  const deduplicated = [];
-  const seen = new Set();
-  let duplicateRows = 0;
-  for (const row of rows) {
-    const key = dedupeKey(row);
-    if (seen.has(key)) {
-      duplicateRows += 1;
-      continue;
-    }
-    seen.add(key);
-    deduplicated.push(row);
-  }
-
-  return { rows: deduplicated, duplicateRows, rawRows: rows.length };
+    return normalizeDecision({ decision, mode, result, rejection: exact || neutral || null });
+  });
+  return annotateEconomicEvents(normalized);
 }
 
-export function exportFullReplayDataset({
-  result,
-  outputDir,
-  prefix = 'andros_full_replay'
-} = {}) {
+function normalizeRejectedRows({ rejected, decisionRows, mode, result }) {
+  const decisionsByKey = new Map(decisionRows.map(row => [decisionLookupKey(row), row]));
+  return rejected.map(item => {
+    const side = normalizeSide(item.sideCandidate);
+    const matched = decisionsByKey.get(decisionLookupKey(item, side))
+      || decisionRows.find(row => row.timestampMs === num(item.timestampMs) && row.symbol === item.symbol);
+    const audit = item.replayAudit || null;
+    const base = {
+      schema: 'andros-replay-rejection-v2',
+      eventId: matched?.eventId || null,
+      timestamp: item.timestamp || null,
+      timestampMs: num(item.timestampMs),
+      symbol: item.symbol || null,
+      marketType: result.marketType || null,
+      mode: mode.key || mode.label || null,
+      decisionTimeframe: result.decisionTimeframe || null,
+      analysisTargetTimeframe: result.analysisTargetTimeframe || null,
+      executionTimeframe: result.executionTimeframe || null,
+      setup: matched?.setup || audit?.analysisSummary?.setupType || 'UNKNOWN',
+      side,
+      score: num(item.score),
+      rejectionReason: item.reasonBlocked || null,
+      rejectionFilter: item.filter || null,
+      dataUsedUntil: audit?.dataUsedUntil || item.dataUsedUntil || null,
+      maxCandleUsed: audit?.dataUsedUntil || item.dataUsedUntil || null,
+      lookaheadPass: auditLookaheadPass(audit, item.lookaheadCheck),
+      engineHash: audit?.engineHash || null,
+      configHash: audit?.configHash || null,
+      proofHash: audit?.proofHash || null
+    };
+    base.eventId = base.eventId || buildObservationEventId(base);
+    return base;
+  });
+}
+
+function normalizeOpportunities({ opportunities, decisionRows, mode, result }) {
+  return opportunities.map(item => {
+    const side = normalizeSide(item.side || item.sideCandidate);
+    const matched = decisionRows.find(row => row.timestampMs === num(item.timestampMs)
+      && row.symbol === item.symbol && row.side === side);
+    const row = {
+      schema: 'andros-replay-opportunity-v2',
+      ...item,
+      eventId: matched?.eventId || item.eventId || null,
+      economicEventId: matched?.economicEventId || null,
+      mode: mode.key || mode.label || item.mode || null,
+      marketType: result.marketType || item.marketType || null,
+      decisionTimeframe: result.decisionTimeframe || null,
+      analysisTargetTimeframe: result.analysisTargetTimeframe || null,
+      executionTimeframe: result.executionTimeframe || null,
+      side
+    };
+    row.eventId = row.eventId || buildObservationEventId(row);
+    return row;
+  });
+}
+
+function tradeRisk(trade) {
+  return num(trade.initialRiskUsd) || (num(trade.riskDistance) && num(trade.qty)
+    ? num(trade.riskDistance) * num(trade.qty)
+    : null);
+}
+
+function normalizeFills(trades = []) {
+  return trades.map(trade => {
+    const risk = tradeRisk(trade);
+    const plannedEntry = num(trade.entry, num(trade.entryPrice));
+    const fillPrice = num(trade.entryFill);
+    const slippage = plannedEntry != null && fillPrice != null ? Math.abs(fillPrice - plannedEntry) : null;
+    return {
+      schema: 'andros-replay-fill-v2',
+      eventId: trade.eventId || null,
+      fillStatus: fillPrice != null ? 'FILLED' : 'NOT_FILLED',
+      firstTriggerTimestamp: num(trade.signalTimestamp),
+      fillTimestamp: num(trade.entryTimestamp),
+      fillPrice,
+      plannedEntry,
+      slippage,
+      slippageR: risk && num(trade.slippageCost) != null ? num(trade.slippageCost) / risk : null,
+      fees: num(trade.entryFee),
+      feesR: risk && num(trade.entryFee) != null ? num(trade.entryFee) / risk : null
+    };
+  });
+}
+
+function normalizeOutcomes(trades = []) {
+  return trades.map(trade => {
+    const risk = tradeRisk(trade);
+    return {
+      schema: 'andros-replay-outcome-v2',
+      eventId: trade.eventId || null,
+      maxFavorableR: num(trade.maxFavorableR),
+      maxAdverseR: num(trade.maxAdverseR),
+      targetHits: (trade.partials || []).map(partial => partial.label).filter(Boolean),
+      stopHit: /STOP|SL_CONSERVADOR/.test(String(trade.closeReason || '')),
+      expirationHit: /EXPIR/.test(String(trade.closeReason || '')),
+      closeReason: trade.closeReason || null,
+      exitTimestamp: num(trade.exitTimestamp),
+      exitPrice: num(trade.exitPrice),
+      partials: trade.partials || [],
+      grossResultR: risk ? num(trade.grossPnl, 0) / risk : null,
+      netResultR: num(trade.resultR),
+      candlesHeld: num(trade.candlesHeld)
+    };
+  });
+}
+
+function findIntegrityErrors({ decisionRows, rejectedRows, opportunityRows, fills, outcomes, expected }) {
+  const errors = [];
+  if (decisionRows.length !== expected.decisions) errors.push(`DECISIONS_COUNT_MISMATCH:${decisionRows.length}/${expected.decisions}`);
+  if (rejectedRows.length !== expected.rejected) errors.push(`REJECTED_COUNT_MISMATCH:${rejectedRows.length}/${expected.rejected}`);
+  if (opportunityRows.length !== expected.opportunities) errors.push(`OPPORTUNITIES_COUNT_MISMATCH:${opportunityRows.length}/${expected.opportunities}`);
+
+  const eventIds = new Set();
+  for (const row of decisionRows) {
+    if (!row.eventId) errors.push('DECISION_EVENT_ID_MISSING');
+    else if (eventIds.has(row.eventId)) errors.push(`DUPLICATE_EVENT_ID:${row.eventId}`);
+    else eventIds.add(row.eventId);
+    if (row.lookaheadPass === false) errors.push(`LOOKAHEAD_FAILURE:${row.eventId}`);
+  }
+  for (const row of [...fills, ...outcomes]) {
+    if (!row.eventId || !eventIds.has(row.eventId)) errors.push(`ORPHAN_EVENT_REFERENCE:${row.eventId || 'null'}`);
+  }
+  const proofs = new Map();
+  for (const row of decisionRows) {
+    if (!row.proofHash) continue;
+    const existing = proofs.get(row.proofHash);
+    if (existing && existing !== row.eventId) errors.push(`PROOF_HASH_REUSED:${row.proofHash}`);
+    proofs.set(row.proofHash, row.eventId);
+  }
+  return [...new Set(errors)];
+}
+
+export function exportFullReplayDataset({ result, outputDir, prefix = 'andros_full_replay', strict = true } = {}) {
   if (!result || !Array.isArray(result.modes)) throw new Error('FULL_EXPORT_RESULT_INVALID');
   ensureDir(outputDir);
-
   const manifest = {
-    schema: 'andros-full-replay-export-manifest-v1',
+    schema: 'andros-full-replay-export-manifest-v2',
     generatedAt: new Date().toISOString(),
+    status: 'INCOMPLETE',
     sourceReplayVersion: result.version || null,
-    window: result.window || null,
-    marketType: result.marketType || null,
+    gitCommit: result.reproducibility?.gitCommit || null,
+    branch: result.reproducibility?.branch || null,
+    nodeVersion: result.reproducibility?.nodeVersion || process.version,
+    operatingSystem: result.reproducibility?.operatingSystem || null,
+    timezone: result.reproducibility?.timezone || null,
+    startTime: result.window?.start ?? null,
+    endTime: result.window?.end ?? null,
+    warmupStart: result.window?.warmupStart ?? result.window?.warmupStartIso ?? null,
+    symbols: result.symbols || [],
+    market: result.marketType || null,
+    seed: result.seed ?? 0,
     decisionTimeframe: result.decisionTimeframe || null,
-    lookaheadFailures: num(result.lookaheadFailures, 0),
+    analysisTargetTimeframe: result.analysisTargetTimeframe || null,
+    executionTimeframe: result.executionTimeframe || null,
+    indicatorVersions: result.indicatorVersions || null,
+    derivativesMode: result.derivativesMode || null,
+    derivativesSource: result.derivativesSource || null,
+    syntheticDerivativesUsed: result.syntheticDerivativesUsed === true,
+    engineHash: null,
+    configHash: null,
+    windowHash: hashObject(result.window || null),
+    symbolsHash: hashObject((result.symbols || []).map(item => item.symbol || item).sort()),
     modes: [],
-    completenessPass: true,
-    warnings: []
+    completenessPass: false,
+    lookaheadFailures: num(result.lookaheadFailures, 0),
+    limitations: [],
+    errors: []
   };
 
+  if (manifest.syntheticDerivativesUsed && manifest.derivativesMode !== 'synthetic-ablation') {
+    manifest.errors.push('SYNTHETIC_DERIVATIVES_NOT_MARKED_AS_ABLATION');
+  }
+
+  const allEngineHashes = new Set();
+  const allConfigHashes = new Set();
   for (const mode of result.modes) {
     const decisions = Array.isArray(mode.decisions) ? mode.decisions : [];
     const rejected = Array.isArray(mode.rejected) ? mode.rejected : [];
-    const opportunityAuditRows = Array.isArray(mode.opportunityAuditRows) ? mode.opportunityAuditRows : [];
-    const expectedDecisions = num(mode.decisionsCount, decisions.length);
-    const expectedRejected = num(mode.rejectedSummary?.total, rejected.length);
-
-    if (decisions.length !== expectedDecisions) {
-      throw new Error(`FULL_EXPORT_DECISIONS_TRUNCATED:${mode.key}:${decisions.length}/${expectedDecisions}`);
+    const opportunities = Array.isArray(mode.opportunityAuditRows) ? mode.opportunityAuditRows : [];
+    const trades = Array.isArray(mode.trades) ? mode.trades : [];
+    const expected = {
+      decisions: num(mode.decisionsCount, decisions.length),
+      rejected: num(mode.rejectedSummary?.total, rejected.length),
+      opportunities: num(mode.opportunitiesCount, opportunities.length)
+    };
+    const decisionRows = buildFullDecisionRows({ mode, result, decisions, rejected });
+    const rejectedRows = normalizeRejectedRows({ rejected, decisionRows, mode, result });
+    const opportunityRows = normalizeOpportunities({ opportunities, decisionRows, mode, result });
+    const fills = normalizeFills(trades);
+    const outcomes = normalizeOutcomes(trades);
+    const errors = findIntegrityErrors({ decisionRows, rejectedRows, opportunityRows, fills, outcomes, expected });
+    for (const row of decisionRows) {
+      if (row.engineHash) allEngineHashes.add(row.engineHash);
+      if (row.configHash) allConfigHashes.add(row.configHash);
     }
-    if (rejected.length !== expectedRejected) {
-      throw new Error(`FULL_EXPORT_REJECTED_TRUNCATED:${mode.key}:${rejected.length}/${expectedRejected}`);
-    }
-
-    const built = buildFullDecisionRows({
-      mode,
-      marketType: result.marketType,
-      decisionTimeframe: result.decisionTimeframe,
-      decisions,
-      rejected,
-      opportunityAuditRows
-    });
-    const candidateRows = built.rows.filter(row => row.candidateSide === 'LONG' || row.candidateSide === 'SHORT');
-    const rejectedRows = built.rows.filter(row => row.decision.startsWith('REJECTED'));
+    if (decisionRows.some(row => row.proofHash == null)) manifest.limitations.push(`${mode.key}:NULL_PROOF_HASH_PRESENT`);
+    if (fills.some(row => row.firstTriggerTimestamp == null)) manifest.limitations.push(`${mode.key}:FIRST_TRIGGER_TIMESTAMP_UNAVAILABLE`);
+    if (outcomes.some(row => row.candlesHeld == null)) manifest.limitations.push(`${mode.key}:CANDLES_HELD_UNAVAILABLE`);
 
     const safeMode = String(mode.key || mode.label || 'mode').replace(/[^a-zA-Z0-9_-]+/g, '_');
-    const decisionsPath = path.join(outputDir, `${prefix}_${safeMode}_decisions.jsonl`);
-    const opportunitiesPath = path.join(outputDir, `${prefix}_${safeMode}_opportunities.jsonl`);
-    const rejectedPath = path.join(outputDir, `${prefix}_${safeMode}_rejected.jsonl`);
-    writeJsonl(decisionsPath, built.rows);
-    writeJsonl(opportunitiesPath, candidateRows);
-    writeJsonl(rejectedPath, rejectedRows);
-
+    const datasets = { decisions: decisionRows, opportunities: opportunityRows, rejected: rejectedRows, fills, outcomes };
+    const files = {};
+    const hashes = {};
+    for (const [name, rows] of Object.entries(datasets)) {
+      const filePath = path.join(outputDir, `${prefix}_${safeMode}_${name}.jsonl`);
+      files[name] = filePath;
+      hashes[`${name}Sha256`] = writeJsonl(filePath, rows);
+    }
     manifest.modes.push({
       key: mode.key,
       label: mode.label,
-      decisionsExpected: expectedDecisions,
-      decisionsExported: built.rows.length,
-      rejectedExpected: expectedRejected,
+      decisionsExpected: expected.decisions,
+      decisionsExported: decisionRows.length,
+      rejectedExpected: expected.rejected,
       rejectedExported: rejectedRows.length,
-      opportunitiesExported: candidateRows.length,
-      opportunityAuditRows: opportunityAuditRows.length,
-      duplicateRowsRemoved: built.duplicateRows,
-      files: {
-        decisions: decisionsPath,
-        opportunities: opportunitiesPath,
-        rejected: rejectedPath
-      },
-      hashes: {
-        decisionsSha256: hashRows(built.rows),
-        opportunitiesSha256: hashRows(candidateRows),
-        rejectedSha256: hashRows(rejectedRows)
-      }
+      opportunitiesExpected: expected.opportunities,
+      opportunitiesExported: opportunityRows.length,
+      fillsExported: fills.length,
+      outcomesExported: outcomes.length,
+      economicEvents: new Set(decisionRows.map(row => row.economicEventId)).size,
+      primaryObservations: decisionRows.filter(row => row.isPrimaryObservation).length,
+      files,
+      hashes,
+      errors
     });
+    manifest.errors.push(...errors.map(error => `${mode.key}:${error}`));
   }
 
-  if (manifest.lookaheadFailures > 0) {
-    manifest.completenessPass = false;
-    manifest.warnings.push('LOOKAHEAD_FAILURES_PRESENT');
-  }
+  manifest.engineHash = hashObject([...allEngineHashes].sort());
+  manifest.configHash = hashObject([...allConfigHashes].sort());
+  if (manifest.lookaheadFailures > 0) manifest.errors.push(`REPLAY_LOOKAHEAD_FAILURES:${manifest.lookaheadFailures}`);
+  manifest.errors = [...new Set(manifest.errors)];
+  manifest.limitations = [...new Set(manifest.limitations)];
+  manifest.status = manifest.errors.length === 0 ? 'COMPLETE' : 'FAILED';
+  manifest.completenessPass = manifest.status === 'COMPLETE';
+  manifest.deterministicHash = hashObject({
+    sourceReplayVersion: manifest.sourceReplayVersion,
+    gitCommit: manifest.gitCommit,
+    branch: manifest.branch,
+    startTime: manifest.startTime,
+    endTime: manifest.endTime,
+    warmupStart: manifest.warmupStart,
+    symbolsHash: manifest.symbolsHash,
+    windowHash: manifest.windowHash,
+    clocks: [manifest.executionTimeframe, manifest.decisionTimeframe, manifest.analysisTargetTimeframe],
+    indicatorVersions: manifest.indicatorVersions,
+    derivativesMode: manifest.derivativesMode,
+    modes: manifest.modes.map(mode => ({ key: mode.key, hashes: mode.hashes }))
+  });
 
   const manifestPath = path.join(outputDir, `${prefix}_manifest.json`);
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  if (strict && manifest.status !== 'COMPLETE') {
+    const error = new Error(`FULL_EXPORT_INTEGRITY_FAILED:${manifest.errors.join(',')}`);
+    error.manifest = manifest;
+    error.manifestPath = manifestPath;
+    throw error;
+  }
   return { manifest, manifestPath };
 }

@@ -45,6 +45,7 @@ export class TradeSimulator {
     this.cooldownAfterLosses = Math.max(1, Math.round(num(options.cooldownAfterLosses, 2)));
     this.cooldownMs = num(options.cooldownMs, 4 * 60 * 60 * 1000);
     this.maxLeverage = num(options.maxLeverage, 5);
+    this.executionCandleMs = Math.max(1, num(options.executionCandleMs, 5 * 60 * 1000));
     this.openTrades = [];
     this.pendingOrders = [];
     this.closedTrades = [];
@@ -153,7 +154,7 @@ export class TradeSimulator {
     return (this.highSlippageMin + this.highSlippageMax) / 2;
   }
 
-  openTrade({ timestamp, symbol, side, entry, stopLoss, takeProfits = [], analysis = {}, mode = 'conservative', executionMode = 'FULL', sizeMultiplier = 1, setup = 'UNKNOWN', reason = '', analysisCandlesMaxTimestamp = 0, managementStrategy = null, replayAudit = null }) {
+  openTrade({ eventId = null, timestamp, symbol, side, entry, stopLoss, takeProfits = [], analysis = {}, mode = 'conservative', executionMode = 'FULL', sizeMultiplier = 1, setup = 'UNKNOWN', reason = '', analysisCandlesMaxTimestamp = 0, managementStrategy = null, replayAudit = null }) {
     const direction = normalizeSide(side);
     const rawEntry = num(entry);
     const stop = num(stopLoss);
@@ -179,6 +180,7 @@ export class TradeSimulator {
       const targetWeight = normalizedTargetsForLimit.reduce((sum, target) => sum + num(target.weight), 0);
       const pendingOrder = {
         id: `${mode}-${symbol}-${timestamp}-${this.closedTrades.length + this.openTrades.length + this.pendingOrders.length + 1}`,
+        eventId,
         mode,
         symbol,
         side: direction,
@@ -186,6 +188,7 @@ export class TradeSimulator {
         reason,
         executionMode,
         sizeMultiplier: clamp(sizeMultiplier, 0.1, 1),
+        signalTimestamp: timestamp,
         entryTimestamp: timestamp,
         entryPrice: rawEntry,
         stopLoss: stop,
@@ -227,6 +230,7 @@ export class TradeSimulator {
     const targetWeight = normalizedTargets.reduce((sum, target) => sum + num(target.weight), 0);
     const trade = {
       id: `${mode}-${symbol}-${timestamp}-${this.closedTrades.length + this.openTrades.length + 1}`,
+      eventId,
       mode,
       symbol,
       side: direction,
@@ -234,6 +238,7 @@ export class TradeSimulator {
       reason,
       executionMode,
       sizeMultiplier: clamp(sizeMultiplier, 0.1, 1),
+      signalTimestamp: timestamp,
       entryTimestamp: timestamp,
       entry,
       entryFill,
@@ -448,6 +453,7 @@ export class TradeSimulator {
       grossPnl,
       netPnl,
       resultR,
+      candlesHeld: Math.max(0, Math.round((exit.timestamp - trade.entryTimestamp) / this.executionCandleMs)),
       capitalAfter: this.capital,
       lookahead: validateTradeNoLookahead({ ...trade, exitTimestamp: exit.timestamp })
     };
@@ -479,6 +485,8 @@ export class TradeSimulator {
   closeAllOpen(priceBySymbol = {}, timestamp, reason = 'FIM_DO_REPLAY') {
     const closed = [];
     for (const trade of [...this.openTrades]) {
+      // A position created at the final close has no elapsed market time to mark safely.
+      if (timestamp <= trade.entryTimestamp) continue;
       const price = num(priceBySymbol[trade.symbol]);
       if (!(price > 0)) continue;
       closed.push(this.closeTrade(trade, { timestamp, price, reason }));

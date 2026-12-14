@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 const radarSchema = new mongoose.Schema({
-  symbol: { type: String, required: true, unique: true },
+  symbol: { type: String, required: true },
   base: { type: String, required: true },
   marketType: { type: String, enum: ['spot', 'futures'], default: 'futures' },
   signal: { type: String, enum: ['LONG', 'SHORT', 'NO_TRADE'], default: 'NO_TRADE' },
@@ -45,15 +45,26 @@ const radarSchema = new mongoose.Schema({
   triggerReason: { type: String, default: '' },
   lastCheckedAt: { type: Date },
   lastTriggeredAt: { type: Date },
+  decisionTrace: { type: mongoose.Schema.Types.Mixed, default: null },
   status: { type: String, enum: ['MONITORING', 'EXECUTED', 'CANCELLED', 'EXPIRED'], default: 'MONITORING' },
-  data: { type: mongoose.Schema.Types.Mixed }, // Snapshot dos dados de análise
+  data: { type: mongoose.Schema.Types.Mixed }, // Snapshot dos dados de analise
   expiresAt: { type: Date, required: true },
   createdAt: { type: Date, default: Date.now }
 });
 
 // Limpeza automatica por TTL. O prazo ativo e renovado pelo RadarService.
 radarSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+radarSchema.index({ symbol: 1, marketType: 1 }, { unique: true });
 radarSchema.index({ status: 1, marketType: 1, score100: -1, createdAt: -1 });
 radarSchema.index({ status: 1, marketType: 1, qualityScore: -1, score100: -1, createdAt: -1 });
+radarSchema.index({ status: 1, marketType: 1, watcherState: 1, lastCheckedAt: 1 });
+
+radarSchema.statics.buildIdentityFilter = function buildIdentityFilter(symbol, marketType = 'futures') {
+  return { symbol, marketType: normalizeMarketType(marketType) };
+};
 
 export const Radar = mongoose.model('Radar', radarSchema);
+
+function normalizeMarketType(value = 'futures') {
+  return String(value || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
+}

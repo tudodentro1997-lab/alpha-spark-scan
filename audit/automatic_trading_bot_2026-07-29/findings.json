@@ -1,0 +1,212 @@
+[
+  {
+    "finding_id": "P0-001",
+    "severity": "P0",
+    "title": "Stop antigo e cancelado antes da confirmacao do novo",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["ensureStopLoss"],
+    "impact": "Posicao real pode ficar sem stop durante substituicao ou apos falha da nova ordem.",
+    "minimal_fix": "Criar-confirmar-cancelar ou zerar posicao de forma fail-closed.",
+    "tests_required": ["novo stop falha e antigo permanece", "quantidade e preco confirmados", "add-on rollback preserva stop"]
+  },
+  {
+    "finding_id": "P0-002",
+    "severity": "P0",
+    "title": "Stop existente e aceito sem validar preco e quantidade",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["ensureStopLoss"],
+    "impact": "Trade pode ser marcado PROTECTED por uma ordem antiga ou incompatível.",
+    "minimal_fix": "Exigir correspondencia completa da ordem de protecao.",
+    "tests_required": ["stop errado nao satisfaz protecao", "stop de outra conta/mercado nao satisfaz"]
+  },
+  {
+    "finding_id": "P0-003",
+    "severity": "P0",
+    "title": "Trade REAL pode ser fechado apenas virtualmente",
+    "files": ["backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["executeActions", "closeTrade"],
+    "impact": "Banco/RiskGuard podem declarar CLOSED enquanto a posicao continua aberta na exchange.",
+    "minimal_fix": "Acoes financeiras REAL exigem confirmacao fisica; caso contrario nao alterar estado.",
+    "tests_required": ["modify_sl_tp_auto false nao fecha DB", "real close exige posicao zerada"]
+  },
+  {
+    "finding_id": "P0-004",
+    "severity": "P0",
+    "title": "Score ausente recebe 100",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["resolveSignalScore"],
+    "impact": "Contrato incompleto pode ultrapassar gate de score.",
+    "minimal_fix": "Falhar com MISSING_TECHNICAL_SCORE.",
+    "tests_required": ["score ausente bloqueia", "NaN bloqueia", "campo unico governa gate e sizing"]
+  },
+  {
+    "finding_id": "P0-005",
+    "severity": "P0",
+    "title": "Shadow pode promover NO_TRADE no Radar",
+    "files": ["backend/src/services/scanner/radarService.js", "backend/src/services/scanner/executionWatcher.js"],
+    "functions": ["addToRadar", "resolveWatcherDirection"],
+    "impact": "Executor pode receber direcao nao autorizada pelo motor central.",
+    "minimal_fix": "Shadow somente telemetria e decisionSnapshot imutavel.",
+    "tests_required": ["NO_TRADE shadow LONG continua NO_TRADE", "plano anterior invalido nao e preservado"]
+  },
+  {
+    "finding_id": "P0-006",
+    "severity": "P0",
+    "title": "Radar mistura identidade Spot e Futures",
+    "files": ["backend/src/models/Radar.js", "backend/src/services/scanner/radarService.js"],
+    "functions": ["Radar schema", "addToRadar"],
+    "impact": "Plano, direcao e estado do mercado errado podem chegar ao bot Futures.",
+    "minimal_fix": "Indice e queries por exchange + marketType + symbol.",
+    "tests_required": ["Spot/Futures coexistem", "watcher nao cruza mercados"]
+  },
+  {
+    "finding_id": "P1-001",
+    "severity": "P1",
+    "title": "Reconciliador usa expectedTargets fora do escopo",
+    "files": ["backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["reconcilePositions"],
+    "impact": "Divergencia real de TP pode falhar com ReferenceError.",
+    "minimal_fix": "Declarar expectedTargets no escopo da reconciliacao e testar mismatch real.",
+    "tests_required": ["TP mismatch realinha sem ReferenceError"]
+  },
+  {
+    "finding_id": "P1-002",
+    "severity": "P1",
+    "title": "Falha parcial de TPs nao degrada estado de protecao",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["executeTrade"],
+    "impact": "Trade pode retornar sucesso com cobertura incompleta de take profit.",
+    "minimal_fix": "Manifesto de cobertura e estado PROTECTION_PARTIAL_REVIEW_REQUIRED.",
+    "tests_required": ["TP2 falha e estado nao e PROTECTED", "quantidade total coberta"]
+  },
+  {
+    "finding_id": "P1-003",
+    "severity": "P1",
+    "title": "Fechamento nao confirma posicao zerada",
+    "files": ["backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["closeTrade"],
+    "impact": "Fill parcial ou rejeicao pode deixar exchange aberta e banco fechado.",
+    "minimal_fix": "Estado CLOSING e confirmacao de fill/posicao antes de CLOSED_CONFIRMED.",
+    "tests_required": ["partial fill permanece CLOSING", "zero confirmado fecha"]
+  },
+  {
+    "finding_id": "P1-004",
+    "severity": "P1",
+    "title": "Preco real de entrada pode usar ticker anterior",
+    "files": ["backend/src/services/exchange/BinanceAdapter.js", "backend/src/services/binanceExecutor.js"],
+    "functions": ["createMarketOrder", "executeTrade"],
+    "impact": "R, PnL e stops relativos podem ficar deslocados.",
+    "minimal_fix": "Congelar order.average/cost/fills ou evento da exchange.",
+    "tests_required": ["actualEntryPrice usa media dos fills"]
+  },
+  {
+    "finding_id": "P1-005",
+    "severity": "P1",
+    "title": "Execucao espera terminar todos os finalistas",
+    "files": ["backend/src/services/scanner/scannerV2.js"],
+    "functions": ["runRotatingScanner"],
+    "impact": "Primeiro sinal pronto envelhece durante analises posteriores.",
+    "minimal_fix": "Fila event-driven de contratos completos com deadline e revalidacao.",
+    "tests_required": ["primeiro executavel entra na fila sem aguardar lote"]
+  },
+  {
+    "finding_id": "P1-006",
+    "severity": "P1",
+    "title": "Preflight possui consultas sequenciais e spread duplicado",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["executeTrade"],
+    "impact": "Latencia aumenta e pode transformar entrada valida em late entry.",
+    "minimal_fix": "Snapshot cacheado, consultas paralelas e uma leitura de book/ticker.",
+    "tests_required": ["latency trace por etapa", "resultado identico apos paralelizacao"]
+  },
+  {
+    "finding_id": "P1-007",
+    "severity": "P1",
+    "title": "Slippage tolerado por regex pode permitir chasing",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["executeTrade"],
+    "impact": "Ativos selecionados podem aceitar deslocamento de 0,85% sem considerar RR restante.",
+    "minimal_fix": "Limite por ATR, profundidade, direcao e RR apos custos.",
+    "tests_required": ["movimento que consome alvo bloqueia", "reteste favoravel nao e tratado como chasing"]
+  },
+  {
+    "finding_id": "P1-008",
+    "severity": "P1",
+    "title": "OBI guard usa quantidade bruta de um snapshot",
+    "files": ["backend/src/services/binanceExecutor.js"],
+    "functions": ["executeTrade"],
+    "impact": "Pode reagir a spoofing/ruido e nao mede impacto da propria ordem.",
+    "minimal_fix": "OFI multi-nivel, notional, distancia e persistencia em shadow.",
+    "tests_required": ["book wall cancelada nao bloqueia", "impact medio do lote calculado"]
+  },
+  {
+    "finding_id": "P1-009",
+    "severity": "P1",
+    "title": "Gate e sizing usam scores diferentes e nao calibrados",
+    "files": ["backend/src/services/binanceExecutor.js", "backend/src/services/analysis/scoreCalibration.js"],
+    "functions": ["resolveSignalScore", "executeTrade", "calibrateFinalScore"],
+    "impact": "Exposicao pode ser ampliada por overconfidence e inconsistência de campo.",
+    "minimal_fix": "technicalScore unico; congelar multiplicador ate calibracao fora da amostra.",
+    "tests_required": ["mesmo score no gate/sizing/log", "score ausente nao aumenta risco"]
+  },
+  {
+    "finding_id": "P1-010",
+    "severity": "P1",
+    "title": "Monitor sequencial e cooldown unico atrasam protecao",
+    "files": ["backend/src/services/schedulerService.js", "backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["tradeMonitorTimer", "getActionBlocker"],
+    "impact": "Winner pode devolver lucro em reversao rapida.",
+    "minimal_fix": "Workers concorrentes limitados e cooldown por tipo; hard invalidation sem cooldown.",
+    "tests_required": ["hard invalidation imediata", "varios trades nao bloqueiam monitor entre si"]
+  },
+  {
+    "finding_id": "P1-011",
+    "severity": "P1",
+    "title": "Probabilidades de reversao/continuacao sao scores heurísticos",
+    "files": ["backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["buildTradeMonitorAssessment"],
+    "impact": "Thresholds 70/90/96 parecem probabilisticos sem calibracao.",
+    "minimal_fix": "Renomear para scores e calibrar somente em holdout.",
+    "tests_required": ["UI nao apresenta percentual como chance"]
+  },
+  {
+    "finding_id": "P1-012",
+    "severity": "P1",
+    "title": "Politica de breakeven duplicada",
+    "files": ["backend/src/services/binanceExecutor.js", "backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["resolveManagementStrategy", "getProtectiveStop"],
+    "impact": "Monitor move stop por 0,4R apesar de perfis definirem outros thresholds.",
+    "minimal_fix": "Uma unica politica versionada por contexto.",
+    "tests_required": ["threshold do perfil governa BE"]
+  },
+  {
+    "finding_id": "P1-013",
+    "severity": "P1",
+    "title": "Add-on pode aumentar exposicao sem TPs realinhados",
+    "files": ["backend/src/services/positionAddOnEngine.js"],
+    "functions": ["executeAddOn"],
+    "impact": "Posicao maior permanece aberta e apenas solicita revisao manual.",
+    "minimal_fix": "Rollback ou protecao alternativa confirmada antes de sucesso.",
+    "tests_required": ["falha TP apos add-on faz rollback"]
+  },
+  {
+    "finding_id": "P1-014",
+    "severity": "P1",
+    "title": "Cancelamento amplo pode atingir ordens manuais",
+    "files": ["backend/src/services/TradeMonitorEngine.js"],
+    "functions": ["cancelRemainingOrders"],
+    "impact": "cancelAllOrders(symbol) pode cancelar ordens que nao pertencem ao bot.",
+    "minimal_fix": "Cancelar somente IDs/clientOrderIds pertencentes ao trade.",
+    "tests_required": ["ordem manual do mesmo simbolo e preservada"]
+  },
+  {
+    "finding_id": "P1-015",
+    "severity": "P1",
+    "title": "Risk Guard por escopo nao e recuperado integralmente",
+    "files": ["backend/src/services/riskGuard.js"],
+    "functions": ["initFromDatabase", "reportTradeResult"],
+    "impact": "Restart pode perder circuit breaker e PnL pode ser atribuido pelo timestamp de abertura.",
+    "minimal_fix": "Persistir estado por escopo e reconstruir por closedAt.",
+    "tests_required": ["restart preserva pausa por conta", "trade aberto ontem fechado hoje conta hoje"]
+  }
+]

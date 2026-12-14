@@ -1,0 +1,78 @@
+{
+  "frozen_at": "2026-07-12 America/Sao_Paulo",
+  "methodology_sha256": "0f6c2bee44d16250135286e3998e8ae44d2c7f101c533262815db60629d7b603",
+  "assets": [
+    "BTCUSDT",
+    "ETHUSDT"
+  ],
+  "folds": [
+    {
+      "train_end": "2021-01-01",
+      "validation_start": "2021-01-01",
+      "validation_end": "2022-01-01",
+      "test_start": "2022-01-01",
+      "test_end": "2023-01-01"
+    },
+    {
+      "train_end": "2022-01-01",
+      "validation_start": "2022-01-01",
+      "validation_end": "2023-01-01",
+      "test_start": "2023-01-01",
+      "test_end": "2024-01-01"
+    },
+    {
+      "train_end": "2023-01-01",
+      "validation_start": "2023-01-01",
+      "validation_end": "2024-01-01",
+      "test_start": "2024-01-01",
+      "test_end": "2025-01-01"
+    },
+    {
+      "train_end": "2024-01-01",
+      "validation_start": "2024-01-01",
+      "validation_end": "2025-01-01",
+      "test_start": "2025-01-01",
+      "test_end": "2026-01-01"
+    },
+    {
+      "train_end": "2025-01-01",
+      "validation_start": "2025-01-01",
+      "validation_end": "2026-01-01",
+      "test_start": "2026-01-01",
+      "test_end": "2026-07-01"
+    }
+  ],
+  "threshold_grid": {
+    "calibration_probability_percentile": [
+      0.8,
+      0.9,
+      0.95
+    ],
+    "direction_probability_ratio": [
+      1.25,
+      1.5,
+      2.0
+    ]
+  },
+  "fee_per_fill": 0.001,
+  "slippage_base": 0.0003,
+  "slippage_stress": 0.0005,
+  "risk_per_trade": 0.005,
+  "max_notional_equity": 1.0,
+  "max_daily_trades": 3,
+  "daily_stop": 0.02,
+  "max_consecutive_losses": 2,
+  "model": {
+    "type": "ExtraTreesClassifier",
+    "n_estimators": 150,
+    "max_depth": 8,
+    "min_samples_leaf": 50,
+    "max_features": "sqrt",
+    "class_weight": "balanced",
+    "max_positive_samples": 30000,
+    "negative_ratio": 3,
+    "random_state": 20260712
+  },
+  "amendment_1": "ExtraTrees substitution before any prediction or financial result",
+  "amendment_2": "Calibration probability percentiles and direction ratios before any financial result"
+}

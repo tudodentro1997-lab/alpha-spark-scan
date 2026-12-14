@@ -3,7 +3,14 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const MASTER_KEY = process.env.MASTER_KEY || 'alpha-spark-secret-key-default-32-chars!!';
+const MASTER_KEY = process.env.MASTER_KEY;
+
+function requireMasterKey() {
+  if (!MASTER_KEY || MASTER_KEY.length < 32) {
+    throw new Error('MASTER_KEY must be configured with at least 32 characters.');
+  }
+  return MASTER_KEY;
+}
 
 /**
  * Encrypts a string using AES-256
@@ -12,7 +19,7 @@ const MASTER_KEY = process.env.MASTER_KEY || 'alpha-spark-secret-key-default-32-
  */
 export function encrypt(text) {
   if (!text) return null;
-  return CryptoJS.AES.encrypt(text, MASTER_KEY).toString();
+  return CryptoJS.AES.encrypt(text, requireMasterKey()).toString();
 }
 
 /**
@@ -23,7 +30,7 @@ export function encrypt(text) {
 export function decrypt(ciphertext) {
   if (!ciphertext) return null;
   try {
-    const bytes = CryptoJS.AES.decrypt(ciphertext, MASTER_KEY);
+    const bytes = CryptoJS.AES.decrypt(ciphertext, requireMasterKey());
     return bytes.toString(CryptoJS.enc.Utf8);
   } catch (error) {
     console.error('Decryption failed:', error.message);

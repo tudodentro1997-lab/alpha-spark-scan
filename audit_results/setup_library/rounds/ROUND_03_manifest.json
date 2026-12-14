@@ -1,0 +1,37 @@
+{
+  "round": "SPECIALIST_RECOVERY_ROUND_03",
+  "date": "2026-07-21",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+  "sourceArtifacts": {
+    "15m": 8255004319,
+    "1h": 8254904462
+  },
+  "candidates": [
+    {
+      "setup": "PULLBACK_LONG",
+      "version": "PULLBACK_LONG_PROVISIONAL_V1",
+      "status": "PROVISIONAL_CANDIDATE",
+      "rules": {
+        "rejectEntryTimingPhase": ["SLIGHTLY_LATE_REDUCED_SIZE"],
+        "adx1hMustBeFalling": "ADX_1H <= PREVIOUS_ADX_1H"
+      }
+    },
+    {
+      "setup": "BEARISH_CONTINUATION",
+      "version": "BEARISH_CONTINUATION_EXPERIMENTAL_V1",
+      "status": "EXPERIMENTAL_CANDIDATE",
+      "rules": {
+        "ema21Distance5mPct": {"min": -0.75, "max": 0.75},
+        "volumeRatio5m": {"min": 1.0, "max": 2.5}
+      }
+    }
+  ],
+  "randomSeeds": {
+    "bootstrapPL": 101,
+    "bootstrapBC": 102,
+    "controlPL": 201,
+    "controlBC": 202
+  }
+}

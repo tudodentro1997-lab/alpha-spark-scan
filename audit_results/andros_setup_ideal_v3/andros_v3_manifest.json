@@ -1,0 +1,53 @@
+{
+  "name": "ANDROS_V3_ADVERSARIAL_VALIDATION",
+  "date": "2026-07-21",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "purpose": "Freeze V2 and attempt to falsify it with adversarial robustness tests.",
+  "sourceReplay": {
+    "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+    "artifact15mId": 8255004319,
+    "artifact1hId": 8254904462,
+    "window": "2026-01-02 through 2026-07-01",
+    "lookaheadFailures": 0
+  },
+  "frozenV2": {
+    "setupRules": {
+      "PULLBACK_SHORT": {
+        "minimumScore": 62,
+        "compression": "ATR 5m <= 0.30% OR Bollinger bandwidth 5m <= 0.60%"
+      },
+      "BULLISH_CONTINUATION": {
+        "minimumScore": 68,
+        "compression": "ATR 5m <= 0.24% OR Bollinger bandwidth 5m <= 1.20%"
+      }
+    },
+    "momentumRule": "At least 2 of: ADX 15m >= 20; RSI 1h direction-aligned; MACD histogram 1h direction-aligned",
+    "portfolio": {
+      "maxOpenPositions": 3,
+      "maxOpenPositionsPerSymbol": 1,
+      "maxTradesPerDay": 5,
+      "riskPerTradePct": 1
+    }
+  },
+  "randomSeeds": {
+    "main": 20260721,
+    "localLandscape": 20260722,
+    "monteCarlo": 20260723,
+    "pboSample": 20260724
+  },
+  "publishedTestSizes": {
+    "globalRandomConfigurations": 12000,
+    "localV2Perturbations": 5000,
+    "gateRepeatabilityConfigurations": 600,
+    "weeklyBlockBootstrapPerBlockLength": 30000,
+    "monteCarloSequencesPerScenarioRisk": 20000,
+    "pboTemporalPartitions": 67
+  },
+  "conclusion": {
+    "V2": "Keep frozen in shadow; do not micro-optimize further.",
+    "PullbackShortCore": "Strongest independently validated setup.",
+    "BullishContinuation": "Still experimental because June has no trades.",
+    "BTC": "Not validated; no production authorization."
+  }
+}

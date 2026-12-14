@@ -1,0 +1,6 @@
+analysis,configurations,robust_configurations,robust_rate_pct,parameter_scope,notes
+GLOBAL_RANDOM_LANDSCAPE,12000,1170,9.75,wide,"12,000 randomized configurations across setup thresholds, compression, ADX, RSI and 1/2/3-of-3 momentum."
+GLOBAL_K_1_OF_3,2979,772,25.914736488754613,wide,Looser momentum family.
+GLOBAL_K_2_OF_3,6032,398,6.598143236074271,wide,Same momentum logic as frozen V2.
+GLOBAL_K_3_OF_3,2989,0,0.0,wide,Too restrictive under the predeclared minimum-trade rule.
+LOCAL_V2_NEIGHBORHOOD,5000,1720,34.4,near_V2,"5,000 perturbations around the frozen V2 thresholds."

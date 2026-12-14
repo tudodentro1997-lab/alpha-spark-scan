@@ -1,0 +1,50 @@
+{
+  "name": "ANDROS_SIM_IDEAL_V2",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "mode": "CONSERVATIVE",
+  "requireSignalPresentInBothModes": true,
+  "rules": {
+    "PULLBACK_SHORT": {
+      "minimumScore": 62,
+      "compression": {
+        "logic": "OR",
+        "atr5mPctMax": 0.3,
+        "bollingerBandwidth5mMax": 0.6
+      }
+    },
+    "BULLISH_CONTINUATION": {
+      "minimumScore": 68,
+      "compression": {
+        "logic": "OR",
+        "atr5mPctMax": 0.24,
+        "bollingerBandwidth5mMax": 1.2
+      }
+    }
+  },
+  "excludedSetups": [
+    "PULLBACK_LONG",
+    "BEARISH_CONTINUATION",
+    "BREAKOUT",
+    "BREAKDOWN"
+  ],
+  "portfolio": {
+    "riskPerTradePct": 1.0,
+    "maxSimultaneous": 3,
+    "maxOpenPositionsPerSymbol": 1,
+    "maxTradesPerDay": 5,
+    "partialWeights": [
+      0.5,
+      0.25,
+      0.25
+    ]
+  },
+  "executionRequirements": [
+    "closed_candles_only",
+    "independent_trigger",
+    "valid_retest_or_pullback",
+    "valid_stop_and_targets",
+    "no_direct_premove_execution"
+  ],
+  "status": "SHADOW_CANDIDATE_NOT_PRODUCTION"
+}

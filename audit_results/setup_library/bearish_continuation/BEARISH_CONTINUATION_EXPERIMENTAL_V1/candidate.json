@@ -1,0 +1,31 @@
+{
+  "setup": "BEARISH_CONTINUATION",
+  "version": "BEARISH_CONTINUATION_EXPERIMENTAL_V1",
+  "status": "EXPERIMENTAL_CANDIDATE",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "rules": {
+    "ema21Distance5mPct": {
+      "min": -0.75,
+      "max": 0.75
+    },
+    "volumeRatio5m": {
+      "min": 1.0,
+      "max": 2.5
+    }
+  },
+  "interpretation": "Entry must occur near EMA21 after a retest, with meaningful but non-climactic 5m volume.",
+  "portfolio": {
+    "maxOpenPositions": 3,
+    "maxOpenPositionsPerSymbol": 1,
+    "maxTradesPerDay": 5,
+    "riskPerTradePct": 1
+  },
+  "limitations": [
+    "post-hoc discovery",
+    "only 10 portfolio trades",
+    "bootstrap interval includes non-positive expectation",
+    "LINK negative",
+    "forward data required"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "metadata": {
+    "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+    "artifact15mId": 8255004319,
+    "artifact1hId": 8254904462,
+    "window": "2026-01-02 through 2026-07-01",
+    "lookaheadFailures": 0,
+    "simulationOnly": true,
+    "productionFilesChanged": false,
+    "fullDecisionExporter": {
+      "version": "andros-replay-decision-export-v1",
+      "status": "IMPLEMENTED_AND_UNIT_TESTED",
+      "round": 5
+    }
+  },
+  "setups": [
+    {
+      "setup": "PULLBACK_SHORT",
+      "status": "STRONG_CANDIDATE",
+      "version": "PULLBACK_SHORT_CORE_V1",
+      "source": "existing V2/V3 frozen research",
+      "notes": "Already frozen separately; not retested as target in round 05."
+    },
+    {
+      "setup": "PULLBACK_LONG",
+      "status": "PROVISIONAL_CANDIDATE_CROSS_MODE_CONFIRMED",
+      "version": "PULLBACK_LONG_PROVISIONAL_V1",
+      "source": "round 03 recovery plus round 04 cross-mode validation",
+      "previousStatus": "PROVISIONAL_CANDIDATE",
+      "notes": "Frozen rule remained positive in conservative and hunter modes and in 18 nearby cross-mode robust configurations. Nine trades per mode; forward validation is still required."
+    },
+    {
+      "setup": "BULLISH_CONTINUATION",
+      "status": "EXPERIMENTAL_FROZEN_CANDIDATE",
+      "version": "BULLISH_CONTINUATION_EXP_V1",
+      "source": "round 01 specialist validation",
+      "notes": "Strong Jan-May and stable local neighborhood, but zero candidate trades in June holdout."
+    },
+    {
+      "setup": "BEARISH_CONTINUATION",
+      "status": "FRAGILE_EXPERIMENTAL_CANDIDATE",
+      "version": "BEARISH_CONTINUATION_EXPERIMENTAL_V1",
+      "source": "round 03 recovery plus round 04 falsification",
+      "previousStatus": "EXPERIMENTAL_CANDIDATE",
+      "notes": "Conservative replay remained positive, but hunter holdout was negative and none of 580 calibration-qualified nearby rules passed full cross-mode robustness. Keep only as a saved hypothesis."
+    },
+    {
+      "setup": "BREAKOUT",
+      "status": "EXPORTER_READY_PENDING_FULL_REPLAY_EXECUTION",
+      "version": "NONE",
+      "source": "round 05 full decision exporter",
+      "previousStatus": "BLOCKED_PENDING_FULL_REJECTED_REPLAY",
+      "notes": "Complete JSONL exporter and truncation guards are ready. Candidate discovery remains blocked until the 180-day 15m and 1h manifests pass."
+    },
+    {
+      "setup": "BREAKDOWN",
+      "status": "EXPORTER_READY_PENDING_FULL_REPLAY_EXECUTION",
+      "version": "NONE",
+      "source": "round 05 full decision exporter",
+      "previousStatus": "BLOCKED_PENDING_FULL_REJECTED_REPLAY",
+      "notes": "Complete JSONL exporter and truncation guards are ready. Candidate discovery remains blocked until the 180-day 15m and 1h manifests pass."
+    },
+    {
+      "setup": "BULLISH_REVERSAL",
+      "status": "EXPORTER_READY_PENDING_SPECIALIST_RELABEL_EXECUTION",
+      "version": "NONE",
+      "source": "round 05 full decision exporter",
+      "previousStatus": "BLOCKED_PENDING_SPECIALIST_RELABEL_REPLAY",
+      "notes": "The full decision dataset can now be generated. Specialist relabeling with divergence, liquidity sweep, exhaustion and CHOCH still must be implemented and executed."
+    },
+    {
+      "setup": "BEARISH_REVERSAL",
+      "status": "EXPORTER_READY_PENDING_SPECIALIST_RELABEL_EXECUTION",
+      "version": "NONE",
+      "source": "round 05 full decision exporter",
+      "previousStatus": "BLOCKED_PENDING_SPECIALIST_RELABEL_REPLAY",
+      "notes": "The full decision dataset can now be generated. Specialist relabeling with divergence, liquidity sweep, exhaustion and CHOCH still must be implemented and executed."
+    }
+  ]
+}

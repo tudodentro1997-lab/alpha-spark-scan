@@ -1,0 +1,8 @@
+metric,value
+generated_rule_combinations,180000
+unique_evaluated_masks,9835
+strong_candidates,0
+positive_all_temporal_splits,0
+top_250_positive_validation,12
+top_250_positive_holdout,1
+top_250_positive_validation_and_holdout,0

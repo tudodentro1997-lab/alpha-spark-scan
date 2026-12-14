@@ -1,0 +1,58 @@
+{
+  "name": "ANDROS_REJECTED_OPPORTUNITY_REPLAY_V1_SPEC",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "status": "BLOCKED_BY_MISSING_FULL_EXPORT",
+  "requiredPerDecisionFields": [
+    "timestamp",
+    "symbol",
+    "marketType",
+    "decisionTimeframe",
+    "mode",
+    "candidateSetup",
+    "candidateSide",
+    "score",
+    "decision",
+    "rejectionReason",
+    "entryTimingPhase",
+    "closedCandleTimestamp",
+    "indicators",
+    "marketContext",
+    "proposedEntry",
+    "proposedStop",
+    "proposedTargets",
+    "riskReward",
+    "dataUsedUntil"
+  ],
+  "requiredReplayOutcomeFields": [
+    "firstTriggerTimestamp",
+    "entryWouldFill",
+    "entryFillTimestamp",
+    "entryFillPrice",
+    "maxFavorableR",
+    "maxAdverseR",
+    "targetHits",
+    "stopHit",
+    "expirationHit",
+    "exitTimestamp",
+    "resultR",
+    "feesR",
+    "slippageR",
+    "lookaheadPass"
+  ],
+  "requiredCompletenessRules": [
+    "store every decision row, not only topMissed/latestEntries",
+    "store every rejected candidate and explicit rejection reason",
+    "deduplicate by symbol+marketType+timeframe+mode+closedCandleTimestamp+setup+side",
+    "preserve closed-candle-only dataUsedUntil proof",
+    "export accepted and rejected opportunities with identical outcome labeling",
+    "do not overwrite V1/V2/V3 or setup-library candidate folders"
+  ],
+  "currentArtifactAudit": {
+    "15m_conservative": {"decisionsCount": 172800,"decisionsStored": 0,"rejectedStored": 0,"opportunityAuditRowsStored": 0,"topMissedStored": 20,"latestEntriesStored": 20},
+    "15m_hunter": {"decisionsCount": 172800,"decisionsStored": 0,"rejectedStored": 0,"opportunityAuditRowsStored": 0,"topMissedStored": 20,"latestEntriesStored": 20},
+    "1h_conservative": {"decisionsCount": 43200,"decisionsStored": 0,"rejectedStored": 0,"opportunityAuditRowsStored": 0,"topMissedStored": 20,"latestEntriesStored": 20},
+    "1h_hunter": {"decisionsCount": 43200,"decisionsStored": 0,"rejectedStored": 0,"opportunityAuditRowsStored": 0,"topMissedStored": 20,"latestEntriesStored": 20}
+  },
+  "pilotWarning": "The 78 unique movement-capture records are a truncated top/latest sample and must not be used as an unbiased backtest dataset."
+}

@@ -1,0 +1,27 @@
+{
+  "round": "ROUND_04",
+  "date": "2026-07-21",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+  "results": {
+    "PULLBACK_LONG": {
+      "previousVersion": "PULLBACK_LONG_PROVISIONAL_V1",
+      "recommendedStatus": "PROVISIONAL_CANDIDATE_CROSS_MODE_CONFIRMED",
+      "ruleChanged": false,
+      "crossModeRobustConfigurations": 18,
+      "calibrationQualifiedConfigurations": 60
+    },
+    "BEARISH_CONTINUATION": {
+      "previousVersion": "BEARISH_CONTINUATION_EXPERIMENTAL_V1",
+      "recommendedStatus": "FRAGILE_EXPERIMENTAL_CANDIDATE",
+      "ruleChanged": false,
+      "crossModeRobustConfigurations": 0,
+      "calibrationQualifiedConfigurations": 580
+    },
+    "REJECTED_OPPORTUNITY_REPLAY": {
+      "status": "BLOCKED_BY_MISSING_FULL_EXPORT",
+      "pilotUniqueRecords": 78
+    }
+  }
+}

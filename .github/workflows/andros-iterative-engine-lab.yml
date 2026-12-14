@@ -1,0 +1,147 @@
+name: Andros Iterative Engine Lab
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    name: ${{ matrix.asset }} ${{ matrix.split }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - asset: btc
+            symbol: BTCUSDT
+            display: BTC/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: btc
+            symbol: BTCUSDT
+            display: BTC/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+          - asset: eth
+            symbol: ETHUSDT
+            display: ETH/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: eth
+            symbol: ETHUSDT
+            display: ETH/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+          - asset: sol
+            symbol: SOLUSDT
+            display: SOL/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: sol
+            symbol: SOLUSDT
+            display: SOL/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+          - asset: link
+            symbol: LINKUSDT
+            display: LINK/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: link
+            symbol: LINKUSDT
+            display: LINK/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+
+    env:
+      LAB_SYMBOL: ${{ matrix.symbol }}
+      LAB_DISPLAY: ${{ matrix.display }}
+      LAB_SPLIT: ${{ matrix.split }}
+      LAB_END_TIME: ${{ matrix.end_time }}
+      LAB_DAYS: ${{ matrix.days }}
+      LAB_WARMUP_DAYS: '245'
+      LAB_OUTPUT_DIR: audit_results/andros_iterative_engine_lab/${{ matrix.asset }}_${{ matrix.split }}
+      NODE_ENV: test
+      NODE_OPTIONS: --max-old-space-size=6144
+
+    steps:
+      - name: Checkout pull request merge
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.22.0'
+
+      - name: Install dependencies
+        run: |
+          npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          npm install yahoo-finance2 --no-save --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+
+      - name: Execute iterative research
+        shell: bash
+        run: bash backend/src/backtest/run_andros_iterative_lab_ci.sh
+
+      - name: Upload research artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: andros-lab-${{ matrix.asset }}-${{ matrix.split }}
+          path: ${{ env.LAB_OUTPUT_DIR }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  aggregate:
+    name: Aggregate robust candidate report
+    needs: research
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout pull request merge
+        uses: actions/checkout@v4
+
+      - name: Download research artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: andros-lab-*
+          path: collected
+          merge-multiple: false
+
+      - name: Aggregate calibration and validation
+        shell: bash
+        run: python3 backend/src/backtest/aggregate_andros_lab.py collected aggregate
+
+      - name: Publish report in workflow summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f aggregate/andros_iterative_engine_lab.md ]; then
+            cat aggregate/andros_iterative_engine_lab.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Aggregate report was not generated.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload aggregate artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: andros-iterative-engine-lab-aggregate
+          path: aggregate/
+          if-no-files-found: error
+          retention-days: 14

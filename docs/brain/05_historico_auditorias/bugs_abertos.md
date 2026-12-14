@@ -2,6 +2,46 @@
 
 Este arquivo registra problemas, suspeitas e riscos que ainda precisam de auditoria ou correcao.
 
+### 2026-07-29 - Radar pode promover NO_TRADE usando agente shadow
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Motor / Radar / Watcher
+Arquivo(s): `backend/src/services/scanner/radarService.js`, `backend/src/services/scanner/executionWatcher.js`
+Descricao: `addToRadar()` pode trocar a direcao central `NO_TRADE` por LONG/SHORT usando `nexusAgentsShadow`, embora essa saida declare `operational: false`. O watcher tambem pode preservar a direcao anterior quando a leitura nova e neutra.
+Impacto: Uma camada posterior altera a autoridade direcional do motor e pode conduzir uma tese que o motor oficial cancelou ate o funil operacional.
+Plano de correcao: Tornar a decisao central imutavel; shadow apenas observa. Plano anterior deve virar estado explicito de revalidacao, nunca direcao atual implicita.
+Links:
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+
+### 2026-07-29 - Rota publica market=all inclui Futures
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Sinais Automaticos / Permissao de mercado
+Arquivo(s): `backend/src/controllers/marketController.js`
+Descricao: Usuario nao-admin pode consultar `market=all`; a lista inclui `futures` e o fluxo apenas limita quantidade, sem remover esse mercado.
+Impacto: Viola o contrato de produto Spot-only para o publico e pode exibir informacao operacional Futures fora da permissao prevista.
+Plano de correcao: Aplicar allowlist de mercados por usuario no backend antes de consultar feeds, independentemente do parametro recebido.
+Links:
+- [[varredura_automatica]]
+- [[planos_e_creditos]]
+
+### 2026-07-29 - Contrato de candle fechado diverge entre Manual e Autoscan
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Motor / Manual / Autoscan
+Arquivo(s): `backend/src/services/analysis/index.js`, `backend/src/services/scanner/prefilter.js`
+Descricao: `safeSlice()` remove sempre a ultima vela; o pre-filtro do Autoscan remove a ultima novamente. Com entrada ja formada apenas por candles fechados, o motor usa N-1 e o pre-filtro N-2.
+Impacto: Autoscan pode atrasar, bloquear ou classificar diferente da Manual usando o mesmo snapshot economico.
+Plano de correcao: Introduzir metadado explicito `isClosed`/`asOf`, normalizar candles uma unica vez na fronteira e testar `dataUsedUntil` nos tres fluxos.
+Links:
+- [[motor_de_analise]]
+- [[analise_manual]]
+- [[varredura_automatica]]
+
 ## Modelo
 
 ```md

@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-07-29 - Auditoria de consistencia do motor e superficies
+
+Tipo: auditoria, sem alteracao de producao
+Modulo: Motor de Analise / Analise Manual / Autoscan / Sinais Automaticos
+
+Resumo:
+- Criado inventario com 50 filtros e matriz com 20 conflitos/duplicidades.
+- Criada caracterizacao deterministica com 21 cenarios e 22 observacoes Spot/Futures usando apenas candles declarados fechados.
+- Confirmada paridade de direcao e score entre Manual e Autoscan quando ambos chegam ao motor; identificados 9 casos de divergencia de estagio.
+- Confirmados tres achados P0: promocao de `NO_TRADE` por camada shadow, colisao de identidade Spot/Futures e exposicao Futures em `market=all` publico.
+- Registrados problemas de contrato de candle, casing de sinal, score nao calibrado, retencao de feed e dados ausentes representados como zero.
+- Nenhum threshold, peso, score, rota ou codigo de producao foi alterado.
+
+Validacao:
+- 4 testes novos aprovados.
+- 40 testes existentes focados aprovados.
+- Build local nao concluido por instalacao de dependencias corrompida; CI limpo continua obrigatorio.
+
+Artefatos:
+- `audit/motor_analysis_consistency_2026-07-29/`
+
+Links:
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[bugs_abertos]]
+
 ## 2026-07-09 - Otimização de Experiência e Layout Mobile-First
 
 - **Segmented Control na Overview**: Refatorada a tela de Overview no mobile (`MarketMacroDashboard.tsx`) para usar um controlador de abas segmentado, dividindo o conteúdo em três painéis acessíveis por toque ("Sinais & Alertas", "Análise Macro", "Portfólio"). Reduziu a rolagem vertical em mais de 75%.

@@ -1,0 +1,22 @@
+rule_a,rule_b,relationship,same_input,same_stage,same_threshold,order_dependency,possible_outcome,affected_flows,severity,evidence,recommended_owner
+F001,F002,duplicate_filter_effect,true,false,true,prefilter before core,Autoscan usa N-2 enquanto Manual usa N-1,Manual/Autoscan,P1,prefilter.js:324 and index.js:645-647,data normalization
+F003,F028,contradictory_missing_data,false,false,false,prefilter before score,volume ausente pode bloquear ou virar zero,Autoscan/Manual,P1,prefilter.js:232-307 and scoreCalibration.js,market data
+F006,F014,duplicate_regime_block,true,false,false,prefilter before direction,range bloqueado duas vezes com excecoes diferentes,Autoscan,P1,prefilter.js:309-365 and smartMoney.js:1123-1142,analysis regime
+F008,F020,duplicate_timing_filter,false,false,false,prefilter before plan,anti-FOMO e late-entry podem penalizar o mesmo movimento,Autoscan,P2,prefilter.js and lateEntryBlocker.js,timing
+F009,F013,ordered_guard,true,false,false,direction then HTF,LONG/SHORT vira NO_TRADE,Manual/Autoscan,P2,decisionEngine.js:492 and smartMoney.js:1192-1205,direction
+F009,F023,ordered_guard,true,false,false,direction then regime,LONG/SHORT vira NO_TRADE,Manual/Autoscan,P2,decisionEngine.js:492 and index.js:1301-1321,direction
+F025,F026,competing_versions,true,true,false,env chooses version,mesmo snapshot muda score por ambiente,all,P1,scoreCalibration.js:373-380,score
+F029,F033,different_thresholds,true,false,false,motor before feed,score 70 nao significa executavel,Autoscan/Auto Signals,P1,index.js:1491-1522 and autoSignalFeedService.js:5,product policy
+F031,F034,policy_narrowing,true,false,false,scanner publish before feed,Autoscan mostra ENTRY bloqueada que feed rejeita,Autoscan/Auto Signals,P1,scannerQualityPolicy.js:3-6 and autoSignalFeedService.js:309,product policy
+F032,F043,marketless_identity,true,false,true,cooldown before storage,Spot/Futures compartilham supressao e registro,Radar/Autoscan,P0,signalCooldown.js:11 and Radar.js:4,identity
+F038,F018,plan_reconstruction,true,false,false,core plan before feed,faixa executavel criada fora do plano central,Auto Signals,P1,smartMoney.js and autoSignalFeedService.js:203-286,trade plan
+F039,F023,stale_state_conflict,false,false,false,persisted feed after new analysis,sinal antigo pode ficar visivel apos invalidacao,Auto Signals,P1,autoSignalFeedService.js:104-160,feed
+F040,F009,direction_override,true,false,false,shadow after central,NO_TRADE vira LONG/SHORT no Radar,Radar,P0,radarService.js:100-125,radar
+F041,F009,direction_override,true,false,false,early move after central,NO_TRADE vira LONG/SHORT no Radar,Radar,P0,radarService.js:1420-1523,radar
+F042,F023,stale_direction_preservation,false,false,false,previous plan after reanalysis,NO_TRADE atual conserva direcao anterior,Radar/Potential execution,P0,executionWatcher.js:465-471,watcher
+F043,F044,market_isolation_failure,false,false,false,feed visibility then shared persistence,Futures pode aparecer ao publico e colidir com Spot,Radar/Auto Signals,P0,Radar.js:4 and marketController.js:1155-1198,security/product
+F046,F047,separate_engines,false,true,false,product dependent,Manual e Autoscan tradicional podem discordar por design,Manual/Autoscan,P1,marketController.js:818 and scannerV2.js:660-672,market intelligence
+F049,F009,type_contract_conflict,true,false,false,formatted result after core,direcao real cai no validationMap de WAIT,Manual/Autoscan,P1,index.js:1154/1804/2175,response contract
+F050,F009,direction_fallback,false,false,false,display after rejected analysis,candidato neutro aparece LONG,Autoscan display,P1,scannerV2.js:185-186,frontend contract
+F032,F031,publication_only_filter,true,true,false,cooldown after eligibility,nao publica mas ainda pode executar,Autoscan/Nexus,P2,scannerV2.js:790-845,scanner policy
+

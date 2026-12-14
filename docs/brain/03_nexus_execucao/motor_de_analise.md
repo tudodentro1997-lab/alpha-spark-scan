@@ -339,3 +339,21 @@ Links:
 - `CENARIO_ATIVO` exige gatilho, momentum e estrutura alinhados em candle fechado. Divergencia contra HH/HL ou LH/LL deve ser descrita como movimento corretivo.
 - A entrega deve apresentar regiao de interesse, confirmacao, alvo condicional, invalidacao e risco sem inventar volume profile ou dados ausentes.
 - Ver [[overview]] e [[changelog]].
+
+### 2026-07-29 - Auditoria de consistencia Manual, Autoscan e Sinais Automaticos
+
+- O motor oficial continua sendo `backend/src/services/analysis/index.js`.
+- Cripto Manual e Autoscan usam `analyzeAsset`, mas nao recebem exatamente o mesmo conjunto de candles: `safeSlice()` remove a ultima vela e o pre-filtro do Autoscan remove outra, produzindo atraso de uma vela no pre-filtro.
+- A autoridade central retorna `NO_TRADE`, mas `radarService.addToRadar()` ainda pode promover a direcao usando `nexusAgentsShadow`, apesar de o agente declarar `operational: false`.
+- `executionWatcher.resolveWatcherDirection()` pode preservar a direcao do plano anterior quando a analise nova retorna `NO_TRADE`.
+- O mapa de validacao compara `LONG`/`SHORT`, enquanto `finalSignal` e formatado como `Long`/`Short`; essa ramificacao executavel fica inalcancavel.
+- O score e heuristico, nao probabilidade calibrada. Os pesos V1 somam 1,10 e a versao de calibracao depende de variavel global sem integrar a identidade do cache.
+- Ver auditoria: `audit/motor_analysis_consistency_2026-07-29/FINAL_VERDICT.md`.
+
+Estado: **MOTOR_CONSISTENCY_FAILED**. Nao recalibrar thresholds antes de corrigir autoridade direcional, identidade de mercado e contrato de candle fechado.
+
+Links:
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[bugs_abertos]]
+- [[changelog]]

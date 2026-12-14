@@ -1,0 +1,4853 @@
+{
+  "auditVersion": "motor-consistency-characterization-v1",
+  "baseCommit": "daffaa2600c24cc3530e4c972e5a031c80470a64",
+  "generatedFromDeterministicSnapshot": true,
+  "generatedAt": null,
+  "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+  "scenarioDefinitions": 21,
+  "observations": 22,
+  "adxThresholdSearch": {
+    "slope": 0.00001,
+    "distance": 0.0448320867383778,
+    "adx": 20.044832086738378
+  },
+  "results": [
+    {
+      "scenario": "strong_uptrend",
+      "label": "tendencia forte de alta",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true,
+          "reason": "Movimento forte em andamento (5.5% em 24h)",
+          "hotMomentumWatchCandidate": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.992477934658463,
+            "rangeHigh": 119.22074958,
+            "rangeLow": 99.87716728,
+            "lastHigh": 119.22074958,
+            "lastLow": 99.87716728,
+            "protectedHigh": null,
+            "protectedLow": 99.87716728,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 5.304139579379096,
+            "change12Pct": 2.4067389179085588,
+            "change6Pct": 1.012178528196846,
+            "range20Pct": 4.825020681445615,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 68,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 4.45,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 4.825020681445615,
+            "range50Pct": 12.051539954923653
+          },
+          "rangePosition": 0.9734852255715386,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 4.825020681445615
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 51,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 119.07524589,
+        "stop": 99.54375659150799,
+        "targets": [
+          119.52880872028572,
+          206.96694773321408,
+          236.2641816809521
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 51,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 119.07524589,
+        "stop": 99.54375659150799,
+        "targets": [
+          119.52880872028572,
+          206.96694773321408,
+          236.2641816809521
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "strong_downtrend",
+      "label": "tendencia forte de baixa",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true,
+          "reason": "Movimento forte em andamento (5.1% em 24h)",
+          "hotMomentumWatchCandidate": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bearish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.007683292683911594,
+            "rangeHigh": 100.11371752,
+            "rangeLow": 83.98895759,
+            "lastHigh": 100.11371752,
+            "lastLow": 83.98895759,
+            "protectedHigh": 100.11371752,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "SHORT",
+            "change24Pct": -4.830683879194227,
+            "change12Pct": -2.4318883865622754,
+            "change6Pct": -1.1862259813211755,
+            "range20Pct": 4.762305313426377,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_SHORT"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 58,
+            "direction": "LONG",
+            "priorTrend": "bearish",
+            "distanceFromEmaAtr": 4.45,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 4.762305313426377,
+            "range50Pct": 11.816716655120954
+          },
+          "rangePosition": 0.03097427920955625,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 4.762305313426377
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "SHORT",
+        "score": 52,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 84.11284884,
+        "stop": 100.35395340328,
+        "targets": [
+          83.76990608685713,
+          11.02787830523998,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "SHORT",
+        "score": 52,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 84.11284884,
+        "stop": 100.35395340328,
+        "targets": [
+          83.76990608685713,
+          11.02787830523998,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "clean_range",
+      "label": "lateralizacao limpa",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "ranging",
+            "phase": "range",
+            "regime": "range",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.5465722521052088,
+            "rangeHigh": 100.26594314,
+            "rangeLow": 99.84152132,
+            "lastHigh": 100.1125628,
+            "lastLow": 99.85727521,
+            "protectedHigh": null,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": true,
+            "events": [
+              "RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE"
+            ],
+            "swings": {
+              "highs": [
+                {
+                  "type": "high",
+                  "price": 100.23628711,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.11808016,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "high",
+                  "price": 100.26594314,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.2104724,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.1125628,
+                  "index": 58,
+                  "time": 1782784500000
+                }
+              ],
+              "lows": [
+                {
+                  "type": "low",
+                  "price": 99.84152132,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "low",
+                  "price": 99.86791023,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.85727521,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ],
+              "combined": [
+                {
+                  "type": "high",
+                  "price": 100.23628711,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.11808016,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.84152132,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "high",
+                  "price": 100.26594314,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.2104724,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.86791023,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.1125628,
+                  "index": 58,
+                  "time": 1782784500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.85727521,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ]
+            },
+            "externalStructure": {
+              "lastHH": null,
+              "lastHL": null,
+              "lastLH": null,
+              "lastLL": null,
+              "protectedHigh": null,
+              "protectedLow": null,
+              "swingBias": "ranging"
+            },
+            "internalStructure": {
+              "lastHigh": {
+                "type": "high",
+                "price": 100.1125628,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLow": {
+                "type": "low",
+                "price": 99.85727521,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "bullishBreak": false,
+              "bearishBreak": false,
+              "breakBuffer": 0.030022049552999995,
+              "swingTolerance": 0.10007349851
+            },
+            "rangeState": {
+              "isRange": true,
+              "confidence": 6,
+              "rangeHigh": 100.26594314,
+              "rangeLow": 99.85727521,
+              "rangeWidthPct": 0.00408367785762152,
+              "directionalProgress": 0.004365573780157717,
+              "avgRangePct": 0.0018718547375751891,
+              "middleZone": true,
+              "compressed": true,
+              "lowProgress": true,
+              "enoughAlternation": true
+            },
+            "quality": {
+              "atr": 0.1874175699999989,
+              "breakBuffer": 0.030022049552999995,
+              "swingTolerance": 0.10007349851,
+              "swingCount": 8,
+              "rangeConfidence": 6
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 0.08560835817472681,
+            "change12Pct": -0.029379715786932867,
+            "change6Pct": -0.06889691630367129,
+            "range20Pct": 0.4090044607577085,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 0,
+            "direction": "NEUTRAL",
+            "evidence": []
+          },
+          "scoutCandidate": false,
+          "scoutCandidateReason": null,
+          "compression": {
+            "isCompression": false,
+            "score": 1,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": false,
+            "edgePressure": false,
+            "range20Pct": 0.4090044607577085,
+            "range50Pct": 0.409252034106256
+          },
+          "rangePosition": 0.5294131632061337,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 0.4090044607577085
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 55,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "RANGING_STRUCTURE"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "RANGING_STRUCTURE"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 55,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "RANGING_STRUCTURE"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "RANGING_STRUCTURE"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "chop",
+      "label": "chop",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "ranging",
+            "phase": "range",
+            "regime": "range",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.5448556082939994,
+            "rangeHigh": 100.88761194,
+            "rangeLow": 99.47171898,
+            "lastHigh": 100.3739014,
+            "lastLow": 99.52320736,
+            "protectedHigh": null,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": true,
+            "events": [
+              "RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE"
+            ],
+            "swings": {
+              "highs": [
+                {
+                  "type": "high",
+                  "price": 100.78909724,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.39322892,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "high",
+                  "price": 100.88761194,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.70172994,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.3739014,
+                  "index": 58,
+                  "time": 1782784500000
+                }
+              ],
+              "lows": [
+                {
+                  "type": "low",
+                  "price": 99.47171898,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "low",
+                  "price": 99.55867899,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.52320736,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ],
+              "combined": [
+                {
+                  "type": "high",
+                  "price": 100.78909724,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.39322892,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.47171898,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "high",
+                  "price": 100.88761194,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.70172994,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.55867899,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.3739014,
+                  "index": 58,
+                  "time": 1782784500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.52320736,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ]
+            },
+            "externalStructure": {
+              "lastHH": null,
+              "lastHL": null,
+              "lastLH": {
+                "type": "high",
+                "price": 100.3739014,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLL": null,
+              "protectedHigh": null,
+              "protectedLow": null,
+              "swingBias": "bearish"
+            },
+            "internalStructure": {
+              "lastHigh": {
+                "type": "high",
+                "price": 100.3739014,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLow": {
+                "type": "low",
+                "price": 99.52320736,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "bullishBreak": false,
+              "bearishBreak": false,
+              "breakBuffer": 0.031312607178571435,
+              "swingTolerance": 0.10024317619999999
+            },
+            "rangeState": {
+              "isRange": true,
+              "confidence": 5,
+              "rangeHigh": 100.88761194,
+              "rangeLow": 99.52320736,
+              "rangeWidthPct": 0.013610947215776655,
+              "directionalProgress": 0.0035129389553873874,
+              "avgRangePct": 0.006238407222126716,
+              "middleZone": true,
+              "compressed": true,
+              "lowProgress": true,
+              "enoughAlternation": true
+            },
+            "quality": {
+              "atr": 0.6262521435714287,
+              "breakBuffer": 0.031312607178571435,
+              "swingTolerance": 0.10024317619999999,
+              "swingCount": 8,
+              "rangeConfidence": 5
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 0.2850630746033701,
+            "change12Pct": -0.09817756782447438,
+            "change6Pct": -0.22963042329590616,
+            "range20Pct": 1.3692494204599985,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 0,
+            "direction": "NEUTRAL",
+            "evidence": []
+          },
+          "scoutCandidate": false,
+          "scoutCandidateReason": null,
+          "compression": {
+            "isCompression": false,
+            "score": 1,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": false,
+            "edgePressure": false,
+            "range20Pct": 1.3692494204599985,
+            "range50Pct": 1.370941126389356
+          },
+          "rangePosition": 0.5283318241223999,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 1.3692494204599985
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 55,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "RANGING_STRUCTURE"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "RANGING_STRUCTURE"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 55,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "RANGING_STRUCTURE"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "RANGING_STRUCTURE"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "confirmed_breakout",
+      "label": "breakout confirmado",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "range",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.8756985830868967,
+            "rangeHigh": 103.22495942,
+            "rangeLow": 99.905,
+            "lastHigh": 101.0321187,
+            "lastLow": 100.73412442,
+            "protectedHigh": null,
+            "protectedLow": 100.73412442,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "LIQUIDITY_SWEEP_REJECTION"
+            ],
+            "swings": {
+              "highs": [
+                {
+                  "type": "high",
+                  "price": 100.53914469,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.97337018,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 101.0321187,
+                  "index": 49,
+                  "time": 1782752100000
+                }
+              ],
+              "lows": [
+                {
+                  "type": "low",
+                  "price": 100.14214725,
+                  "index": 18,
+                  "time": 1782640500000
+                },
+                {
+                  "type": "low",
+                  "price": 100.1848012,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "low",
+                  "price": 100.66192546,
+                  "index": 45,
+                  "time": 1782737700000
+                },
+                {
+                  "type": "low",
+                  "price": 100.62821608,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.73412442,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ],
+              "combined": [
+                {
+                  "type": "high",
+                  "price": 100.53914469,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.14214725,
+                  "index": 18,
+                  "time": 1782640500000
+                },
+                {
+                  "type": "low",
+                  "price": 100.1848012,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "high",
+                  "price": 100.97337018,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.66192546,
+                  "index": 45,
+                  "time": 1782737700000
+                },
+                {
+                  "type": "high",
+                  "price": 101.0321187,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.62821608,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.73412442,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ]
+            },
+            "externalStructure": {
+              "lastHH": null,
+              "lastHL": {
+                "type": "low",
+                "price": 100.73412442,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "lastLH": null,
+              "lastLL": null,
+              "protectedHigh": null,
+              "protectedLow": 100.73412442,
+              "swingBias": "bullish"
+            },
+            "internalStructure": {
+              "lastHigh": {
+                "type": "high",
+                "price": 101.0321187,
+                "index": 49,
+                "time": 1782752100000
+              },
+              "lastLow": {
+                "type": "low",
+                "price": 100.73412442,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "bullishBreak": false,
+              "bearishBreak": false,
+              "breakBuffer": 0.030843685128,
+              "swingTolerance": 0.10281228376
+            },
+            "rangeState": {
+              "isRange": false,
+              "confidence": 3,
+              "rangeHigh": 103.22495942,
+              "rangeLow": 100.43749944,
+              "rangeWidthPct": 0.027112129777283417,
+              "directionalProgress": 0.8004221822047428,
+              "avgRangePct": 0.0029587119878440177,
+              "middleZone": false,
+              "compressed": true,
+              "lowProgress": false,
+              "enoughAlternation": true
+            },
+            "quality": {
+              "atr": 0.4037332392857138,
+              "breakBuffer": 0.030843685128,
+              "swingTolerance": 0.10281228376,
+              "swingCount": 8,
+              "rangeConfidence": 3
+            }
+          },
+          "isSqueezeCandidate": false,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 1.969576790469675,
+            "change12Pct": 1.6238730608235163,
+            "change6Pct": 1.4767382200217778,
+            "range20Pct": 2.4726824344198772,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 58,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 3.62,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": false,
+            "score": 2,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": false,
+            "edgePressure": true,
+            "range20Pct": 2.4726824344198772,
+            "range50Pct": 2.9032269345053385
+          },
+          "rangePosition": 0.8343223617782775,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.4726824344198772
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 58,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TARGET_ZONE_RR_TOO_LOW",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "ENTRY_TIMING_EXTENDED_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 102.81228376,
+        "stop": 100.251270295472,
+        "targets": [
+          103.142709592992,
+          106.98422978978401,
+          110.82574998657601
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 58,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TARGET_ZONE_RR_TOO_LOW",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "ENTRY_TIMING_EXTENDED_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 102.81228376,
+        "stop": 100.251270295472,
+        "targets": [
+          103.142709592992,
+          106.98422978978401,
+          110.82574998657601
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "fake_breakout",
+      "label": "fake breakout",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "ranging",
+            "phase": "range",
+            "regime": "range",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.39974628632170567,
+            "rangeHigh": 102.8709812,
+            "rangeLow": 99.905,
+            "lastHigh": 100.78493174,
+            "lastLow": 100.42236737,
+            "protectedHigh": null,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": true,
+            "events": [
+              "RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE"
+            ],
+            "swings": {
+              "highs": [
+                {
+                  "type": "high",
+                  "price": 100.46881039,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.77166899,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.78493174,
+                  "index": 49,
+                  "time": 1782752100000
+                }
+              ],
+              "lows": [
+                {
+                  "type": "low",
+                  "price": 100.09961665,
+                  "index": 9,
+                  "time": 1782608100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.04713224,
+                  "index": 19,
+                  "time": 1782644100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.04965508,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "low",
+                  "price": 100.43572373,
+                  "index": 45,
+                  "time": 1782737700000
+                },
+                {
+                  "type": "low",
+                  "price": 100.35691701,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.42236737,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ],
+              "combined": [
+                {
+                  "type": "low",
+                  "price": 100.09961665,
+                  "index": 9,
+                  "time": 1782608100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.46881039,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.04713224,
+                  "index": 19,
+                  "time": 1782644100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.04965508,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "high",
+                  "price": 100.77166899,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.43572373,
+                  "index": 45,
+                  "time": 1782737700000
+                },
+                {
+                  "type": "high",
+                  "price": 100.78493174,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.35691701,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 100.42236737,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ]
+            },
+            "externalStructure": {
+              "lastHH": null,
+              "lastHL": null,
+              "lastLH": null,
+              "lastLL": null,
+              "protectedHigh": null,
+              "protectedLow": null,
+              "swingBias": "ranging"
+            },
+            "internalStructure": {
+              "lastHigh": {
+                "type": "high",
+                "price": 100.78493174,
+                "index": 49,
+                "time": 1782752100000
+              },
+              "lastLow": {
+                "type": "low",
+                "price": 100.42236737,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "bullishBreak": false,
+              "bearishBreak": false,
+              "breakBuffer": 0.030327191990999997,
+              "swingTolerance": 0.10109063997
+            },
+            "rangeState": {
+              "isRange": true,
+              "confidence": 6,
+              "rangeHigh": 102.8709812,
+              "rangeLow": 100.27251103,
+              "rangeWidthPct": 0.025704359679304924,
+              "directionalProgress": 0.257950657944247,
+              "avgRangePct": 0.0034289817317528243,
+              "middleZone": true,
+              "compressed": true,
+              "lowProgress": true,
+              "enoughAlternation": true
+            },
+            "quality": {
+              "atr": 0.5522706385714287,
+              "breakBuffer": 0.030327191990999997,
+              "swingTolerance": 0.10109063997,
+              "swingCount": 9,
+              "rangeConfidence": 6
+            }
+          },
+          "isSqueezeCandidate": false,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 0.5431373627566048,
+            "change12Pct": 0.26239352255392784,
+            "change6Pct": 0.14726304723370268,
+            "range20Pct": 2.438315182292241,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 0,
+            "direction": "NEUTRAL",
+            "evidence": []
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "Range em borda com volatilidade suficiente para monitorar rompimento/rejeicao.",
+          "compression": {
+            "isCompression": false,
+            "score": 1,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": false,
+            "edgePressure": false,
+            "range20Pct": 2.438315182292241,
+            "range50Pct": 2.6991404281239215
+          },
+          "rangePosition": 0.2729187394976017,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.438315182292241
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 40,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 40,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "healthy_pullback",
+      "label": "pullback saudavel",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9426478693319853,
+            "rangeHigh": 112.29906156,
+            "rangeLow": 99.9088,
+            "lastHigh": 112.29906156,
+            "lastLow": 99.9088,
+            "protectedHigh": null,
+            "protectedLow": 99.9088,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 5,
+            "direction": "LONG",
+            "change24Pct": 2.6209838244389756,
+            "change12Pct": 0.6375695547196136,
+            "change6Pct": -0.31590967385154256,
+            "range20Pct": 2.889119268968594,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 58,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.01,
+            "evidence": [
+              "preco_estendido",
+              "rsi_cansando",
+              "momentum_perdendo_forca"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.889119268968594,
+            "range50Pct": 7.665781234322281
+          },
+          "rangePosition": 0.7746498335663545,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.889119268968594
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 49,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TARGET_ZONE_RR_TOO_LOW",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 111.58845366,
+        "stop": 99.59635232975201,
+        "targets": [
+          112.209790797072,
+          130.197942792444,
+          148.186094787816
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 49,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TARGET_ZONE_RR_TOO_LOW",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 111.58845366,
+        "stop": 99.59635232975201,
+        "targets": [
+          112.209790797072,
+          130.197942792444,
+          148.186094787816
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "pullback_to_reversal",
+      "label": "pullback que vira reversao",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "ranging",
+            "phase": "range",
+            "regime": "range",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.6857880004300134,
+            "rangeHigh": 109.86439539,
+            "rangeLow": 99.905,
+            "lastHigh": 109.86439539,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": true,
+            "events": [
+              "RANGE_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": true,
+              "confidence": 4
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "SHORT",
+            "change24Pct": -0.18099606994502537,
+            "change12Pct": -1.7640013586893506,
+            "change6Pct": -2.5218089807302078,
+            "range20Pct": 3.3542836003901435,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_SHORT"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 0,
+            "direction": "NEUTRAL",
+            "evidence": []
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "Range em borda com volatilidade suficiente para monitorar rompimento/rejeicao.",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 3.3542836003901435,
+            "range50Pct": 6.239444426611632
+          },
+          "rangePosition": 0.12233764088716688,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 3.3542836003901435
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 40,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 40,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "SCORE_BELOW_DIRECTIONAL_MINIMUM"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "top_exhaustion",
+      "label": "topo em exaustao",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true,
+          "reason": "Movimento forte em andamento (5.0% em 24h)",
+          "hotMomentumWatchCandidate": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9936344000238942,
+            "rangeHigh": 116.29161013,
+            "rangeLow": 99.89727175,
+            "lastHigh": 116.29161013,
+            "lastLow": 99.89727175,
+            "protectedHigh": null,
+            "protectedLow": 99.89727175,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 5.073749311695597,
+            "change12Pct": 2.6667559547205335,
+            "change6Pct": 1.50925961086189,
+            "range20Pct": 4.6849133091286745,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 58,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 4.81,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 4.6849133091286745,
+            "range50Pct": 10.549741029856428
+          },
+          "rangePosition": 0.9799475522574213,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 4.6849133091286745
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 57,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 116.18725033,
+        "stop": 99.571947449076,
+        "targets": [
+          116.60551873857142,
+          190.95611329415794,
+          215.87906761554393
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 57,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 116.18725033,
+        "stop": 99.571947449076,
+        "targets": [
+          116.60551873857142,
+          190.95611329415794,
+          215.87906761554393
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "bottom_exhaustion",
+      "label": "fundo em exaustao",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true,
+          "reason": "Movimento forte em andamento (4.3% em 24h)",
+          "hotMomentumWatchCandidate": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bearish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.005678784179392274,
+            "rangeHigh": 100.105,
+            "rangeLow": 86.37592921,
+            "lastHigh": 100.105,
+            "lastLow": 86.37592921,
+            "protectedHigh": 100.105,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "SHORT",
+            "change24Pct": -4.352319000737613,
+            "change12Pct": -2.418137676815702,
+            "change6Pct": -1.4118230545483967,
+            "range20Pct": 4.276092626477225,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_SHORT"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 58,
+            "direction": "LONG",
+            "priorTrend": "bearish",
+            "distanceFromEmaAtr": 4.6,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 4.276092626477225,
+            "range50Pct": 10.002758209401382
+          },
+          "rangePosition": 0.021108465916128624,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 4.276092626477225
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "SHORT",
+        "score": 56,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 86.45389364,
+        "stop": 100.35029256728,
+        "targets": [
+          86.09798814342858,
+          23.920098467240052,
+          3.0755000763200684
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "SHORT",
+        "score": 56,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 86.45389364,
+        "stop": 100.35029256728,
+        "targets": [
+          86.09798814342858,
+          23.920098467240052,
+          3.0755000763200684
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "low_liquidity",
+      "label": "baixa liquidez",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": false,
+          "reason": "Volume baixo ($0.0M)"
+        },
+        "structure": {
+          "pass": false,
+          "reason": "NOT_REACHED_AFTER_TICKER_PREFILTER"
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "MOVEMENT_LIFECYCLE_LATE_ENTRY_WAIT_PULLBACK",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "MOVEMENT_LIFECYCLE_LATE_ENTRY_WAIT_PULLBACK"
+      },
+      "autoscan": null,
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": null,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "missing_volume",
+      "label": "volume ausente",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9764521968397705,
+            "rangeHigh": 106.81455333,
+            "rangeLow": 99.886,
+            "lastHigh": 106.81455333,
+            "lastLow": 99.886,
+            "protectedHigh": null,
+            "protectedLow": 99.886,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 2,
+            "direction": "LONG",
+            "change24Pct": 2.001452851159701,
+            "change12Pct": 0.8341338687835596,
+            "change6Pct": 0.28544813828087784,
+            "range20Pct": 2.009328515196944,
+            "volumeAlive": false,
+            "breathingTrend": false,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 68,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.2,
+            "evidence": [
+              "preco_estendido",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "PREFILTER_REVERSAL_FORMING_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.009328515196944,
+            "range50Pct": 4.519895450335435
+          },
+          "rangePosition": 0.9224554154621947,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.009328515196944
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "REVERSAL_FORMING_WAIT_CONFIRMATION",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "REVERSAL_FORMING_WAIT_CONFIRMATION",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "adx_at_threshold",
+      "label": "ADX exatamente no threshold",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": {
+        "closestAdx": 20.044832086738378,
+        "targetAdx": 20
+      },
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "ranging",
+            "phase": "range",
+            "regime": "range",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.5691944568945925,
+            "rangeHigh": 100.73989351,
+            "rangeLow": 99.63069216,
+            "lastHigh": 100.33895598,
+            "lastLow": 99.70448281,
+            "protectedHigh": null,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": true,
+            "events": [
+              "RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE"
+            ],
+            "swings": {
+              "highs": [
+                {
+                  "type": "high",
+                  "price": 100.60550832,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.31809124,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "high",
+                  "price": 100.70567287,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.57552345,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.33895598,
+                  "index": 58,
+                  "time": 1782784500000
+                }
+              ],
+              "lows": [
+                {
+                  "type": "low",
+                  "price": 99.63069216,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "low",
+                  "price": 99.72311906,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.70448281,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ],
+              "combined": [
+                {
+                  "type": "high",
+                  "price": 100.60550832,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.31809124,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.63069216,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "high",
+                  "price": 100.70567287,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.57552345,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.72311906,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.33895598,
+                  "index": 58,
+                  "time": 1782784500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.70448281,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ]
+            },
+            "externalStructure": {
+              "lastHH": null,
+              "lastHL": null,
+              "lastLH": {
+                "type": "high",
+                "price": 100.33895598,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLL": null,
+              "protectedHigh": null,
+              "protectedLow": null,
+              "swingBias": "bearish"
+            },
+            "internalStructure": {
+              "lastHigh": {
+                "type": "high",
+                "price": 100.33895598,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLow": {
+                "type": "low",
+                "price": 99.70448281,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "bullishBreak": false,
+              "bearishBreak": false,
+              "breakBuffer": 0.030078613025999998,
+              "swingTolerance": 0.10026204342
+            },
+            "rangeState": {
+              "isRange": true,
+              "confidence": 5,
+              "rangeHigh": 100.73989351,
+              "rangeLow": 99.70448281,
+              "rangeWidthPct": 0.010327045656377067,
+              "directionalProgress": 0.04927249641132999,
+              "avgRangePct": 0.004678371695226187,
+              "middleZone": true,
+              "compressed": true,
+              "lowProgress": true,
+              "enoughAlternation": true
+            },
+            "quality": {
+              "atr": 0.46976025357142653,
+              "breakBuffer": 0.030078613025999998,
+              "swingTolerance": 0.10026204342,
+              "swingCount": 8,
+              "rangeConfidence": 5
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 0.2369268928493705,
+            "change12Pct": -0.06257434537310474,
+            "change6Pct": -0.16723658415980217,
+            "range20Pct": 1.0384795856903557,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 0,
+            "direction": "NEUTRAL",
+            "evidence": []
+          },
+          "scoutCandidate": false,
+          "scoutCandidateReason": null,
+          "compression": {
+            "isCompression": false,
+            "score": 1,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": false,
+            "edgePressure": false,
+            "range20Pct": 1.0384795856903557,
+            "range50Pct": 1.0384795856903557
+          },
+          "rangePosition": 0.5384922234239958,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 1.0384795856903557
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 55,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "RANGING_STRUCTURE"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "RANGING_STRUCTURE"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 55,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "RANGING_STRUCTURE"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "RANGING_STRUCTURE"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "score_at_threshold",
+      "label": "score exatamente no threshold",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": {
+        "score": 70
+      },
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9838712623611527,
+            "rangeHigh": 108.46443553,
+            "rangeLow": 99.905,
+            "lastHigh": 108.46443553,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 2.4470009114686815,
+            "change12Pct": 1.0642843318608417,
+            "change6Pct": 0.4049293064144717,
+            "range20Pct": 2.351230699910211,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 78,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.99,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "PREFILTER_REVERSAL_FORMING_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.351230699910211,
+            "range50Pct": 5.495112944899682
+          },
+          "rangePosition": 0.9445941059002931,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.351230699910211
+        },
+        "publishable": true
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 70,
+        "stage": "ENTRY",
+        "isExecutable": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stop": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 70,
+        "stage": "ENTRY",
+        "isExecutable": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stop": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoSignal": {
+        "direction": "LONG",
+        "score": 70,
+        "stage": "ENTRY",
+        "readyToTrade": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stopLoss": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2
+      },
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "score_below_threshold",
+      "label": "score um ponto abaixo",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": {
+        "score": 69
+      },
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9838712623611527,
+            "rangeHigh": 108.46443553,
+            "rangeLow": 99.905,
+            "lastHigh": 108.46443553,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 2.4470009114686815,
+            "change12Pct": 1.0642843318608417,
+            "change6Pct": 0.4049293064144717,
+            "range20Pct": 2.351230699910211,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 78,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.99,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "PREFILTER_REVERSAL_FORMING_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.351230699910211,
+            "range50Pct": 5.495112944899682
+          },
+          "rangePosition": 0.9445941059002931,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.351230699910211
+        },
+        "publishable": true
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 69,
+        "stage": "ENTRY",
+        "isExecutable": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stop": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 69,
+        "stage": "ENTRY",
+        "isExecutable": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stop": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "score_above_threshold",
+      "label": "score um ponto acima",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": {
+        "score": 71
+      },
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9838712623611527,
+            "rangeHigh": 108.46443553,
+            "rangeLow": 99.905,
+            "lastHigh": 108.46443553,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 2.4470009114686815,
+            "change12Pct": 1.0642843318608417,
+            "change6Pct": 0.4049293064144717,
+            "range20Pct": 2.351230699910211,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 78,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.99,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "PREFILTER_REVERSAL_FORMING_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.351230699910211,
+            "range50Pct": 5.495112944899682
+          },
+          "rangePosition": 0.9445941059002931,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.351230699910211
+        },
+        "publishable": true
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 71,
+        "stage": "ENTRY",
+        "isExecutable": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stop": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 71,
+        "stage": "ENTRY",
+        "isExecutable": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stop": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoSignal": {
+        "direction": "LONG",
+        "score": 71,
+        "stage": "ENTRY",
+        "readyToTrade": true,
+        "blockers": [],
+        "warnings": [],
+        "entry": 108.32638264,
+        "stopLoss": 107.2431188136,
+        "targets": [
+          110.4929102928,
+          111.5761741192,
+          112.6594379456
+        ],
+        "riskReward": 2
+      },
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "hard_blocker_high_score",
+      "label": "hard blocker com score alto",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": {
+        "score": 95,
+        "hardBlocker": "AUDIT_HARD_BLOCKER"
+      },
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9888936768834187,
+            "rangeHigh": 112.82882893,
+            "rangeLow": 99.905,
+            "lastHigh": 112.82882893,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 3.63039261986617,
+            "change12Pct": 1.6209922639675998,
+            "change6Pct": 0.6559895881904225,
+            "range20Pct": 3.3784762031504476,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 68,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 3.89,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 3.3784762031504476,
+            "range50Pct": 8.176058483114938
+          },
+          "rangePosition": 0.9610730222754116,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 3.3784762031504476
+        },
+        "publishable": true
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 95,
+        "stage": "ENTRY",
+        "isExecutable": false,
+        "blockers": [
+          "AUDIT_HARD_BLOCKER"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 112.68529271,
+        "stop": 111.5584397829,
+        "targets": [
+          114.9389985642,
+          116.0658514913,
+          117.1927044184
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 95,
+        "stage": "ENTRY",
+        "isExecutable": false,
+        "blockers": [
+          "AUDIT_HARD_BLOCKER"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 112.68529271,
+        "stop": 111.5584397829,
+        "targets": [
+          114.9389985642,
+          116.0658514913,
+          117.1927044184
+        ],
+        "riskReward": 2,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "unconfirmed_visual_pattern",
+      "label": "padrao visual nao confirmado",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bearish",
+            "phase": "range",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.20540914221602152,
+            "rangeHigh": 100.37120935,
+            "rangeLow": 99.53797964,
+            "lastHigh": 100.12504908,
+            "lastLow": 99.84140027,
+            "protectedHigh": 100.12504908,
+            "protectedLow": null,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "LIQUIDITY_SWEEP_REJECTION"
+            ],
+            "swings": {
+              "highs": [
+                {
+                  "type": "high",
+                  "price": 100.26256461,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.1311943,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "high",
+                  "price": 100.29551044,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.23386075,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.12504908,
+                  "index": 58,
+                  "time": 1782784500000
+                }
+              ],
+              "lows": [
+                {
+                  "type": "low",
+                  "price": 99.82391225,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "low",
+                  "price": 99.85321731,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.84140027,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ],
+              "combined": [
+                {
+                  "type": "high",
+                  "price": 100.26256461,
+                  "index": 14,
+                  "time": 1782626100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.1311943,
+                  "index": 23,
+                  "time": 1782658500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.82391225,
+                  "index": 27,
+                  "time": 1782672900000
+                },
+                {
+                  "type": "high",
+                  "price": 100.29551044,
+                  "index": 39,
+                  "time": 1782716100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.23386075,
+                  "index": 49,
+                  "time": 1782752100000
+                },
+                {
+                  "type": "low",
+                  "price": 99.85321731,
+                  "index": 54,
+                  "time": 1782770100000
+                },
+                {
+                  "type": "high",
+                  "price": 100.12504908,
+                  "index": 58,
+                  "time": 1782784500000
+                },
+                {
+                  "type": "low",
+                  "price": 99.84140027,
+                  "index": 62,
+                  "time": 1782798900000
+                }
+              ]
+            },
+            "externalStructure": {
+              "lastHH": null,
+              "lastHL": null,
+              "lastLH": {
+                "type": "high",
+                "price": 100.12504908,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLL": null,
+              "protectedHigh": 100.12504908,
+              "protectedLow": null,
+              "swingBias": "bearish"
+            },
+            "internalStructure": {
+              "lastHigh": {
+                "type": "high",
+                "price": 100.12504908,
+                "index": 58,
+                "time": 1782784500000
+              },
+              "lastLow": {
+                "type": "low",
+                "price": 99.84140027,
+                "index": 62,
+                "time": 1782798900000
+              },
+              "bullishBreak": false,
+              "bearishBreak": false,
+              "breakBuffer": 0.029912739792,
+              "swingTolerance": 0.09970913264
+            },
+            "rangeState": {
+              "isRange": false,
+              "confidence": 3,
+              "rangeHigh": 100.37120935,
+              "rangeLow": 99.53797964,
+              "rangeWidthPct": 0.008356603732662834,
+              "directionalProgress": 0.4447027338955411,
+              "avgRangePct": 0.0023798557924653505,
+              "middleZone": false,
+              "compressed": true,
+              "lowProgress": false,
+              "enoughAlternation": true
+            },
+            "quality": {
+              "atr": 0.3081798521428577,
+              "breakBuffer": 0.029912739792,
+              "swingTolerance": 0.09970913264,
+              "swingCount": 8,
+              "rangeConfidence": 3
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "SHORT",
+            "change24Pct": -0.27743804169327263,
+            "change12Pct": -0.40472621076307086,
+            "change6Pct": -0.4484664867858103,
+            "range20Pct": 0.8370972698195682,
+            "volumeAlive": true,
+            "breathingTrend": true,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_SHORT"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 28,
+            "direction": "LONG",
+            "priorTrend": "bearish",
+            "distanceFromEmaAtr": 1.06,
+            "evidence": []
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": false,
+            "score": 2,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": false,
+            "edgePressure": true,
+            "range20Pct": 0.8370972698195682,
+            "range50Pct": 0.8370972698195682
+          },
+          "rangePosition": 0.20540914221602152,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 0.8370972698195682
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "SHORT",
+        "score": 58,
+        "stage": "SCOUT_ONLY",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_SLIGHTLY_LATE_REDUCED_SIZE"
+        ],
+        "entry": 99.70913264,
+        "stop": 100.30738743584001,
+        "targets": [
+          99.46237635542857,
+          97.01698605871998,
+          96.11960386495997
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "SHORT",
+        "score": 58,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_SLIGHTLY_LATE_REDUCED_SIZE"
+        ],
+        "entry": 99.70913264,
+        "stop": 100.30738743584001,
+        "targets": [
+          99.46237635542857,
+          97.01698605871998,
+          96.11960386495997
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "countertrend_candlestick",
+      "label": "candlestick contra tendencia forte",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9902747552119586,
+            "rangeHigh": 115.91968205,
+            "rangeLow": 99.89810281,
+            "lastHigh": 115.91968205,
+            "lastLow": 99.89810281,
+            "protectedHigh": null,
+            "protectedLow": 99.89810281,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 4.689423655596672,
+            "change12Pct": 2.3042698433431057,
+            "change6Pct": 1.155293020422052,
+            "range20Pct": 4.342071269139549,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": false,
+          "turningPoint": {
+            "isTurningPointCandidate": false,
+            "score": 58,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 4.67,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 4.342071269139549,
+            "range50Pct": 10.191354796378427
+          },
+          "rangePosition": 0.9676993554733877,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 4.342071269139549
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 58,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 115.76386827,
+        "stop": 99.57396397884399,
+        "targets": [
+          116.1445016717143,
+          188.61843758020206,
+          212.90329401693606
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 58,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 115.76386827,
+        "stop": 99.57396397884399,
+        "targets": [
+          116.1445016717143,
+          188.61843758020206,
+          212.90329401693606
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "mtf_conflict",
+      "label": "conflito 15m contra 1h/4h",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9863662227746498,
+            "rangeHigh": 110.18982039,
+            "rangeLow": 99.905,
+            "lastHigh": 110.18982039,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": true,
+          "momentum": {
+            "isMomentumContinuation": true,
+            "score": 4,
+            "direction": "LONG",
+            "change24Pct": 2.918798099976766,
+            "change12Pct": 1.286633929939221,
+            "change6Pct": 0.5052932374785212,
+            "range20Pct": 2.7609597809272612,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": false,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 78,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 3.4,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "MOMENTUM_CONTINUATION_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.7609597809272612,
+            "range50Pct": 6.554132102084669
+          },
+          "rangePosition": 0.952636967442922,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.7609597809272612
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "LONG",
+        "score": 48,
+        "stage": "LATE_ENTRY_BLOCKED",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 110.04959944,
+        "stop": 99.596861121568,
+        "targets": [
+          110.35409360514285,
+          157.08692187294398,
+          172.76602935059196
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoscan": {
+        "rawSignal": "LONG",
+        "score": 48,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "TP1_MATHEMATICAL_NOT_EXECUTABLE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK",
+          "TRADE_QUALITY_POOR"
+        ],
+        "warnings": [
+          "EXTENDED_FROM_OPERATIONAL_ZONE",
+          "TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED",
+          "TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT",
+          "TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP",
+          "ENTRY_TIMING_LATE_FROM_ZONE",
+          "ENTRY_TOO_LATE_WAIT_PULLBACK"
+        ],
+        "entry": 110.04959944,
+        "stop": 99.596861121568,
+        "targets": [
+          110.35409360514285,
+          157.08692187294398,
+          172.76602935059196
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": null
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "STAGE_DRIFT"
+      ]
+    },
+    {
+      "scenario": "same_symbol_spot_futures",
+      "label": "mesmo simbolo em Spot e Futures",
+      "marketType": "spot",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9838712623611527,
+            "rangeHigh": 108.46443553,
+            "rangeLow": 99.905,
+            "lastHigh": 108.46443553,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 2.4470009114686815,
+            "change12Pct": 1.0642843318608417,
+            "change6Pct": 0.4049293064144717,
+            "range20Pct": 2.351230699910211,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 78,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.99,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "PREFILTER_REVERSAL_FORMING_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.351230699910211,
+            "range50Pct": 5.495112944899682
+          },
+          "rangePosition": 0.9445941059002931,
+          "timeframe": "1h",
+          "marketType": "spot",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.351230699910211
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "REVERSAL_FORMING_WAIT_CONFIRMATION",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "REVERSAL_FORMING_WAIT_CONFIRMATION",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    },
+    {
+      "scenario": "same_symbol_spot_futures",
+      "label": "mesmo simbolo em Spot e Futures",
+      "marketType": "futures",
+      "deterministicAsOf": "2026-06-30T23:55:00.000Z",
+      "metadata": null,
+      "controlledPolicyProbe": null,
+      "prefilter": {
+        "ticker": {
+          "pass": true
+        },
+        "structure": {
+          "pass": true,
+          "structure": {
+            "version": "market-structure-v1",
+            "timeframe": "1h",
+            "trend": "bullish",
+            "phase": "impulse",
+            "regime": "trend",
+            "bos": false,
+            "bosDirection": null,
+            "choch": false,
+            "chochDirection": null,
+            "positionInZone": 0.9838712623611527,
+            "rangeHigh": 108.46443553,
+            "rangeLow": 99.905,
+            "lastHigh": 108.46443553,
+            "lastLow": 99.905,
+            "protectedHigh": null,
+            "protectedLow": 99.905,
+            "isPullback": false,
+            "isReversalWarning": false,
+            "isRange": false,
+            "events": [
+              "SLOPE_TREND_LOW_STRUCTURE_DATA"
+            ],
+            "swings": {
+              "highs": [],
+              "lows": [],
+              "combined": []
+            },
+            "externalStructure": {},
+            "internalStructure": {},
+            "rangeState": {
+              "isRange": false,
+              "confidence": 0
+            }
+          },
+          "isSqueezeCandidate": true,
+          "momentumCandidate": false,
+          "momentum": {
+            "isMomentumContinuation": false,
+            "score": 3,
+            "direction": "LONG",
+            "change24Pct": 2.4470009114686815,
+            "change12Pct": 1.0642843318608417,
+            "change6Pct": 0.4049293064144717,
+            "range20Pct": 2.351230699910211,
+            "volumeAlive": true,
+            "breathingTrend": false,
+            "wickTrapRisk": true,
+            "fastLane": false,
+            "reason": "MOMENTUM_CONTINUATION_WATCH_LONG"
+          },
+          "turningPointCandidate": true,
+          "turningPoint": {
+            "isTurningPointCandidate": true,
+            "score": 78,
+            "direction": "SHORT",
+            "priorTrend": "bullish",
+            "distanceFromEmaAtr": 2.99,
+            "evidence": [
+              "preco_estendido",
+              "movimento_esticado",
+              "rsi_cansando",
+              "momentum_perdendo_forca",
+              "pavio_de_rejeicao"
+            ]
+          },
+          "scoutCandidate": true,
+          "scoutCandidateReason": "PREFILTER_REVERSAL_FORMING_WATCH",
+          "compression": {
+            "isCompression": true,
+            "score": 3,
+            "rangeContracting": false,
+            "dryVolume": false,
+            "narrowRange": true,
+            "edgePressure": true,
+            "range20Pct": 2.351230699910211,
+            "range50Pct": 5.495112944899682
+          },
+          "rangePosition": 0.9445941059002931,
+          "timeframe": "1h",
+          "marketType": "futures",
+          "volatilityPolicy": {
+            "minRangeRatio": 0.0025,
+            "rangeScoutRatio": 0.0035,
+            "chopRatio": 0.005,
+            "maxExpansionPct": 15
+          },
+          "maxExpansion": 2.351230699910211
+        },
+        "publishable": false
+      },
+      "manual": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "REVERSAL_FORMING_WAIT_CONFIRMATION",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "1h",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoscan": {
+        "rawSignal": "NO_TRADE",
+        "score": 33,
+        "stage": "NEUTRAL",
+        "isExecutable": false,
+        "blockers": [
+          "REVERSAL_FORMING_WAIT_CONFIRMATION",
+          "REVERSAL_FORMING_WAIT_CONFIRMATION"
+        ],
+        "warnings": [],
+        "entry": null,
+        "stop": null,
+        "targets": [
+          null,
+          null,
+          null
+        ],
+        "riskReward": null,
+        "executionTF": "1h",
+        "requestedTimeframe": "multi",
+        "analyzedUntil": 1782856500000,
+        "closedCandles": {
+          "5m": 79,
+          "15m": 79,
+          "1h": 79,
+          "4h": 59,
+          "1d": 39,
+          "1w": 14
+        },
+        "noTradeReason": "REVERSAL_FORMING_WAIT_CONFIRMATION"
+      },
+      "autoSignal": null,
+      "inputIntegrity": {
+        "allCandlesDeclaredClosed": true,
+        "lastRaw1hTimestamp": 1782860100000,
+        "manualAnalyzedUntil": 1782856500000,
+        "autoscanAnalyzedUntil": 1782856500000,
+        "liveNewsUsed": false,
+        "liveOrderBookUsed": false,
+        "generativeAiUsed": false,
+        "derivativesSource": "DISABLED_FOR_AUDIT"
+      },
+      "divergenceClasses": [
+        "EXPECTED_PRODUCT_DIFFERENCE"
+      ]
+    }
+  ]
+}

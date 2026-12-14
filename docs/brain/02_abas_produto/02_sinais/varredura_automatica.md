@@ -1,5 +1,15 @@
 # Varredura Automática (Autoscan) e Nexus Radar
 
+## 2026-07-29 - Identidade, shadow e freshness operacional
+
+- Radar identifica ativo por `exchange + marketType + symbol`; Spot e Futures nao compartilham documento, watcher ou cooldown.
+- Shadow e somente telemetria e nunca cria direcao, plano, scout ou entrada quando o motor retorna `NO_TRADE`.
+- Sinal Automatico precisa ser reobservado no ciclo atual; item antigo vai para historico com `REVALIDATION_REQUIRED`.
+- Faixa derivada para display nao substitui o plano central.
+- A migracao do indice Radar deve ser validada em Mongo isolado antes de producao.
+
+Links: [[motor_de_analise]], [[execution_watcher]], [[spot_vs_futures]], [[bugs_resolvidos]].
+
 ## 2026-06-28 - Guardrail de entrada/stop/alvo para mercados tradicionais
 
 - `scannerV2.js` deixou de calcular plano tradicional por percentual fixo simples dentro de `adaptTraditionalAnalysisToSignal`.

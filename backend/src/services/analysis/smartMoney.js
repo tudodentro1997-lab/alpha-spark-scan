@@ -427,14 +427,26 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   const volumeStrength = volumeSpike ? 'STRONG' : 'NORMAL';
 
   // Lógica simples de OI se disponível
-  const oi = Number(derivatives?.openInterest || derivatives?.openInterestUsd || 0);
+  const derivativesAvailable = derivatives?.available === true || (
+    derivatives?.available !== false && [
+      derivatives?.fundingRate,
+      derivatives?.openInterest,
+      derivatives?.openInterestUsd,
+      derivatives?.oiChangePct,
+      derivatives?.openInterestChangePct,
+      derivatives?.oiChange24h,
+    ].some(value => value !== null && value !== undefined)
+  );
+  const oi = derivativesAvailable ? Number(derivatives?.openInterest ?? derivatives?.openInterestUsd ?? 0) : null;
   const oiChangePct = Number(
-    derivatives?.oiChangePct ??
+    derivativesAvailable ? (derivatives?.oiChangePct ??
     derivatives?.openInterestChangePct ??
     derivatives?.oiChange24h ??
-    0
+    0) : 0
   );
-  const oiConfirmation = oiChangePct > 2
+  const oiConfirmation = !derivativesAvailable
+    ? 'UNAVAILABLE'
+    : oiChangePct > 2
     ? 'OI_EXPANDING'
     : oi > 0
       ? 'OI_PRESENT'
@@ -443,9 +455,10 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   return {
     volumeSpike,
     volumeStrength,
+    derivativesAvailable,
     oiConfirmation,
     oiChangePct,
-    fundingRate: derivatives?.fundingRate || 0,
+    fundingRate: derivativesAvailable ? derivatives?.fundingRate ?? 0 : null,
     openInterest: oi
   };
 }

@@ -35,6 +35,10 @@ import { getAssetDnaProfile, resolveAssetDnaThreshold } from './assetDnaProfile.
 import { generateVisualReplaySvg } from './visualReplayGenerator.js';
 import { decisionAutoLearner } from './decisionAutoLearner.js';
 import { generateValidationMap } from './validationMap.js';
+import { normalizeClosedCandles, resolveAnalysisAsOfTime } from './closedCandleNormalizer.js';
+import { normalizeDerivativesContract } from './derivativesContract.js';
+import { normalizeTechnicalDirection } from './signalDirection.js';
+export { normalizeTechnicalDirection } from './signalDirection.js';
 import { runNexusAgents } from '../nexusAgents/index.js';
 import {
   buildManualEntryVerdict,
@@ -61,8 +65,8 @@ async function getBTCBias(options = {}) {
         exchangeService.fetchOHLCV('BTC/USDT', '1h', 60, 'binance', 'spot'),
         exchangeService.fetchOHLCV('BTC/USDT', '4h', 60, 'binance', 'spot'),
       ]);
-      const closedBtc1h = safeSlice(klines1h);
-      const closedBtc4h = safeSlice(klines4h);
+      const closedBtc1h = safeSlice(klines1h, '1h', now, 'btc_guard');
+      const closedBtc4h = safeSlice(klines4h, '4h', now, 'btc_guard');
       const struct1h = smartMoney.detectStructure(closedBtc1h, '1h');
       const struct4h = smartMoney.detectStructure(closedBtc4h, '4h');
 
@@ -96,8 +100,8 @@ async function getBTCBias(options = {}) {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
-function safeSlice(arr) {
-  return Array.isArray(arr) && arr.length > 1 ? arr.slice(0, -1) : [];
+function safeSlice(arr, timeframe, asOfTime = Date.now(), source = 'analysis') {
+  return normalizeClosedCandles({ candles: arr, timeframe, asOfTime, source }).candles;
 }
 
 const DATA_QUALITY_MIN_CANDLES = {
@@ -633,7 +637,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
     const adaptiveWeights = decisionAutoLearner.getAdaptiveWeights();
 
-    const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
+    const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives: rawDerivatives } = data;
+    const derivatives = normalizeDerivativesContract(rawDerivatives, { marketType, source: exchange });
 
     const normalizedTargetTimeframe = SUPPORTED_EXECUTION_TIMEFRAMES.includes(targetTimeframe) ? targetTimeframe : '1h';
     const isMulti = normalizedTargetTimeframe === 'multi';
@@ -642,12 +647,23 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
     // ── Closed klines (anti-repainting) ──────────────────────
-    const closed5m = safeSlice(klines5m);
-    const closed15m = safeSlice(klines15m);
-    const closed1h = safeSlice(klines1h);
-    const closed4h = safeSlice(klines4h);
-    const closed1d = safeSlice(klines1d);
-    const closed1w = safeSlice(klines1w);
+    const asOfTime = resolveAnalysisAsOfTime({ data, options });
+    const normalizedFrames = Object.fromEntries(Object.entries({
+      '5m': klines5m, '15m': klines15m, '1h': klines1h,
+      '4h': klines4h, '1d': klines1d, '1w': klines1w,
+    }).map(([timeframe, candles]) => [timeframe, normalizeClosedCandles({
+      candles,
+      timeframe,
+      asOfTime,
+      source: options.source || 'analysis',
+      inputContract: options.inputContract || 'RAW_OHLCV',
+    })]));
+    const closed5m = normalizedFrames['5m'].candles;
+    const closed15m = normalizedFrames['15m'].candles;
+    const closed1h = normalizedFrames['1h'].candles;
+    const closed4h = normalizedFrames['4h'].candles;
+    const closed1d = normalizedFrames['1d'].candles;
+    const closed1w = normalizedFrames['1w'].candles;
 
     // CVD live nunca deve contaminar replay historico/backtest.
     if (!backtestMode) {
@@ -691,7 +707,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const closedExecutionPrice = execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0;
     const currentPrice = closedExecutionPrice;
     const displayPrice = tickerPrice || closedExecutionPrice;
-    const asOfTime = execKlines?.[execKlines.length - 1]?.time
+    const maxCandleOpenTime = execKlines?.[execKlines.length - 1]?.time
       ?? execKlines?.[execKlines.length - 1]?.openTime
       ?? execKlines?.[execKlines.length - 1]?.timestamp
       ?? null;
@@ -1696,7 +1712,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const result = {
       symbol: baseSymbol,
       name: baseSymbol,
-      timestamp: Array.isArray(execKlines) && execKlines.length > 0 ? execKlines[execKlines.length - 1][0] : Date.now(),
+      timestamp: execKlines[execKlines.length - 1]?.openTime ?? execKlines[execKlines.length - 1]?.time ?? asOfTime,
       price: displayPrice,
       visualReplaySvg,
       visualReplayDataUri: svgToDataUri(visualReplaySvg),
@@ -1705,6 +1721,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
       marketType,
       exchangeSource: exchange,
+      candleTelemetry: Object.fromEntries(Object.entries(normalizedFrames).map(([timeframe, frame]) => [timeframe, frame.telemetry])),
       institutionalFlow: {
         long: stageInst,
         short: stageInstShort,
@@ -1718,11 +1735,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         orderBook: obAnalysis
       },
       derivativesSnapshot: {
-        available: marketType === 'futures',
-        openInterest: Number(derivatives?.openInterest || 0),
-        openInterestUsd: Number(derivatives?.openInterestUsd || 0),
-        oiChangePct: Number(derivatives?.oiChangePct || 0),
-        fundingRate: Number(derivatives?.fundingRate || 0)
+        available: derivatives.available,
+        source: derivatives.source,
+        unavailableReason: derivatives.unavailableReason,
+        openInterest: derivatives.openInterest,
+        openInterestUsd: derivatives.openInterestUsd,
+        oiChangePct: derivatives.oiChangePct,
+        fundingRate: derivatives.fundingRate
       },
 
       // Meta
@@ -1814,7 +1833,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         action: decisionAction,
         reasons: isActiveSignal ? [
           ...(blockedByGuard ? [`Execucao bloqueada: ${guardReason || 'guarda de risco ativo'}`] : []),
-          `Score de Confiança: ${score100}/100`,
+          `Score técnico: ${score100}/100`,
           `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
           `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`,
           ...(cvdReason ? [cvdReason] : [])
@@ -1824,6 +1843,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         ]
       },
       confidenceScore: score100,
+      score100,
+      technicalScore: score100,
+      scoreVersion: scoreCalibration.version,
+      scoreConfigHash: `weights-${Object.values(scoreCalibration.weights || {}).reduce((sum, value) => sum + Number(value || 0), 0).toFixed(2)}-${scoreCalibration.operationalVersion}`,
+      scoreInterpretation: 'ORDINAL_TECHNICAL_SCORE',
       blockedByGuard: blockedByGuard,
       guardReason: guardReason,
       sessionInfo: {
@@ -2172,8 +2196,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       }
     }
     // ─── VALIDATION MAP INTEGRATION ────────────────────────────
-    if (result.signal === 'LONG' || result.signal === 'SHORT') {
-      const isLong = result.signal === 'LONG';
+    const validationDirection = normalizeTechnicalDirection(result.rawSignal);
+    if (validationDirection === 'LONG' || validationDirection === 'SHORT') {
+      const isLong = validationDirection === 'LONG';
       const entryPriceVal = Number(result.tradeStrategy?.entry || currentPrice);
       const stopLossVal = Number(result.tradeStrategy?.stopLoss || (isLong ? entryPriceVal * 0.99 : entryPriceVal * 1.01));
       const tp1Val = Number(result.tradeStrategy?.takeProfit1 || result.tradeStrategy?.takeProfit || (isLong ? entryPriceVal * 1.015 : entryPriceVal * 0.985));
@@ -2190,7 +2215,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         timeframe: execTF,
         currentPrice: currentPrice,
         currentDecision: {
-          action: result.signal,
+          action: validationDirection,
           title: `Entrada de ${result.signal} Executável`,
           message: `Sinal ativo com entrada recomendada em ${entryPriceVal}`,
           mainReason: result.reason || 'Confluência institucional confirmada.',
@@ -2335,6 +2360,26 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       }
     }
 
+    result.direction = normalizeTechnicalDirection(result.rawSignal);
+    result.displaySignal = result.signal;
+    result.analysisStage = result.signalStage;
+    result.decisionSnapshot = Object.freeze({
+      rawSignal: result.direction,
+      technicalScore: result.technicalScore,
+      analysisStage: result.analysisStage,
+      blockers: [...(result.executionBlockers || [])],
+      warnings: [...(result.warnings || [])],
+      executionPlan: result.tradeStrategy ? { ...result.tradeStrategy } : null,
+      maxCandleCloseTime: normalizedFrames[execTF]?.telemetry?.maxCandleCloseTime ?? null,
+      asOfTime,
+    });
+    result.shadowObservations = result.nexusAgentsShadow || null;
+    result.productDecision = null;
+    result.executionDecision = {
+      ready: result.isExecutable === true,
+      direction: result.direction,
+    };
+
     return result;
   } catch (error) {
     logger.error(`❌ [ANALYSIS ERROR] Falha crítica ao analisar ${symbol}: ${error.message}`);
@@ -2366,7 +2411,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 export function stageOneQuickScan(asset, klines, options = {}) {
   if (!klines || klines.length < 20) return { pass: false, reason: 'Dados insuficientes' };
   const mode = options.mode || 'safe';
-  const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
+  const closedKlines = normalizeClosedCandles({
+    candles: klines,
+    timeframe: options.timeframe || '1h',
+    asOfTime: options.asOfTime ?? Date.now(),
+    source: options.source || 'stage_one_quick_scan',
+    inputContract: options.inputContract || 'RAW_OHLCV',
+  }).candles;
   const structure = smartMoney.detectStructure(closedKlines, '1h');
   const lastCandle = closedKlines[closedKlines.length - 1];
   const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;

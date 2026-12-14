@@ -692,7 +692,7 @@ export async function runRotatingScanner(options = {}) {
                 exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
                 exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
                 exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
-                  { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+                  { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_FETCH_FAILED' }
                 ))
               ]);
               try {
@@ -744,14 +744,20 @@ export async function runRotatingScanner(options = {}) {
           if (traditionalMarket) {
             analysis.executionVenue = 'analysis_only';
             analysis.isExecutable = false;
-            if (analysis.signalStage === 'ENTRY' || analysis.signalStage === 'EXECUTABLE') {
-              analysis.signalStage = 'SETUP';
-            }
+            analysis.autoscanAction = {
+              action: 'PUBLISH_WATCHLIST',
+              reasonCode: 'TRADITIONAL_MARKET_ANALYSIS_ONLY',
+            };
             analysis.executionWarnings = [
               ...(analysis.executionWarnings || []),
               'Mercado tradicional em modo de analise. Execucao automatica nao habilitada.'
             ];
           }
+
+          analysis.autoscanAction ||= {
+            action: analysis.isExecutable === true ? 'PUBLISH_EXECUTABLE' : 'PUBLISH_WATCHLIST',
+            reasonCode: analysis.isExecutable === true ? 'CENTRAL_PLAN_EXECUTABLE' : 'AUTOSCAN_OBSERVATION_ONLY',
+          };
 
           if (fastDiscovery) {
             analysis.discoveryLane = 'FAST_DISCOVERY';
@@ -1256,7 +1262,7 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
       exchange.fetchOHLCV(symbolFormatted, '1d', 200, 'binance', marketType).catch(() => []),
       exchange.fetchOHLCV(symbolFormatted, '1w', 52, 'binance', marketType).catch(() => []),
       exchange.fetchDerivatives(symbolFormatted, 'binance', marketType).catch(() => (
-        { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+        { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_FETCH_FAILED' }
       ))
     ]);
 

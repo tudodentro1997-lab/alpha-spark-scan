@@ -329,6 +329,12 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
     directionLabel: direction === 'LONG' ? 'COMPRA' : 'VENDA',
     stage,
     readyToTrade: PUBLISHABLE_STAGES.has(stage),
+    currentCycleValidated: true,
+    freshnessStatus: 'CURRENT_CYCLE',
+    autoSignalAction: {
+      action: PUBLISHABLE_STAGES.has(stage) ? 'PUBLISH_CURRENT_SIGNAL' : 'PUBLISH_WATCHLIST',
+      reasonCode: PUBLISHABLE_STAGES.has(stage) ? 'CENTRAL_STAGE_PUBLISHABLE' : 'CENTRAL_STAGE_WATCHLIST',
+    },
     score: Math.round(score),
     setup: signal.setupType || signal.setup?.name || signal.setupQuality || signal.marketRegime?.dominantRegime || 'Setup técnico',
     timeframe: signal.decisionTimeframe || signal.timeframe || signal.executionPlan?.timeframe || '15m',
@@ -340,6 +346,8 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
       high: entryRange.high,
       source: entryRange.source
     },
+    derivedEntryRange: entryRange.source === 'auto_tolerance',
+    derivedBy: entryRange.source === 'auto_tolerance' ? 'AUTO_SIGNAL_POLICY' : null,
     stopLoss: stop,
     takeProfit1: tp1,
     takeProfit2: safeTp2,
@@ -373,7 +381,14 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
     };
   }
 
+  if (signal.revalidationRequired === true || signal.currentCycleValidated === false) {
+    return { allowed: false, reason: 'AUTO_SIGNAL_REVALIDATION_REQUIRED', item: { ...item, readyToTrade: false }, signal: null };
+  }
+
   const targets = [item.takeProfit1, item.takeProfit2, item.takeProfit3].filter(value => Number(value) > 0);
+  const executionEntryRange = item.derivedEntryRange === true
+    ? { low: item.entry, high: item.entry, source: 'central_exact_entry' }
+    : item.entryRange;
   const executionPlan = {
     ...(signal.executionPlan || {}),
     direction: item.direction,
@@ -382,9 +397,9 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
     levels: {
       ...(signal.executionPlan?.levels || {}),
       entry: item.entry,
-      entryLow: item.entryLow,
-      entryHigh: item.entryHigh,
-      entryRange: item.entryRange,
+      entryLow: executionEntryRange.low,
+      entryHigh: executionEntryRange.high,
+      entryRange: executionEntryRange,
       stopLoss: item.stopLoss,
       stop: item.stopLoss,
       takeProfit1: item.takeProfit1,
@@ -403,9 +418,9 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
     marketType: item.market || signal.marketType,
     entryPrice: item.entry,
     entry: item.entry,
-    entryLow: item.entryLow,
-    entryHigh: item.entryHigh,
-    entryRange: item.entryRange,
+    entryLow: executionEntryRange.low,
+    entryHigh: executionEntryRange.high,
+    entryRange: executionEntryRange,
     stopLoss: item.stopLoss,
     takeProfit: item.takeProfit1,
     takeProfit1: item.takeProfit1,
@@ -421,9 +436,10 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
       stage: item.stage,
       market: item.market,
       entry: item.entry,
-      entryLow: item.entryLow,
-      entryHigh: item.entryHigh,
-      entryRange: item.entryRange,
+      entryLow: executionEntryRange.low,
+      entryHigh: executionEntryRange.high,
+      entryRange: executionEntryRange,
+      displayEntryRangeDerived: item.derivedEntryRange,
       stopLoss: item.stopLoss,
       takeProfit1: item.takeProfit1,
       takeProfit2: item.takeProfit2,
@@ -435,9 +451,9 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
       ...(signal.tradeStrategy || {}),
       entry: item.entry,
       plannedEntry: item.entry,
-      entryLow: item.entryLow,
-      entryHigh: item.entryHigh,
-      entryRange: item.entryRange,
+      entryLow: executionEntryRange.low,
+      entryHigh: executionEntryRange.high,
+      entryRange: executionEntryRange,
       stopLoss: item.stopLoss,
       takeProfit: item.takeProfit1,
       takeProfit2: item.takeProfit2,
@@ -551,13 +567,26 @@ export async function publishAutoSignalFeed(options = {}) {
   const stored = await Settings.findOne({ key }).lean();
   const existingSnapshot = stored?.value || null;
 
-  // Merge signals and watchlist
-  const { signals, watchlist } = mergeFeedItems(existingSnapshot, snapshot, now);
-
-  snapshot.signals = signals;
-  snapshot.watchlist = watchlist;
-  snapshot.published = signals.length;
-  snapshot.watching = watchlist.length;
+  const currentKeys = new Set([
+    ...snapshot.signals.map(item => `${item.symbol}:${item.direction}`),
+    ...snapshot.watchlist.map(item => `${item.symbol}:${item.direction}`),
+  ]);
+  const previousItems = [
+    ...(existingSnapshot?.signals || []),
+    ...(existingSnapshot?.watchlist || []),
+    ...(existingSnapshot?.history || []),
+  ];
+  snapshot.history = previousItems
+    .filter(item => !currentKeys.has(`${item.symbol}:${item.direction}`))
+    .filter(item => isSameDayInTz(item.detectedAt, now) && isItemFresh(item, now))
+    .map(item => ({
+      ...item,
+      readyToTrade: false,
+      currentCycleValidated: false,
+      revalidationRequired: true,
+      freshnessStatus: 'REVALIDATION_REQUIRED',
+    }))
+    .slice(0, MAX_SIGNALS);
 
   await Settings.findOneAndUpdate(
     { key },
@@ -600,6 +629,13 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
   const stale = isSnapshotStale(snapshot.generatedAt, now);
   const signals = stale ? [] : (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now) && isItemFresh(s, now));
   const watchlist = stale ? [] : (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now) && isItemFresh(w, now));
+  const history = (snapshot.history || []).map(item => ({
+    ...item,
+    readyToTrade: false,
+    currentCycleValidated: false,
+    revalidationRequired: true,
+    freshnessStatus: 'REVALIDATION_REQUIRED',
+  }));
 
   return {
     ...snapshot,
@@ -608,6 +644,7 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
     watching: watchlist.length,
     signals,
     watchlist,
+    history,
   };
 }
 

@@ -269,6 +269,17 @@ Regra:
 
 ## Registro de mudancas do modulo
 
+### 2026-07-29 - Contrato central imutavel e candles fechados normalizados
+
+- `rawSignal`, `technicalScore`, `analysisStage` e `decisionSnapshot` formam a decisao tecnica central; textos de apresentacao nao participam da logica.
+- Manual, Autoscan, Sinais Automaticos e Radar anexam actions proprias sem recalcular direcao, score ou estagio.
+- `normalizeClosedCandles()` usa `closeTime <= asOfTime`; nao existe remocao cega do ultimo candle no motor/prefilter.
+- Score legado mantem pesos e thresholds, mas e identificado como `ORDINAL_TECHNICAL_SCORE`, com versao e hash.
+- Derivativos indisponiveis usam `null` e motivo explicito; ausencia nao representa zero nem confirmacao.
+- Nenhuma recalibracao quantitativa foi feita.
+
+Links: [[varredura_automatica]], [[execution_watcher]], [[spot_vs_futures]], [[changelog]].
+
 ### 2026-07-07 - Contexto central de medias moveis em modo shadow
 
 - Criado `backend/src/services/analysis/movingAverageContext.js` para centralizar leitura de EMA/SMA por perfil sem alterar score final, sinal final ou execucao.

@@ -18,6 +18,12 @@ import {
 } from './opportunityQualityRanker.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
+import {
+  buildMarketIdentity,
+  buildMarketIdentityFilter,
+  buildMarketIdentityKey,
+} from '../marketIdentity.js';
+import { resolveRadarOperationalDecision } from './radarDecisionContract.js';
 
 const DEFAULT_MAX_RADAR_SLOTS = 25;
 const DEFAULT_MAX_TRIGGER_ASSETS = 10;
@@ -94,20 +100,13 @@ export class RadarService {
    * Adiciona ou atualiza um ativo no Radar.
    */
   async addToRadar(analysis) {
-    const radarAnalysis = promoteEarlyMoveForRadar(promoteReversalFormationForRadar(analysis));
+    const radarAnalysis = analysis;
+    const radarObservation = promoteEarlyMoveForRadar(promoteReversalFormationForRadar({ ...analysis }));
     const symbol = radarAnalysis.symbol || radarAnalysis.asset?.symbol;
     const base = radarAnalysis.asset?.base || symbol?.split('/')[0];
-    const agentsFinal = radarAnalysis.nexusAgentsShadow?.final || null;
-    const agentsDirection = agentsFinal?.sendToRadar === true
-      ? normalizeRadarSignal(agentsFinal.finalDirection)
-      : 'NO_TRADE';
-    const signal = normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal) !== 'NO_TRADE'
-      ? normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal)
-      : agentsDirection;
-    const score100 = Math.max(
-      Number(radarAnalysis.score100 ?? radarAnalysis.confidenceScore ?? 0),
-      Number(agentsFinal?.finalConfidence || 0)
-    );
+    const centralDecision = resolveRadarOperationalDecision(radarAnalysis);
+    const signal = centralDecision.direction;
+    const score100 = centralDecision.technicalScore;
     const scoreObj = radarAnalysis.scoreObj || {};
     const aiResult = radarAnalysis.aiResult || {};
     const volume24h = getRadarVolume24h(radarAnalysis);
@@ -117,31 +116,26 @@ export class RadarService {
 
     if (
       !symbol ||
-      (signal !== 'LONG' && signal !== 'SHORT')
+      centralDecision.eligibleForDirectionalRadar !== true
     ) return;
-
-    if (agentsDirection !== 'NO_TRADE' && normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal) === 'NO_TRADE') {
-      radarAnalysis.rawSignal = agentsDirection;
-      radarAnalysis.signal = agentsDirection;
-      radarAnalysis.signalStage = agentsFinal.finalStatus || 'PRE_MOVEMENT';
-      radarAnalysis.confidenceScore = score100;
-      radarAnalysis.score100 = score100;
-      radarAnalysis.reason = agentsFinal.winningThesis || agentsFinal.confirmationPlan?.confirmationText || radarAnalysis.reason;
-      radarAnalysis.setupQuality = agentsFinal.confirmed
-        ? 'Tese confirmada pelos Nexus Agents'
-        : 'Pre-movimento detectado pelos Nexus Agents; aguardando confirmacao.';
-    }
 
     try {
       const marketType = normalizeMarketType(radarAnalysis.marketType || radarAnalysis.asset?.marketType || 'futures');
       const fullSymbol = exchange.normalizeSymbol(symbol, marketType);
+      const marketIdentity = buildMarketIdentity({
+        exchange: radarAnalysis.exchange || radarAnalysis.source || 'binance',
+        marketType,
+        symbol: fullSymbol,
+      });
+      const identityFilter = buildMarketIdentityFilter(marketIdentity);
+      const marketIdentityKey = buildMarketIdentityKey(marketIdentity);
       if (!exchange.hasMarket(fullSymbol, 'binance', marketType)) {
         logger.info(`[RADAR] ${fullSymbol} ignorado: nao existe na Binance ${marketLabel(marketType)}.`);
         return;
       }
 
       // 1. Verificar se ja existe no radar
-      const existing = await Radar.findOne({ symbol: fullSymbol });
+      const existing = await Radar.findOne(identityFilter);
       const previousPlan = existing?.executionPlan || existing?.data?.executionPlan || null;
       let executionPlan = buildExecutionWatcherDecision(radarAnalysis, previousPlan, {
         alphaEntryScore,
@@ -161,6 +155,10 @@ export class RadarService {
       const trackedAnalysis = {
         ...radarAnalysis,
         marketType,
+        radarAction: {
+          action: executionPlan.readyToExecute ? 'READY_TO_EXECUTE' : 'MONITOR',
+          reasonCode: executionPlan.readyToExecute ? 'WATCHER_CONFIRMED_CENTRAL_PLAN' : executionPlan.state,
+        },
         genericScore: score100,
         score100: radarScore,
         opportunityQuality: qualitySnapshot.quality,
@@ -170,7 +168,7 @@ export class RadarService {
       const needsFirstJournalRecord = !existing?.data?.opportunityAuditStartedAt;
       const nextPhase = executionPlan.readyToExecute || executionPlan.scoutReady ? 'TRIGGER' : 'WATCHER';
       if (existing) {
-        await Radar.updateOne({ symbol: fullSymbol }, {
+        await Radar.updateOne(identityFilter, {
           status: 'MONITORING',
           score100: radarScore,
           ...qualitySnapshot.fields,
@@ -180,6 +178,8 @@ export class RadarService {
           volume24h,
           change24h,
           marketType,
+          exchange: marketIdentity.exchange,
+          marketIdentityKey,
           signal,
           phase: nextPhase,
           scoreWeakChecks: 0,
@@ -205,7 +205,7 @@ export class RadarService {
           lastCheckedAt: new Date(),
           expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: buildQualityData(existing.data || {}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || existing.data?.nexusAgentsShadow || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
+          data: buildQualityData(existing.data || {}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarObservation.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || existing.data?.nexusAgentsShadow || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
         });
         if (needsFirstJournalRecord) {
           recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
@@ -233,6 +233,8 @@ export class RadarService {
       const newRadarEntry = {
         symbol: fullSymbol,
         base,
+        exchange: marketIdentity.exchange,
+        marketIdentityKey,
         marketType,
         signal,
         reason: executionPlan.summary || aiResult.reason || 'Aguardando confluencia matematica',
@@ -266,7 +268,7 @@ export class RadarService {
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: buildQualityData({}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || null, opportunityAuditStartedAt: detectedAt }),
+        data: buildQualityData({}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarObservation.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || null, opportunityAuditStartedAt: detectedAt }),
       };
 
       try {
@@ -274,7 +276,7 @@ export class RadarService {
       } catch (createErr) {
         if (createErr?.code !== 11000) throw createErr;
         await Radar.updateOne(
-          { symbol: fullSymbol },
+          identityFilter,
           { $set: newRadarEntry }
         );
         logger.warn(`[RADAR] ${fullSymbol} ja existia no Radar durante criacao concorrente. Registro atualizado em vez de falhar.`);
@@ -337,7 +339,7 @@ export class RadarService {
         const marketType = entryMarketType;
         const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
         if (!exchange.hasMarket(symbol, 'binance', marketType)) {
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             status: 'CANCELLED',
             reason: `Ativo indisponivel na Binance ${marketLabel(marketType)}`,
             watcherState: 'INVALIDATED',
@@ -372,7 +374,7 @@ export class RadarService {
           exchange.fetchOHLCV(symbol, '1d', 200, 'binance', marketType).catch(() => []),
           exchange.fetchOHLCV(symbol, '1w', 52, 'binance', marketType).catch(() => []),
           exchange.fetchDerivatives(symbol, 'binance', marketType).catch(() => (
-            { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+            { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_FETCH_FAILED' }
           ))
         ]);
 
@@ -444,7 +446,7 @@ export class RadarService {
         });
 
         if (executionPlan.state === 'INVALIDATED') {
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             status: 'CANCELLED',
             score100: radarScore,
             ...qualitySnapshot.fields,
@@ -514,7 +516,7 @@ export class RadarService {
             executionOutcome: 'QUALITY_GATE_BLOCKED',
             executionReason: triggerQualitySnapshot.quality.action
           });
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -551,7 +553,7 @@ export class RadarService {
               executionOutcome: 'SPOT_READY_NOT_EXECUTED',
               executionReason: 'Gatilho confirmado no Spot. Execucao publica real ainda precisa do executor spot por usuario.'
             });
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: radarScore,
               ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -608,7 +610,7 @@ export class RadarService {
                   executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
                   executionReason: 'Execucao bloqueada: o gatilho nao passou pelo contrato dos Sinais Automaticos.'
                 });
-                await Radar.updateOne({ symbol: entry.symbol }, {
+                await Radar.updateOne({ _id: entry._id }, {
                   score100: radarScore,
                   ...triggerQualitySnapshot.fields,
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -647,7 +649,7 @@ export class RadarService {
                   executionMode: hybridDecision.executionMode,
                   positionSizeMultiplier: hybridDecision.positionSizeMultiplier
                 });
-                await Radar.updateOne({ symbol: entry.symbol }, {
+                await Radar.updateOne({ _id: entry._id }, {
                   status: 'EXECUTED',
                   score100: radarScore,
                   ...triggerQualitySnapshot.fields,
@@ -671,7 +673,7 @@ export class RadarService {
                 });
               } else {
                 logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
-                await Radar.updateOne({ symbol: entry.symbol }, {
+                await Radar.updateOne({ _id: entry._id }, {
                   score100: radarScore,
                   ...triggerQualitySnapshot.fields,
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -696,7 +698,7 @@ export class RadarService {
               }
             } else {
               logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -721,7 +723,7 @@ export class RadarService {
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: radarScore,
               ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -762,7 +764,7 @@ export class RadarService {
             const weakHandoff = buildRegimeHandoff(result, weakPlan);
 
             if (weakChecks >= scoreDropGrace.checks && weakAgeMs >= scoreDropGrace.ms) {
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 status: 'EXPIRED',
                 score100: updatedScore,
                 ...qualitySnapshot.fields,
@@ -789,7 +791,7 @@ export class RadarService {
               continue;
             }
 
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: updatedScore,
               ...qualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -818,7 +820,7 @@ export class RadarService {
             continue;
           }
 
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: updatedScore,
             ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -871,7 +873,7 @@ export class RadarService {
       const marketType = normalizeMarketType(entry.marketType || entry.data?.marketType || 'futures');
       const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
       if (!exchange.hasMarket(symbol, 'binance', marketType)) {
-        await Radar.updateOne({ symbol: entry.symbol }, {
+        await Radar.updateOne({ _id: entry._id }, {
           status: 'CANCELLED',
           reason: `Ativo indisponivel na Binance ${marketLabel(marketType)}`,
           watcherState: 'INVALIDATED',
@@ -906,7 +908,7 @@ export class RadarService {
         exchange.fetchOHLCV(symbol, '1d', 200, 'binance', marketType).catch(() => []),
         exchange.fetchOHLCV(symbol, '1w', 52, 'binance', marketType).catch(() => []),
         exchange.fetchDerivatives(symbol, 'binance', marketType).catch(() => (
-          { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+          { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_FETCH_FAILED' }
         ))
       ]);
 
@@ -978,7 +980,7 @@ export class RadarService {
       });
 
       if (executionPlan.state === 'INVALIDATED') {
-        await Radar.updateOne({ symbol: entry.symbol }, {
+        await Radar.updateOne({ _id: entry._id }, {
           status: 'CANCELLED',
           score100: radarScore,
           ...qualitySnapshot.fields,
@@ -1049,7 +1051,7 @@ export class RadarService {
             executionReason: triggerQualitySnapshot.quality.action
           });
           const gatedPlan = applyQualityToPlan(executionPlanPatch.plan || executionPlan, triggerQualitySnapshot.quality);
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1086,7 +1088,7 @@ export class RadarService {
             executionOutcome: 'SPOT_READY_NOT_EXECUTED',
             executionReason: 'Gatilho confirmado no Spot. Execucao publica real ainda precisa do executor spot por usuario.'
           });
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1143,7 +1145,7 @@ export class RadarService {
                 executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
                 executionReason: 'Execucao bloqueada: o gatilho nao passou pelo contrato dos Sinais Automaticos.'
               });
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1182,7 +1184,7 @@ export class RadarService {
                 executionMode: hybridDecision.executionMode,
                 positionSizeMultiplier: hybridDecision.positionSizeMultiplier
               });
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 status: 'EXECUTED',
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
@@ -1206,7 +1208,7 @@ export class RadarService {
               });
             } else {
               logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
-              await Radar.updateOne({ symbol: entry.symbol }, {
+              await Radar.updateOne({ _id: entry._id }, {
                 score100: radarScore,
                 ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1231,7 +1233,7 @@ export class RadarService {
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               score100: radarScore,
               ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1256,7 +1258,7 @@ export class RadarService {
           }
         } else {
           logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: radarScore,
             ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1297,7 +1299,7 @@ export class RadarService {
           const weakHandoff = buildRegimeHandoff(result, weakPlan);
 
           if (weakChecks >= scoreDropGrace.checks && weakAgeMs >= scoreDropGrace.ms) {
-            await Radar.updateOne({ symbol: entry.symbol }, {
+            await Radar.updateOne({ _id: entry._id }, {
               status: 'EXPIRED',
               score100: updatedScore,
               ...qualitySnapshot.fields,
@@ -1324,7 +1326,7 @@ export class RadarService {
             return;
           }
 
-          await Radar.updateOne({ symbol: entry.symbol }, {
+          await Radar.updateOne({ _id: entry._id }, {
             score100: updatedScore,
             ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1353,7 +1355,7 @@ export class RadarService {
           return;
         }
 
-        await Radar.updateOne({ symbol: entry.symbol }, {
+        await Radar.updateOne({ _id: entry._id }, {
           score100: updatedScore,
           ...qualitySnapshot.fields,
           alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
@@ -1389,8 +1391,13 @@ export class RadarService {
     }
   }
 
-  async removeAsset(symbol) {
-    await Radar.deleteOne({ symbol });
+  async removeAsset(symbol, options = {}) {
+    const identityFilter = buildMarketIdentityFilter({
+      exchange: options.exchange || 'binance',
+      marketType: options.marketType || 'spot',
+      symbol,
+    });
+    await Radar.deleteOne(identityFilter);
     logger.info(`[RADAR] Ativo ${symbol} removido pelo usuario.`);
   }
 

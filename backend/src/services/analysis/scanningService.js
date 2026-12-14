@@ -131,7 +131,7 @@ export async function runStreamingScan(options = {}) {
             exchange.fetchOHLCV(symbolFormatted, '1w', 52, assetObj.source, marketType)
           ]);
 
-          let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+          let derivatives = { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_NOT_LOADED' };
           try {
             derivatives = await exchange.fetchDerivatives(symbolFormatted, assetObj.source, marketType);
           } catch (derErr) {

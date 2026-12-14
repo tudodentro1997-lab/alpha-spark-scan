@@ -6,6 +6,7 @@ import {
   buildAutoSignalFeedItem,
   buildAutoSignalSnapshot,
   getAutoSignalFeed,
+  publishAutoSignalFeed,
 } from '../services/autoSignalFeedService.js';
 
 const validLong = {
@@ -22,6 +23,7 @@ const validLong = {
   setupType: 'PULLBACK_CONTINUATION',
   timeframe: '15m',
   riskReward: '1:2.0',
+  entryZone: { min: 64800, max: 65200 },
 };
 
 describe('autoSignalFeedService', () => {
@@ -71,6 +73,20 @@ describe('autoSignalFeedService', () => {
     assert.equal(contract.signal.tradeStrategy.plannedEntry, 65000);
     assert.equal(contract.signal.tradeStrategy.takeProfit2, 69000);
     assert.deepEqual(contract.signal.executionPlan.levels.targets, [67000, 69000, 72000]);
+  });
+
+  it('nao usa faixa criada apenas para apresentacao na execucao', () => {
+    const contract = buildAutoSignalExecutionContract({ ...validLong, entryZone: null }, { market: 'spot' });
+    assert.equal(contract.allowed, true);
+    assert.equal(contract.signal.entryLow, validLong.entryPrice);
+    assert.equal(contract.signal.entryHigh, validLong.entryPrice);
+    assert.equal(contract.signal.executionContract.displayEntryRangeDerived, true);
+  });
+
+  it('nao executa sinal que exige revalidacao do ciclo atual', () => {
+    const contract = buildAutoSignalExecutionContract({ ...validLong, revalidationRequired: true }, { market: 'spot' });
+    assert.equal(contract.allowed, false);
+    assert.equal(contract.reason, 'AUTO_SIGNAL_REVALIDATION_REQUIRED');
   });
 
   it('bloqueia contrato de execucao quando o item e apenas SETUP/watchlist', () => {
@@ -221,6 +237,24 @@ describe('autoSignalFeedService', () => {
       assert.equal(feed.signals.length, 0);
     } finally {
       Settings.findOne = originalFindOne;
+    }
+  });
+
+  it('move sinal nao reobservado para historico sem manter execucao', async () => {
+    const originalFindOne = Settings.findOne;
+    const originalFindOneAndUpdate = Settings.findOneAndUpdate;
+    let persisted = null;
+    Settings.findOne = () => ({ lean: async () => ({ value: buildAutoSignalSnapshot({ market: 'spot', scanResult: { results: [validLong] }, now: new Date('2026-06-18T12:00:00.000Z') }) }) });
+    Settings.findOneAndUpdate = async (_filter, update) => { persisted = update.value; return { value: update.value }; };
+    try {
+      await publishAutoSignalFeed({ market: 'spot', scanResult: { analyzed: 10, results: [] }, now: new Date('2026-06-18T12:15:00.000Z') });
+      assert.equal(persisted.signals.length, 0);
+      assert.equal(persisted.history.length, 1);
+      assert.equal(persisted.history[0].readyToTrade, false);
+      assert.equal(persisted.history[0].freshnessStatus, 'REVALIDATION_REQUIRED');
+    } finally {
+      Settings.findOne = originalFindOne;
+      Settings.findOneAndUpdate = originalFindOneAndUpdate;
     }
   });
 });

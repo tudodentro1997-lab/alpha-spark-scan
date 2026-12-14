@@ -1,5 +1,6 @@
 import * as smartMoney from '../analysis/smartMoney.js';
 import * as indicators from '../analysis/indicators.js';
+import { normalizeClosedCandles } from '../analysis/closedCandleNormalizer.js';
 
 const avg = (values = []) => {
   const clean = values.map(Number).filter(Number.isFinite);
@@ -321,7 +322,14 @@ export function structurePrefilter(asset, klines, options = {}) {
     commodities: { minRangeRatio: 0.001, rangeScoutRatio: 0.0018, chopRatio: 0.0025, maxExpansionPct: 12 }
   }[marketType] || { minRangeRatio: 0.0025, rangeScoutRatio: 0.0035, chopRatio: 0.005, maxExpansionPct: 15 };
   const timeframe = options.timeframe || (options.fastLane ? '15m' : '1h');
-  const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
+  const normalized = normalizeClosedCandles({
+    candles: klines,
+    timeframe,
+    asOfTime: options.asOfTime ?? Date.now(),
+    source: options.source || 'scanner_prefilter',
+    inputContract: options.inputContract || 'RAW_OHLCV',
+  });
+  const closedKlines = normalized.candles;
   const structure = smartMoney.detectStructure(closedKlines, timeframe);
   const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
   const compression = detectPrefilterCompression(closedKlines);

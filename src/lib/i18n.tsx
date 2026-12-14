@@ -87,7 +87,7 @@ const translations = {
     continuation: "Continuidade",
     back: "Voltar",
     simulate_trade: "Simular Trade",
-    confidence_score: "Score de Confiança",
+    confidence_score: "Score técnico",
     risk_level: "Nível de Risco",
     analysis_summary: "Resumo da Análise",
     confidence_high: "Alta Confiança",

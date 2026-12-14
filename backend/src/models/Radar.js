@@ -1,8 +1,11 @@
 import mongoose from 'mongoose';
+import { buildMarketIdentityKey, normalizeMarketSymbol } from '../services/marketIdentity.js';
 
 const radarSchema = new mongoose.Schema({
-  symbol: { type: String, required: true, unique: true },
+  symbol: { type: String, required: true },
   base: { type: String, required: true },
+  exchange: { type: String, default: 'binance', required: true },
+  marketIdentityKey: { type: String, required: true },
   marketType: { type: String, enum: ['spot', 'futures'], default: 'futures' },
   signal: { type: String, enum: ['LONG', 'SHORT', 'NO_TRADE'], default: 'NO_TRADE' },
   reason: { type: String, required: true },
@@ -51,8 +54,21 @@ const radarSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+radarSchema.pre('validate', function populateMarketIdentity() {
+  this.exchange = String(this.exchange || 'binance').toLowerCase();
+  this.marketType = String(this.marketType || 'futures').toLowerCase();
+  this.symbol = normalizeMarketSymbol(this.symbol);
+  this.marketIdentityKey = buildMarketIdentityKey({
+    exchange: this.exchange,
+    marketType: this.marketType,
+    symbol: this.symbol,
+  });
+});
+
 // Limpeza automatica por TTL. O prazo ativo e renovado pelo RadarService.
 radarSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+radarSchema.index({ exchange: 1, marketType: 1, symbol: 1 }, { unique: true });
+radarSchema.index({ marketIdentityKey: 1 }, { unique: true });
 radarSchema.index({ status: 1, marketType: 1, score100: -1, createdAt: -1 });
 radarSchema.index({ status: 1, marketType: 1, qualityScore: -1, score100: -1, createdAt: -1 });
 

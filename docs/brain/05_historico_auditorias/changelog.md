@@ -1,5 +1,62 @@
 # Changelog
 
+## 2026-08-02 - Replay operacional passa a usar watcher persistente e microgatilho 1m real
+
+- Separados contexto 1h, execucao 5m e microgatilho 1m.
+- Corrigida a dupla avaliacao da tese antiga nos ticks de decisao.
+- O ultimo candle fechado deixou de ser descartado no contrato de replay.
+- Pullbacks passaram a congelar `plannedEntry` e a direcao hibrida so e usada depois da aprovacao.
+- Semanal real substituiu a copia indevida dos candles diarios.
+- A promocao de early move foi centralizada em modulo puro compartilhado entre Radar e replay.
+- Q1 BTC 2025 foi refeito: 15 eventos microconfirmados deduplicados por modo, com 11/12 stops e zero trades liberados.
+- Nenhum threshold, peso, score ou comportamento de ordem real foi alterado.
+
+Links: [[backtest]], [[execution_watcher]], [[replay_30d_90d]], [[bugs_abertos]]
+
+## 2026-08-01 - Replay BTC 2025 reprovado para paridade operacional
+
+- Confirmado que os 105.120 ticks 5m alimentavam apenas posicoes ja abertas.
+- Watcher e microgatilho rodaram somente nos 8.760 pontos de decisao 1h.
+- `previousPlan` nao era preservado, impedindo acompanhar `WAIT_PULLBACK` e `SCOUT_READY` como no Radar real.
+- O resultado de zero trades foi reclassificado como invalido para medir execucao operacional.
+- Registrado conflito entre direcao final, early move, lifecycle e entry timing; nenhuma regra quantitativa foi alterada.
+- Confirmado descarte indevido do ultimo candle fechado no microgatilho do replay.
+- Confirmado que o contrafactual de pullback usou preco atual no lugar da zona planejada.
+- Confirmadas perdas de outcomes de ordens pendentes e ausencia dos gates finais de producao.
+- Adicionada telemetria de motivos FULL/SCOUT, timing, fluxo e entrada planejada; ampliado o fingerprint do motor.
+
+Links: [[backtest]], [[replay_30d_90d]], [[execution_watcher]], [[bugs_abertos]]
+
+## 2026-07-31 - Replay BTC 2025 corrigido concluido
+
+- Baixados e validados candles oficiais Binance Vision de maio/2024 a dezembro/2025 para warmup e teste.
+- Executados Q1-Q4 de 2025 com decisao/analise 1h, execucao 5m, sample step 1 e derivativos desligados.
+- Integridade passou: 8.760 decisoes, 105.120 ticks 5m e zero lookahead por modo.
+- Nenhum trade foi executado; planos bloqueados ficaram negativos no contrafactual anual.
+- Adicionados scripts reproduziveis para cache, replay trimestral e consolidacao.
+- Relatorio: `docs/audits/replay_btc_2025_corrigido_2026-07-31.md`.
+
+Links: [[backtest]], [[replay_30d_90d]], [[execution_watcher]]
+
+## 2026-07-31 - Replay BTC 2025 preserva commit e branch
+
+- Corrigido o workflow para encaminhar `GIT_COMMIT` e `GIT_REF` ao passo que executa o replay oficial.
+- O workflow passou a aceitar disparo por PR quando o proprio arquivo de replay for alterado.
+- A mudanca nao altera motor, thresholds ou metodologia; evita artefato sem proveniencia do codigo executado.
+
+Links: [[backtest]], [[replay_30d_90d]]
+
+## 2026-07-30 - Correcao do instrumento da Auditoria Comparativa 1.0
+
+- Corrigidos relogios de execucao 5m e decisao/analise 1h no replay.
+- Workflow BTC 2025 deixou de trocar branch e aplicar patch runtime; validacao final usa `decisionSampleStep=1`.
+- Avaliador passou a distinguir `NOT_FILLED`, parciais sem PnL conhecido e blockers inconclusivos.
+- ADX Wilder, RSI/Stochastic planos, confirmacao quantitativa de volume e semantica ordinal do score foram blindados por testes.
+- Resultado do replay ganhou proveniencia e hash de configuracao.
+- Metricas antigas BTC 2025 foram marcadas como invalidas para calibracao; novo replay ainda e obrigatorio.
+
+Links: [[backtest]], [[score_e_filtros]], [[execution_watcher]], [[bugs_resolvidos]]
+
 ## 2026-07-09 - Otimização de Experiência e Layout Mobile-First
 
 - **Segmented Control na Overview**: Refatorada a tela de Overview no mobile (`MarketMacroDashboard.tsx`) para usar um controlador de abas segmentado, dividindo o conteúdo em três painéis acessíveis por toque ("Sinais & Alertas", "Análise Macro", "Portfólio"). Reduziu a rolagem vertical em mais de 75%.

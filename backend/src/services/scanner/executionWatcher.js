@@ -622,25 +622,34 @@ function getInvalidation({ analysis, direction, pattern }) {
   return { level: null, source: null };
 }
 
-function hasVolumeConfirmation(analysis = {}, direction = 'NO_TRADE') {
+export function hasVolumeConfirmation(analysis = {}, direction = 'NO_TRADE') {
   const flowScore = num(analysis?.scoreComponents?.flowConfirmation, 0) || 0;
   const dirFlow = direction === 'SHORT'
     ? analysis?.institutionalFlow?.short
     : analysis?.institutionalFlow?.long;
   const dirFlowScore = num(dirFlow?.score, 0) || 0;
   const orderFlow = analysis?.institutionalFlow?.orderFlow || analysis?.institutionalFlow?.realCvd || {};
+  const realCvd = analysis?.institutionalFlow?.realCvd || orderFlow?.realCvd || orderFlow;
+  const deltaRatio = num(orderFlow?.deltaRatio, 0);
+  const delta = num(realCvd?.delta, 0);
+  const absorption = String(realCvd?.absorption || orderFlow?.absorption || '').toUpperCase();
+  const orderFlowAligned = orderFlow.available === true && (
+    (direction === 'LONG' && (deltaRatio > 0.05 || delta > 0 || absorption === 'BULLISH')) ||
+    (direction === 'SHORT' && (deltaRatio < -0.05 || delta < 0 || absorption === 'BEARISH'))
+  );
   const reasons = [
     ...(Array.isArray(analysis.scoreBreakdown) ? analysis.scoreBreakdown : []),
     ...(Array.isArray(analysis.scoreCalibration?.caps) ? analysis.scoreCalibration.caps : []),
   ].map(item => String(item?.reason || item?.name || item));
-  const reasonHasVolume = reasons.some(reason => /volume|flow|oi|cvd|aggress/i.test(reason));
+  const reasonMentionsVolume = reasons.some(reason => /volume|flow|oi|cvd|aggress/i.test(reason));
 
   return {
-    confirmed: flowScore >= 50 || dirFlowScore >= 5 || orderFlow.available === true || reasonHasVolume,
+    confirmed: flowScore >= 50 || dirFlowScore >= 5 || orderFlowAligned,
     flowScore,
     dirFlowScore,
     orderFlowAvailable: orderFlow.available === true,
-    reasonHasVolume,
+    orderFlowAligned,
+    reasonMentionsVolume,
   };
 }
 

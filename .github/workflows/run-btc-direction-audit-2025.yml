@@ -8,6 +8,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - '.github/workflows/run-btc-direction-audit-2025.yml'
       - 'docs/brain/05_historico_auditorias/btc-live-replay-trigger.md'
   workflow_dispatch:
 
@@ -38,10 +39,9 @@ jobs:
             days: '92'
 
     steps:
-      - name: Checkout audit branch
+      - name: Checkout requested commit
         uses: actions/checkout@v4
         with:
-          ref: codex/radar-decision-trace
           fetch-depth: 0
 
       - name: Setup Node.js
@@ -80,6 +80,8 @@ jobs:
           PART: ${{ matrix.part }}
           END_TIME: ${{ matrix.end_time }}
           DAYS: ${{ matrix.days }}
+          GIT_COMMIT: ${{ github.sha }}
+          GIT_REF: ${{ github.ref_name }}
           WARMUP_DAYS: '245'
         shell: bash
         run: |
@@ -179,38 +181,13 @@ jobs:
               print(tf, len(values), filename)
           PY
 
-      - name: Patch replay to preserve watcher state and disable derivative proxy
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          file = Path('backend/src/backtest/liveReplayEngine.js')
-          text = file.read_text(encoding='utf-8')
-          old_derivatives = '  const derivatives = buildDerivativeProxy(closed5m);'
-          new_derivatives = "  const derivatives = { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], orderFlow: { available: false }, replayProxy: false };"
-          if old_derivatives not in text:
-              raise RuntimeError('Derivative proxy patch target not found')
-          text = text.replace(old_derivatives, new_derivatives, 1)
-
-          old_maps = "    const firstDetectionTime = new Map();\n    const lastSeenTime = new Map();"
-          new_maps = "    const firstDetectionTime = new Map();\n    const lastSeenTime = new Map();\n    const previousPlans = new Map();"
-          if old_maps not in text:
-              raise RuntimeError('Watcher map patch target not found')
-          text = text.replace(old_maps, new_maps, 1)
-
-          old_plan = '        const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);'
-          new_plan = "        const planKey = `${mode.key}:${displaySymbol}`;\n        const previousPlan = previousPlans.get(planKey) || null;\n        const plan = buildExecutionWatcherDecision(analysis, previousPlan, mode.watcherOptions);\n        if (plan.state === 'INVALIDATED') previousPlans.delete(planKey);\n        else previousPlans.set(planKey, plan);"
-          if old_plan not in text:
-              raise RuntimeError('Watcher state patch target not found')
-          text = text.replace(old_plan, new_plan, 1)
-          file.write_text(text, encoding='utf-8')
-          PY
-
       - name: Run official live replay
         env:
           PART: ${{ matrix.part }}
           END_TIME: ${{ matrix.end_time }}
           DAYS: ${{ matrix.days }}
+          GIT_COMMIT: ${{ github.sha }}
+          GIT_REF: ${{ github.ref_name }}
         shell: bash
         run: |
           node --max-old-space-size=6144 --input-type=module <<'NODE'
@@ -227,7 +204,12 @@ jobs:
             symbols: [{ display: 'BTC/USDT', alternatives: ['BTCUSDT'] }],
             marketType: 'futures',
             decisionTimeframe: '1h',
-            decisionSampleStep: 4,
+            analysisTargetTimeframe: '1h',
+            executionTimeframe: '5m',
+            decisionSampleStep: 1,
+            derivativesMode: 'disabled',
+            gitCommit: process.env.GIT_COMMIT,
+            gitRef: process.env.GIT_REF,
             modes: ['conservative', 'hunter'],
             opportunityAudit: true,
             targetAuditHorizonCandles: 576,
@@ -258,4 +240,4 @@ jobs:
           name: btc-live-replay-2025-${{ matrix.part }}
           path: audit_results/live_replay_btc_2025/${{ matrix.part }}/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90

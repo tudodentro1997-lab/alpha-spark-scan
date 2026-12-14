@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'node:crypto';
 import axios from 'axios';
 import { evaluateFrozenPlan, num, normalizeReplaySignal } from '../services/sharedEvaluator.js';
 import { analyzeAsset } from '../services/analysis/index.js';
@@ -15,6 +16,10 @@ import { buildDecisionAuditTrail, buildAuditTrailSummary, compactAuditTrail } fr
 import { compareReplayWithProduction } from './productionReplayComparator.js';
 import { analyzeMovementCapture, compareMovementCapture } from './movementCaptureAnalyzer.js';
 import { PRODUCTION_BLOCKED_ENTRY_UTC_HOURS } from '../services/operationalRiskPolicy.js';
+import { INDICATOR_VERSIONS } from '../services/analysis/indicators.js';
+import { buildReplayClockTimeline, invokeReplayAnalysis, normalizeReplayClocks } from './replayClock.js';
+import { buildReplayDerivatives, normalizeDerivativesMode } from './replayDerivatives.js';
+import { promoteEarlyMoveForRadar } from '../services/scanner/radarPromotions.js';
 
 const DEFAULT_SYMBOLS = [
   { display: 'BTC/USDT', alternatives: ['BTCUSDT'] },
@@ -25,16 +30,18 @@ const DEFAULT_SYMBOLS = [
   { display: 'SHIB/USDT', alternatives: ['1000SHIBUSDT', 'SHIBUSDT'] },
 ];
 
-const TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d'];
+const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
 const BINANCE_FAPI = 'https://fapi.binance.com/fapi/v1/klines';
 const BINANCE_SPOT_API = 'https://api.binance.com/api/v3/klines';
 const LIMIT = 1500;
 const PRODUCTION_ANALYSIS_LIMITS = Object.freeze({
+  '1m': 30,
   '5m': 50,
   '15m': 50,
   '1h': 150,
   '4h': 150,
-  '1d': 200
+  '1d': 200,
+  '1w': 52
 });
 
 function ensureDir(dir) {
@@ -63,6 +70,14 @@ function sleep(ms) {
 
 function iso(ms) {
   return new Date(ms).toISOString();
+}
+
+function replayConfigHash(config = {}) {
+  return createHash('sha256').update(JSON.stringify(config)).digest('hex');
+}
+
+export function shouldRunIntermediateWatcher(tick = {}) {
+  return tick.shouldAnalyze !== true;
 }
 
 function cacheName(symbol, timeframe, start, end) {
@@ -130,13 +145,32 @@ async function fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cach
   return unique;
 }
 
-async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, refresh, marketType = 'futures' }) {
+async function fetchSymbolMarket({
+  symbolConfig,
+  startTime,
+  endTime,
+  microStartTime = startTime,
+  microEndTime = endTime,
+  cacheDir,
+  refresh,
+  marketType = 'futures'
+}) {
   let lastError = null;
   for (const exchangeSymbol of symbolConfig.alternatives) {
     try {
       const byTimeframe = {};
       for (const timeframe of TIMEFRAMES) {
-        byTimeframe[timeframe] = await fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cacheDir, refresh, marketType });
+        const timeframeStart = timeframe === '1m' ? microStartTime : startTime;
+        const timeframeEnd = timeframe === '1m' ? microEndTime : endTime;
+        byTimeframe[timeframe] = await fetchKlines({
+          exchangeSymbol,
+          timeframe,
+          startTime: timeframeStart,
+          endTime: timeframeEnd,
+          cacheDir,
+          refresh,
+          marketType
+        });
         if (byTimeframe[timeframe].length < 20 && timeframe !== '1d') {
           throw new Error(`Historico curto para ${exchangeSymbol} ${timeframe}: ${byTimeframe[timeframe].length}`);
         }
@@ -188,7 +222,12 @@ function withOpenStub(closed = [], timeframe, decisionTime) {
   return [...closed, stub];
 }
 
-function buildReplayInput(market, decisionTime, analysisLimits = PRODUCTION_ANALYSIS_LIMITS) {
+function buildReplayInput(
+  market,
+  decisionTime,
+  analysisLimits = PRODUCTION_ANALYSIS_LIMITS,
+  derivativesOptions = {}
+) {
   const closedByTimeframe = {};
   const rawByTimeframe = {};
   for (const timeframe of TIMEFRAMES) {
@@ -213,50 +252,27 @@ function buildReplayInput(market, decisionTime, analysisLimits = PRODUCTION_ANAL
     quoteVolume: volume24h
   };
 
-  const derivatives = buildDerivativeProxy(closed5m);
+  const derivatives = buildReplayDerivatives({
+    mode: derivativesOptions.mode,
+    closed5m,
+    historicalData: derivativesOptions.historicalData,
+    ablationStudy: derivativesOptions.ablationStudy
+  });
   return {
     input: {
       ticker,
+      klines1m: rawByTimeframe['1m'],
       klines5m: rawByTimeframe['5m'],
       klines15m: rawByTimeframe['15m'],
       klines1h: rawByTimeframe['1h'],
       klines4h: rawByTimeframe['4h'],
       klines1d: rawByTimeframe['1d'],
-      klines1w: rawByTimeframe['1d'],
+      klines1w: rawByTimeframe['1w'],
       derivatives
     },
     closedByTimeframe,
     validation: validateReplayInput({ decisionTime, closedByTimeframe }),
     analysisCandlesMaxTimestamp: Math.max(...Object.entries(closedByTimeframe).map(([tf, candles]) => maxClosedCandleCloseTime(candles, tf)))
-  };
-}
-
-function buildDerivativeProxy(closed5m = []) {
-  const recent = closed5m.slice(-48);
-  const recent12 = closed5m.slice(-12);
-  const volume = recent12.reduce((sum, candle) => sum + num(candle.volume), 0);
-  const avgVolume = recent.length ? recent.reduce((sum, candle) => sum + num(candle.volume), 0) / recent.length : 0;
-  const delta = recent12.reduce((sum, candle) => {
-    const range = Math.max(num(candle.high) - num(candle.low), 1e-12);
-    const body = Math.abs(num(candle.close) - num(candle.open));
-    return sum + num(candle.volume) * (body / range) * (num(candle.close) >= num(candle.open) ? 1 : -1);
-  }, 0);
-  const oiBase = 1_000_000 + volume * 10;
-  const oiChangePct = avgVolume > 0 ? ((volume / Math.max(avgVolume * 12, 1)) - 1) * 10 : 0;
-  return {
-    fundingRate: 0,
-    openInterest: oiBase,
-    openInterestUsd: oiBase,
-    oiHistory: [oiBase * 0.97, oiBase * 0.99, oiBase],
-    oiChangePct,
-    orderFlow: {
-      available: true,
-      delta,
-      volume,
-      deltaRatio: volume > 0 ? delta / volume : 0,
-      imbalance: volume > avgVolume * 18 ? 0.65 : 0.2
-    },
-    replayProxy: true
   };
 }
 
@@ -338,6 +354,19 @@ function getSide(analysis = {}) {
   return 'NO_TRADE';
 }
 
+export function resolveReplayTradeSide(analysis = {}, hybridTrigger = {}, fallback = 'NO_TRADE') {
+  const hybridSide = normalizeReplaySignal(hybridTrigger.signal);
+  if (hybridTrigger.allowed === true && hybridSide !== 'NO_TRADE') return hybridSide;
+  return normalizeReplaySignal(analysis.rawSignal || analysis.direction || analysis.signal || fallback);
+}
+
+export function resolveReplayEntry(analysis = {}, setup = '') {
+  const currentEntry = num(analysis.entryPrice, num(analysis.analysisPrice, num(analysis.price)));
+  const plannedEntry = num(analysis.tradeStrategy?.plannedEntry, num(analysis.plannedEntry));
+  if (/PULLBACK/i.test(String(setup || '')) && plannedEntry > 0) return plannedEntry;
+  return currentEntry > 0 ? currentEntry : plannedEntry;
+}
+
 
 function takeProfitsFrom(analysis = {}) {
   return [
@@ -379,6 +408,7 @@ function buildOpportunityAuditRow({
   futureCandles,
   horizonCandles,
   executionMode,
+  partialWeights,
   canOpen,
   hasProtection,
   blockReason
@@ -390,7 +420,8 @@ function buildOpportunityAuditRow({
     stopLoss,
     takeProfits,
     futureCandles,
-    maxCandles: horizonCandles
+    maxCandles: horizonCandles,
+    partialWeights
   });
   return {
     timestamp: iso(timestamp),
@@ -416,7 +447,9 @@ function buildOpportunityAuditRow({
     targetHit: outcome.targetHit,
     targetLevel: outcome.targetLevel,
     stopHit: outcome.stopHit,
-    pnlR: num(outcome.pnlR).toFixed(4),
+    filled: outcome.filled !== false,
+    pnlR: outcome.pnlR == null ? null : Number(outcome.pnlR).toFixed(4),
+    pnlRAvailable: outcome.pnlRAvailable !== false,
     maxFavorableR: num(outcome.maxFavorableR).toFixed(4),
     maxAdverseR: num(outcome.maxAdverseR).toFixed(4),
     candlesToResult: outcome.candlesToResult,
@@ -430,17 +463,20 @@ function buildOpportunityAuditRow({
 
 function summarizeOpportunityAudit(rows = []) {
   const valid = rows.filter(row => row.invalidReason === '');
-  const targetHits = valid.filter(row => row.targetHit).length;
-  const stopHits = valid.filter(row => row.stopHit && !row.targetHit).length;
+  const filled = valid.filter(row => row.filled !== false);
+  const targetHits = filled.filter(row => row.targetHit).length;
+  const stopHits = filled.filter(row => row.stopHit && !row.targetHit).length;
   const executable = rows.filter(row => row.wouldBeExecutable).length;
   return {
     total: rows.length,
     validPlans: valid.length,
     invalidPlans: rows.length - valid.length,
+    filledPlans: filled.length,
+    notFilledPlans: valid.length - filled.length,
     targetHits,
-    targetHitPct: valid.length ? (targetHits / valid.length) * 100 : 0,
+    targetHitPct: filled.length ? (targetHits / filled.length) * 100 : 0,
     stopHits,
-    stopHitPct: valid.length ? (stopHits / valid.length) * 100 : 0,
+    stopHitPct: filled.length ? (stopHits / filled.length) * 100 : 0,
     executable,
     watchOnly: rows.length - executable
   };
@@ -573,17 +609,30 @@ export async function runLiveReplayBinance30d(options = {}) {
   const compactOutput = options.compactOutput === true;
   const requestedEndTime = Number(options.endTime);
   const now = Number.isFinite(requestedEndTime) && requestedEndTime > 0 ? requestedEndTime : Date.now();
-  const decisionStepMs = TF_MS[options.decisionTimeframe || '5m'] || TF_MS['5m'];
-  const decisionSampleStep = Math.max(1, Math.round(num(options.decisionSampleStep, 1)));
+  const clocks = normalizeReplayClocks(options);
+  const {
+    decisionStepMs,
+    decisionSampleStep,
+    decisionTimeframe,
+    analysisTargetTimeframe,
+    executionTimeframe
+  } = clocks;
+  const derivativesMode = normalizeDerivativesMode(options.derivativesMode);
+  const syntheticDerivativesUsed = derivativesMode === 'synthetic-ablation';
+  if (syntheticDerivativesUsed && options.ablationStudy !== true) {
+    throw new Error('SYNTHETIC_DERIVATIVES_REQUIRE_EXPLICIT_ABLATION');
+  }
   const endDecisionTime = Math.floor(now / decisionStepMs) * decisionStepMs;
   const days = num(options.days, 30);
   const warmupDays = num(options.warmupDays, 30);
   const testStart = endDecisionTime - days * DAY_MS;
   const fetchStart = testStart - warmupDays * DAY_MS;
   const fetchEnd = endDecisionTime - TF_MS['5m'];
+  const microStart = testStart - DAY_MS;
+  const microEnd = endDecisionTime - TF_MS['1m'];
   const root = options.root || process.cwd();
   const outputDir = options.outputDir || path.join(root, 'audit_results', 'live_replay_binance_30d');
-  const cacheDir = path.join(outputDir, 'cache');
+  const cacheDir = options.cacheDir || path.join(outputDir, 'cache');
   const marketType = String(options.marketType || options.market || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
   const riskPct = Math.max(0.001, num(options.riskPct, 0.01));
   const maxSimultaneous = Math.max(1, Math.round(num(options.maxSimultaneous, 3)));
@@ -609,18 +658,25 @@ export async function runLiveReplayBinance30d(options = {}) {
     const market = await fetchSymbolMarket({
       symbolConfig,
       startTime: fetchStart,
-        endTime: fetchEnd,
-        cacheDir,
-        refresh: options.refresh === true,
-        marketType
-      });
+      endTime: fetchEnd,
+      microStartTime: microStart,
+      microEndTime: microEnd,
+      cacheDir,
+      refresh: options.refresh === true,
+      marketType
+    });
     markets[market.display] = market;
   }
 
-  const decisionsTimeline = [];
-  for (let time = testStart + decisionStepMs; time <= endDecisionTime; time += decisionStepMs) {
-    decisionsTimeline.push(time);
-  }
+  const replayClock = buildReplayClockTimeline({
+    startTime: testStart,
+    endTime: endDecisionTime,
+    decisionTimeframe,
+    analysisTargetTimeframe,
+    executionTimeframe,
+    decisionSampleStep
+  });
+  const executionTimeline = replayClock.timeline;
 
   const modeResults = [];
   let totalLookaheadFailures = 0;
@@ -653,14 +709,230 @@ export async function runLiveReplayBinance30d(options = {}) {
     const btcMarket = markets['BTC/USDT'];
     const firstDetectionTime = new Map();
     const lastSeenTime = new Map();
+    const trackedOpportunities = new Map();
+    let watcherEvaluations = 0;
+    let microTriggerEvaluations = 0;
+    let intermediateTriggersAllowed = 0;
+    let intermediateTradesOpened = 0;
+    let intermediateMicroConfirmed = 0;
+    let intermediateScoutReady = 0;
+    let operationalTriggerAnalyses = 0;
+    let operationalTriggerAnalysisErrors = 0;
+    const intermediateFullBlockReasons = new Map();
+    const intermediateScoutBlockReasons = new Map();
+    const intermediatePlanStates = new Map();
+    const intermediateExecutionBlockers = new Map();
+    const intermediatePlanReasons = new Map();
+    const intermediateScoutEvents = [];
+    const increment = (map, key) => map.set(key || 'NONE', (map.get(key || 'NONE') || 0) + 1);
+    const rankedCounts = map => [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([reason, count]) => ({ reason, count }));
 
-    const progressStep = Math.max(1, Math.floor(decisionsTimeline.length / 20));
-    for (let decisionIndex = 0; decisionIndex < decisionsTimeline.length; decisionIndex += 1) {
-      const decisionTime = decisionsTimeline[decisionIndex];
-      if (options.progress !== false && (decisionIndex === 0 || decisionIndex % progressStep === 0)) {
-        const completedPct = Math.floor((decisionIndex / decisionsTimeline.length) * 100);
-        console.log(`[LIVE REPLAY] ${mode.label}: ${completedPct}% (${decisionIndex}/${decisionsTimeline.length} candles de decisao).`);
+    const decisionTicks = executionTimeline.filter(tick => tick.shouldAnalyze);
+    const progressStep = Math.max(1, Math.floor(decisionTicks.length / 20));
+    let analysisIndex = 0;
+    const processedExecutionCandles = new Set();
+    for (const tick of executionTimeline) {
+      const decisionTime = tick.timestamp;
+      for (const [displaySymbol, market] of Object.entries(markets)) {
+        const justClosed5m = market.byClose5m.get(decisionTime);
+        if (!justClosed5m) continue;
+        const executionKey = `${displaySymbol}|${decisionTime}`;
+        if (processedExecutionCandles.has(executionKey)) {
+          throw new Error(`REPLAY_EXECUTION_CANDLE_DUPLICATED:${executionKey}`);
+        }
+        processedExecutionCandles.add(executionKey);
+        simulator.onCandle(displaySymbol, justClosed5m, decisionTime);
       }
+
+      // Recheck previously detected theses on every closed execution candle.
+      // The macro analysis remains configurable; this clock only advances the
+      // persistent watcher and the micro trigger without looking ahead.
+      for (const [displaySymbol, tracked] of trackedOpportunities.entries()) {
+        // On a decision tick the main path below refreshes the macro thesis and
+        // evaluates the watcher once. Never trigger the stale thesis first.
+        if (!shouldRunIntermediateWatcher(tick)) continue;
+        if (decisionTime <= tracked.updatedAt) continue;
+        if (decisionTime - tracked.detectedAt > 4 * 60 * 60 * 1000) {
+          trackedOpportunities.delete(displaySymbol);
+          continue;
+        }
+        const market = markets[displaySymbol];
+        const triggerReplay = buildReplayInput(market, decisionTime, PRODUCTION_ANALYSIS_LIMITS, {
+          mode: derivativesMode,
+          historicalData: options.historicalDerivatives?.[displaySymbol]?.[decisionTime] || null,
+          ablationStudy: options.ablationStudy === true
+        });
+        if (!triggerReplay.validation.pass) {
+          totalLookaheadFailures += triggerReplay.validation.failures.length;
+          continue;
+        }
+
+        let triggerAnalysis;
+        try {
+          operationalTriggerAnalyses += 1;
+          triggerAnalysis = await invokeReplayAnalysis({
+            analyzeFn: options.analyzeAssetFn || analyzeAsset,
+            symbol: displaySymbol,
+            input: triggerReplay.input,
+            marketType,
+            analysisTargetTimeframe: '5m',
+            analysisOptions: {
+              ...mode.analysisOptions,
+              btcBias: buildReplayBtcBias(btcMarket, decisionTime),
+              source: 'replay_operational_trigger'
+            }
+          });
+          triggerAnalysis = promoteEarlyMoveForRadar(triggerAnalysis, { executionPlan: tracked.plan });
+        } catch (error) {
+          operationalTriggerAnalysisErrors += 1;
+          continue;
+        }
+        watcherEvaluations += 1;
+        const triggerPlan = buildExecutionWatcherDecision(triggerAnalysis, tracked.plan, mode.watcherOptions);
+        increment(intermediatePlanStates, triggerPlan.state);
+        for (const blocker of triggerAnalysis.executionBlockers || []) {
+          increment(intermediateExecutionBlockers, blocker);
+        }
+        for (const reason of triggerPlan.reasons || []) {
+          increment(intermediatePlanReasons, reason);
+        }
+        if (triggerPlan.scoutReady === true) intermediateScoutReady += 1;
+        if (triggerPlan.state === 'INVALIDATED' || triggerPlan.direction === 'NO_TRADE') {
+          trackedOpportunities.delete(displaySymbol);
+          continue;
+        }
+        const triggerSide = normalizeReplaySignal(triggerPlan.direction || getSide(triggerAnalysis));
+        const microCandles = triggerReplay.closedByTimeframe['1m'] || triggerReplay.closedByTimeframe['5m'] || [];
+        microTriggerEvaluations += 1;
+        const microTrigger = detectRegimeMicroTrigger(microCandles, triggerSide, {
+          result: triggerAnalysis,
+          executionPlan: triggerPlan,
+          inputContract: 'CLOSED_ONLY'
+        });
+        const hybridTrigger = buildHybridTriggerDecision(triggerAnalysis, { signal: triggerSide }, {
+          phase: 'trigger',
+          microTrigger,
+          marketType,
+          ...mode.watcherOptions,
+          executionPlan: triggerPlan
+        });
+        if (microTrigger.confirmed === true) intermediateMicroConfirmed += 1;
+        increment(intermediateFullBlockReasons, hybridTrigger.fullBlockReason);
+        increment(intermediateScoutBlockReasons, hybridTrigger.scoutBlockReason);
+        if (triggerPlan.scoutReady === true) {
+          const setup = mapSetup(triggerAnalysis);
+          intermediateScoutEvents.push({
+            timestamp: decisionTime,
+            symbol: displaySymbol,
+            side: triggerSide,
+            setup,
+            score: num(triggerAnalysis.score100, num(triggerAnalysis.confidenceScore)),
+            flowScore: num(triggerAnalysis.scoreComponents?.flowConfirmation),
+            timingScore: num(triggerAnalysis.executionQuality?.timingScore),
+            entry: resolveReplayEntry(triggerAnalysis, setup),
+            stopLoss: num(triggerAnalysis.tradeStrategy?.stopLoss),
+            takeProfits: takeProfitsFrom(triggerAnalysis),
+            microConfirmed: microTrigger.confirmed === true,
+            microScore: num(microTrigger.score),
+            fullBlockReason: hybridTrigger.fullBlockReason,
+            scoutBlockReason: hybridTrigger.scoutBlockReason,
+            executionBlockers: [...(triggerAnalysis.executionBlockers || [])],
+            planReasons: [...(triggerPlan.reasons || [])]
+          });
+        }
+        tracked.plan = triggerPlan;
+        tracked.analysis = triggerAnalysis;
+        tracked.updatedAt = decisionTime;
+        if (!hybridTrigger.allowed) continue;
+
+        intermediateTriggersAllowed += 1;
+        const executionPlanPatch = applyRegimeExecutionPlanToSignal({
+          analysis: triggerAnalysis,
+          executionPlan: triggerPlan,
+          hybridTrigger,
+          preferredSignal: hybridTrigger.signal,
+          klines5m: triggerReplay.closedByTimeframe['5m'],
+          klines1m: triggerReplay.closedByTimeframe['1m']
+        });
+        const executableAnalysis = {
+          ...executionPlanPatch.signal,
+          hybridTrigger: {
+            ...hybridTrigger,
+            replayMicroTimeframe: triggerReplay.closedByTimeframe['1m'] ? '1m' : '5m_proxy'
+          },
+          regimeExecutionPlan: executionPlanPatch.plan
+        };
+        const side = resolveReplayTradeSide(executableAnalysis, hybridTrigger, triggerSide);
+        const setup = mapSetup(executableAnalysis);
+        const entry = resolveReplayEntry(executableAnalysis, setup);
+        const stopLoss = num(executableAnalysis.tradeStrategy?.stopLoss);
+        const takeProfits = takeProfitsFrom(executableAnalysis);
+        const canOpen = simulator.canOpen({
+          symbol: displaySymbol,
+          timestamp: decisionTime,
+          btcUnstable: btcExtremeUnstable(btcMarket, decisionTime)
+        });
+        if (!canOpen.allowed || !(entry > 0) || !(stopLoss > 0) || takeProfits.length === 0) continue;
+
+        const audit = compactAuditTrail(buildDecisionAuditTrail({
+          root,
+          mode,
+          symbol: displaySymbol,
+          decisionTime,
+          replay: triggerReplay,
+          analysis: executableAnalysis,
+          plan: triggerPlan,
+          btcBias: buildReplayBtcBias(btcMarket, decisionTime),
+          riskConfig: simulator.getRiskConfig(),
+          analysisHistoryPolicy,
+          replayConfig: {
+            decisionTimeframe,
+            analysisTargetTimeframe,
+            executionTimeframe,
+            decisionSampleStep,
+            derivativesMode,
+            marketType,
+            operationalContext: 'PERSISTED_MACRO_THESIS_WITH_5M_TRIGGER'
+          }
+        }));
+        const opened = simulator.openTrade({
+          timestamp: decisionTime,
+          symbol: displaySymbol,
+          side,
+          entry,
+          stopLoss,
+          takeProfits,
+          analysis: {
+            score: executableAnalysis.score100 ?? executableAnalysis.confidenceScore,
+            setup,
+            dataUsedUntil: triggerReplay.analysisCandlesMaxTimestamp,
+            replayAudit: audit
+          },
+          mode: mode.key,
+          executionMode: hybridTrigger.executionMode,
+          sizeMultiplier: hybridTrigger.positionSizeMultiplier || triggerPlan.positionSizeMultiplier || 1,
+          setup,
+          reason: hybridTrigger.reason,
+          analysisCandlesMaxTimestamp: triggerReplay.analysisCandlesMaxTimestamp,
+          managementStrategy: managementStrategyFor(setup, hybridTrigger.executionMode, partialModel),
+          replayAudit: audit
+        });
+        if (opened.opened) {
+          intermediateTradesOpened += 1;
+          trackedOpportunities.delete(displaySymbol);
+        }
+      }
+
+      if (!tick.shouldAnalyze) continue;
+
+      const decisionIndex = tick.decisionOrdinal;
+      if (options.progress !== false && (analysisIndex === 0 || analysisIndex % progressStep === 0)) {
+        const completedPct = Math.floor((analysisIndex / Math.max(decisionTicks.length, 1)) * 100);
+        console.log(`[LIVE REPLAY] ${mode.label}: ${completedPct}% (${analysisIndex}/${decisionTicks.length} analises; execucao 5m continua).`);
+      }
+      analysisIndex += 1;
 
       // Limpeza de oportunidades expiradas ha mais de 4 horas sem ver o sinal
       for (const [key, lastTime] of lastSeenTime.entries()) {
@@ -671,16 +943,11 @@ export async function runLiveReplayBinance30d(options = {}) {
       }
 
       for (const [displaySymbol, market] of Object.entries(markets)) {
-        const justClosed5m = market.byClose5m.get(decisionTime);
-        if (justClosed5m) simulator.onCandle(displaySymbol, justClosed5m, decisionTime);
-      }
-
-      if (decisionSampleStep > 1 && decisionIndex % decisionSampleStep !== 0) {
-        continue;
-      }
-
-      for (const [displaySymbol, market] of Object.entries(markets)) {
-        const replay = buildReplayInput(market, decisionTime);
+        const replay = buildReplayInput(market, decisionTime, PRODUCTION_ANALYSIS_LIMITS, {
+          mode: derivativesMode,
+          historicalData: options.historicalDerivatives?.[displaySymbol]?.[decisionTime] || null,
+          ablationStudy: options.ablationStudy === true
+        });
         if (!replay.validation.pass) {
           totalLookaheadFailures += replay.validation.failures.length;
           continue;
@@ -691,12 +958,18 @@ export async function runLiveReplayBinance30d(options = {}) {
 
         const btcUnstable = btcExtremeUnstable(btcMarket, decisionTime);
         const btcBias = buildReplayBtcBias(btcMarket, decisionTime);
+        const previousTracked = trackedOpportunities.get(displaySymbol);
         let analysis;
         try {
-          analysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, '15m', {
-            ...mode.analysisOptions,
-            btcBias
+          analysis = await invokeReplayAnalysis({
+            analyzeFn: options.analyzeAssetFn || analyzeAsset,
+            symbol: displaySymbol,
+            input: replay.input,
+            marketType,
+            analysisTargetTimeframe,
+            analysisOptions: { ...mode.analysisOptions, btcBias }
           });
+          analysis = promoteEarlyMoveForRadar(analysis, previousTracked || null);
         } catch (error) {
           rejected.push(buildRejectedRecord({
             timestamp: decisionTime,
@@ -711,7 +984,7 @@ export async function runLiveReplayBinance30d(options = {}) {
         // ── AUDIT COMPARE: Run manual mode (1h) analysis for comparison ──
         if (auditCompare && auditSampleInterval > 0 && decisionIndex % auditSampleInterval === 0) {
           try {
-            const manualAnalysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, '1h', {
+            const manualAnalysis = await (options.analyzeAssetFn || analyzeAsset)(displaySymbol, replay.input, 'binance', marketType, '1h', {
               ...mode.analysisOptions,
               btcBias
             });
@@ -744,7 +1017,8 @@ export async function runLiveReplayBinance30d(options = {}) {
           } catch { /* skip audit comparison on error */ }
         }
 
-        const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);
+        const plan = buildExecutionWatcherDecision(analysis, previousTracked?.plan || null, mode.watcherOptions);
+        watcherEvaluations += 1;
         const side = getSide(analysis);
         const triggerSide = side !== 'NO_TRADE'
           ? side
@@ -752,7 +1026,8 @@ export async function runLiveReplayBinance30d(options = {}) {
         const microCandles = replay.closedByTimeframe['1m'] || replay.closedByTimeframe['5m'] || [];
         const microTrigger = detectRegimeMicroTrigger(microCandles, triggerSide, {
           result: analysis,
-          executionPlan: plan
+          executionPlan: plan,
+          inputContract: 'CLOSED_ONLY'
         });
         const hybridTrigger = buildHybridTriggerDecision(analysis, { signal: triggerSide }, {
           phase: 'trigger',
@@ -765,6 +1040,24 @@ export async function runLiveReplayBinance30d(options = {}) {
           ...hybridTrigger,
           replayMicroTimeframe: replay.closedByTimeframe['1m'] ? '1m' : '5m_proxy'
         };
+
+        const trackedDirection = normalizeReplaySignal(plan.direction || side);
+        if (plan.state === 'INVALIDATED' || trackedDirection === 'NO_TRADE') {
+          trackedOpportunities.delete(displaySymbol);
+        } else {
+          const setup = mapSetup(analysis);
+          const sameThesis = previousTracked &&
+            previousTracked.direction === trackedDirection &&
+            previousTracked.setup === setup;
+          trackedOpportunities.set(displaySymbol, {
+            analysis,
+            plan,
+            direction: trackedDirection,
+            setup,
+            detectedAt: sameThesis ? previousTracked.detectedAt : decisionTime,
+            updatedAt: decisionTime
+          });
+        }
 
         // ── SETUP TIME LIMIT GUARD ──
         if (hybridTrigger.allowed && (triggerSide === 'LONG' || triggerSide === 'SHORT')) {
@@ -810,7 +1103,15 @@ export async function runLiveReplayBinance30d(options = {}) {
               plan,
               btcBias,
               riskConfig: simulator.getRiskConfig(),
-              analysisHistoryPolicy
+              analysisHistoryPolicy,
+              replayConfig: {
+                decisionTimeframe,
+                analysisTargetTimeframe,
+                executionTimeframe,
+                decisionSampleStep,
+                derivativesMode,
+                marketType
+              }
             }));
           }
           return auditTrail;
@@ -825,11 +1126,11 @@ export async function runLiveReplayBinance30d(options = {}) {
         });
         decisions.push(record);
 
-        const resolvedTradeSide = normalizeReplaySignal(analysis.rawSignal || analysis.direction || hybridTrigger.signal || side);
+        const resolvedTradeSide = resolveReplayTradeSide(analysis, hybridTrigger, side);
         const wantsTrade = resolvedTradeSide === 'LONG' || resolvedTradeSide === 'SHORT';
         const executionMode = hybridTrigger.allowed ? hybridTrigger.executionMode : 'WATCH';
         const canOpen = simulator.canOpen({ symbol: displaySymbol, timestamp: decisionTime, btcUnstable });
-        const entry = num(analysis.entryPrice, num(analysis.tradeStrategy?.plannedEntry, num(analysis.analysisPrice, num(analysis.price))));
+        const entry = resolveReplayEntry(analysis, record.setup);
         const stopLoss = num(analysis.tradeStrategy?.stopLoss);
         const tps = takeProfitsFrom(analysis);
         const hasProtection = entry > 0 && stopLoss > 0 && tps.length > 0;
@@ -873,6 +1174,9 @@ export async function runLiveReplayBinance30d(options = {}) {
               futureCandles,
               horizonCandles: targetAuditHorizonCandles,
               executionMode,
+              partialWeights: partialWeightsFor(partialModel)
+                ? Object.values(partialWeightsFor(partialModel))
+                : null,
               canOpen,
               hasProtection,
               blockReason
@@ -936,13 +1240,7 @@ export async function runLiveReplayBinance30d(options = {}) {
       }
     }
     if (options.progress !== false) {
-      console.log(`[LIVE REPLAY] ${mode.label}: 100% (${decisionsTimeline.length}/${decisionsTimeline.length} candles de decisao).`);
-    }
-
-    for (const [displaySymbol, market] of Object.entries(markets)) {
-      for (const candle of market.byTimeframe['5m'].filter(c => candleCloseTime(c, '5m') > endDecisionTime).slice(0, 288)) {
-        simulator.onCandle(displaySymbol, candle, candleCloseTime(candle, '5m'));
-      }
+      console.log(`[LIVE REPLAY] ${mode.label}: 100% (${decisionTicks.length}/${decisionTicks.length} analises; ${executionTimeline.length} ticks de execucao).`);
     }
 
     const finalMarks = Object.entries(markets).map(([displaySymbol, market]) => {
@@ -960,6 +1258,23 @@ export async function runLiveReplayBinance30d(options = {}) {
     simulator.closeAllOpen(finalPrices, finalTimestamp, 'MARCA_A_MERCADO_NO_FIM');
 
     const auditedRejected = evaluateRejectedTrades(rejected, markets, { horizonCandles: 48 });
+    const evaluatedIntermediateScoutEvents = intermediateScoutEvents.map(event => {
+      const market = markets[event.symbol];
+      const futureCandles = (market?.byTimeframe?.['5m'] || [])
+        .filter(candle => candleCloseTime(candle, '5m') > event.timestamp)
+        .slice(0, 288);
+      return {
+        ...event,
+        outcome24h: evaluateFrozenPlan({
+          side: event.side,
+          entry: event.entry,
+          stopLoss: event.stopLoss,
+          takeProfits: event.takeProfits,
+          futureCandles,
+          maxCandles: 288
+        })
+      };
+    });
     const rejectedSummary = summarizeRejectedForOutput(auditedRejected);
     const summary = summarizeTrades(simulator.closedTrades, simulator.equityCurve, simulator.initialCapital);
     const auditTrailSummary = buildAuditTrailSummary(simulator.closedTrades, auditedRejected, compactOutput ? [] : decisions);
@@ -995,6 +1310,26 @@ export async function runLiveReplayBinance30d(options = {}) {
       auditComparisons,
       opportunityAuditSummary: summarizeOpportunityAudit(opportunityAuditRows),
       opportunityAuditRows: compactOutput ? [] : opportunityAuditRows,
+      replayClock: {
+        executionTicks: executionTimeline.length,
+        executionCandlesProcessed: processedExecutionCandles.size,
+        decisionTicks: decisionTicks.length,
+        watcherEvaluations,
+        microTriggerEvaluations,
+        intermediateTriggersAllowed,
+        intermediateTradesOpened,
+        intermediateMicroConfirmed,
+        intermediateScoutReady,
+        operationalTriggerAnalyses,
+        operationalTriggerAnalysisErrors,
+        intermediateFullBlockReasons: rankedCounts(intermediateFullBlockReasons),
+        intermediateScoutBlockReasons: rankedCounts(intermediateScoutBlockReasons),
+        intermediatePlanStates: rankedCounts(intermediatePlanStates),
+        intermediateExecutionBlockers: rankedCounts(intermediateExecutionBlockers),
+        intermediatePlanReasons: rankedCounts(intermediatePlanReasons),
+        intermediateScoutEvents: evaluatedIntermediateScoutEvents,
+        trackedOpportunitiesAtEnd: trackedOpportunities.size
+      },
       _opportunityAuditRowsForCsv: opportunityAuditRows
     });
   }
@@ -1032,8 +1367,45 @@ export async function runLiveReplayBinance30d(options = {}) {
     },
     symbols: Object.values(markets).map(market => ({ symbol: market.display, exchangeSymbol: market.exchangeSymbol })),
     timeframes: TIMEFRAMES,
-    decisionTimeframe: options.decisionTimeframe || '5m',
+    decisionTimeframe,
+    analysisTargetTimeframe,
+    executionTimeframe,
     decisionSampleStep,
+    indicatorVersions: INDICATOR_VERSIONS,
+    derivativesMode,
+    derivativesSource: derivativesMode === 'disabled'
+      ? 'DISABLED_FOR_REPLAY'
+      : derivativesMode === 'synthetic-ablation'
+        ? 'SYNTHETIC_ABLATION'
+        : 'HISTORICAL_REAL',
+    syntheticDerivativesUsed,
+    provenance: {
+      gitCommit: options.gitCommit || process.env.GITHUB_SHA || null,
+      gitRef: options.gitRef || process.env.GITHUB_REF_NAME || null,
+      nodeVersion: process.version,
+      platform: process.platform,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      fixedEndTime: Number.isFinite(requestedEndTime) && requestedEndTime > 0,
+      configHash: replayConfigHash({
+        days,
+        warmupDays,
+        endTime: endDecisionTime,
+        symbols: symbols.map(symbol => symbol.display),
+        marketType,
+        decisionTimeframe,
+        analysisTargetTimeframe,
+        executionTimeframe,
+        decisionSampleStep,
+        derivativesMode,
+        modes: options.modes || ['conservative', 'hunter'],
+        riskPct,
+        maxSimultaneous,
+        maxTradesPerDay,
+        feeRate,
+        defaultSlippage,
+        partialModel
+      })
+    },
     marketType,
     riskConfig: {
       initialCapital: 100,

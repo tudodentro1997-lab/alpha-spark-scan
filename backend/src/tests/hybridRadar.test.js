@@ -386,6 +386,54 @@ test('buildHybridTriggerDecision allows scout trigger when full execution is not
   assert.ok(decision.triggerScore >= 55);
 });
 
+test('detectRegimeMicroTrigger preserves the latest candle when replay input is already closed', () => {
+  const candles = Array.from({ length: 15 }, (_, index) => ({
+    open: 100,
+    high: index === 14 ? 103 : 101,
+    low: 99.5,
+    close: index === 14 ? 102.8 : 100.2,
+    volume: index === 14 ? 300 : 100
+  }));
+  const result = detectRegimeMicroTrigger(candles, 'LONG', {
+    regime: 'TREND',
+    inputContract: 'CLOSED_ONLY'
+  });
+
+  assert.strictEqual(result.references.lastClose, 102.8);
+});
+
+test('buildHybridTriggerDecision exposes the real scout blocker separately from the full blocker', () => {
+  const decision = buildHybridTriggerDecision({
+    symbol: 'BTC/USDT',
+    rawSignal: 'LONG',
+    isExecutable: false,
+    confidenceScore: 68,
+    executionQuality: { timingScore: 70 },
+    scoreComponents: { flowConfirmation: 0 },
+    executionBlockers: [],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [{ timeframe: '15m', direction: 'LONG', structure: {} }]
+    },
+    marketRegime: { dominantRegime: 'TREND' }
+  }, { signal: 'LONG' }, {
+    phase: 'trigger',
+    executionPlan: {
+      readyToExecute: false,
+      scoutReady: true,
+      executionMode: 'SCOUT',
+      scout: { ready: true, blockers: [] }
+    },
+    microTrigger: { available: true, confirmed: true, score: 80, reason: 'micro_ok' }
+  });
+
+  assert.strictEqual(decision.allowed, false);
+  assert.strictEqual(decision.fullBlockReason, 'EXECUTION_ENGINE_NOT_READY');
+  assert.strictEqual(decision.scoutBlockReason, 'BTC_FLOW_CONFIRMATION_REQUIRED_55');
+  assert.strictEqual(decision.reason, 'EXECUTION_ENGINE_NOT_READY');
+});
+
 test('buildHybridTriggerDecision allows breakout scout when retest is missing but momentum is strong', () => {
   const decision = buildHybridTriggerDecision({
     rawSignal: 'LONG',

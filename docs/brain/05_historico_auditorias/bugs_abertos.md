@@ -1,5 +1,46 @@
 # Bugs Abertos
 
+## 2026-07-31 - Replay BTC 2025 nao converte nenhum plano direcional em entrada
+
+Severidade: ALTO
+Status: ABERTO; EXIGE SHADOW PAREADO
+Modulo: Execution Watcher / Hybrid Trigger / Timing
+
+- No replay corrigido, cada modo processou 8.760 decisoes e mais de 1.070 planos direcionais validos, mas abriu 0 trades.
+- Mais de 72% dos planos validos foram bloqueados por `ENTRY_TOO_LATE_WAIT_PULLBACK`; 94-98 chegaram a `SCOUT_READY`, mas terminaram como `EXECUTION_ENGINE_NOT_READY` no gatilho final.
+- Forcar todos os planos bloqueados nao e solucao: o contrafactual anual ficou com PF abaixo de 1 nos dois modos.
+- Corrigir primeiro o acompanhamento persistente de `WAIT_PULLBACK` e `SCOUT_READY`, usando reentrada propria e microgatilho 5m, sem remover blockers globalmente.
+- Validar por shadow pareado, deduplicacao de evento, portfolio e walk-forward antes de mudar producao.
+
+Evidencia: `docs/audits/replay_btc_2025_corrigido_2026-07-31.md`.
+
+Links: [[execution_watcher]], [[backtest]], [[replay_30d_90d]]
+
+## 2026-07-30 - Instalacao limpa nao reproduz toda a suite
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Dependencias / Testes
+
+- `npm test` interrompe quatro suites frontend porque `@testing-library/dom` nao e instalado como peer raiz.
+- `yahoo-finance2` esta declarado em `package.json`, mas nao possui entrada raiz reproduzivel no lockfile instalado por `npm ci` neste worktree.
+- O build frontend passa, mas a suite completa e imports backend dependentes de Yahoo nao sao reproduziveis somente com o lockfile atual.
+- Corrigir em patch separado atualizando dependencias e lockfile por instalacao limpa, sem misturar com regras quantitativas do motor.
+
+Links: [[infraestrutura]], [[testes_pre_lancamento]], [[backtest]]
+
+## 2026-07-30 - Contrato contraditorio de TP matematico qualificado
+
+Severidade: MEDIO
+Status: ABERTO; FORA DO ESCOPO DO INSTRUMENTO
+Modulo: Motor de analise / Entrada, stop e TP
+
+- O teste `getAiSignal keeps qualified mathematical TP1 diagnostic-only without structural target` exige simultaneamente alvo matematico qualificado e bloqueio por alvo matematico nao executavel.
+- A implementacao atual define `qualifiedMathematicalTP` somente quando nao existe bloqueio de execucao, tornando as duas expectativas incompatveis.
+- Nao corrigir alterando threshold ou regra operacional sem contrato de produto e replay historico separado.
+
+Links: [[entrada_stop_tp]], [[backtest]]
+
 Este arquivo registra problemas, suspeitas e riscos que ainda precisam de auditoria ou correcao.
 
 ## Modelo
@@ -362,3 +403,100 @@ Plano de correcao: Criar suites separadas de paridade para scanner, FULL, scout 
 Links:
 - [[calibracao_motor_sinais_2026_06_14]]
 - [[backtest]]
+### 2026-08-01 - Replay nao acompanha watcher e microgatilho em 5m
+
+Severidade: CRITICO
+Status: CORRIGIDO NA BRANCH; AGUARDA MERGE E REGRESSAO 90D
+Modulo: Backtest / Radar / Execution Watcher
+Arquivo(s): `backend/src/backtest/liveReplayEngine.js`
+Descricao: O replay processa candles 5m apenas no `TradeSimulator`, mas executa watcher e microgatilho somente quando `tick.shouldAnalyze` e verdadeiro. Com decisao 1h, oportunidades nao sao reavaliadas nos candles intermediarios. O replay tambem passa `previousPlan=null` em todas as chamadas do watcher.
+Impacto: Estados `WAIT_PULLBACK` e `SCOUT_READY` nao evoluem como no Radar real; o resultado de zero trades e a taxa de conversao para entrada ficam tecnicamente invalidos.
+Plano de correcao: Persistir teses por identidade de mercado, preservar `previousPlan`, reavaliar watcher/microgatilho em cada candle 5m fechado e adicionar testes de transicao entre decisoes macro.
+Atualizacao 2026-08-02: implementado. O tick de decisao tambem deixou de avaliar a tese antiga antes da atualizacao macro. Smoke 7d e Q1 90d concluiram sem erro de reanalise.
+Links:
+- [[backtest]]
+- [[execution_watcher]]
+- [[replay_30d_90d]]
+
+### 2026-08-01 - Direcao final conflita com early move e lifecycle
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Motor de analise / Direcao / Entry Timing
+Arquivo(s): `backend/src/services/analysis/decisionEngine.js`, `backend/src/services/analysis/entryTimingEngine.js`, `backend/src/services/analysis/index.js`
+Descricao: No replay BTC 2025 Conservador, 265 de 1.077 teses direcionais tinham `earlyMove.direction` e `movementLifecycle.direction` opostos a decisao final. Foram classificados 885 casos como `TOO_LATE_WAIT_PULLBACK`; 785 tinham baixo `lateEntryRisk` no lifecycle e early move nao estendido.
+Impacto: Autoridades internas podem discordar sem uma classificacao explicita de conflito; o timing pode bloquear uma tese com base em `plannedEntry` enquanto a saida publica mostra `entry` no preco atual.
+Plano de correcao: Exportar as metricas completas de entry timing, medir a origem da direcao por familia e testar uma politica de conflito em shadow antes de qualquer mudanca de threshold.
+Links:
+- [[motor_visao_geral]]
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+
+### 2026-08-01 - Replay remove candle fechado do microgatilho
+
+Severidade: CRITICO
+Status: CORRIGIDO NA BRANCH; AGUARDA MERGE E REGRESSAO 90D
+Modulo: Backtest / Micro Trigger
+Arquivo(s): `backend/src/backtest/liveReplayEngine.js`, `backend/src/services/scanner/hybridTrigger.js`
+Descricao: O replay entrega arrays compostos apenas por candles fechados, mas o microgatilho remove sempre o ultimo item com `slice(0, -1)`. O candle mais recente e valido e descartado.
+Impacto: O gatilho e avaliado uma vela atrasado e pode perder rompimento, reclaim, deslocamento e expansao de volume.
+Plano de correcao: Formalizar o contrato de entrada do microgatilho (`closed_only` ou `includes_open_tail`) e testar ambos sem alterar o comportamento live.
+Atualizacao 2026-08-02: criado contrato `CLOSED_ONLY`; replay passou a usar 1m historico real. O smoke mostrou que o proxy de 5m superestimava confirmacoes.
+Links: [[backtest]], [[execution_watcher]]
+
+### 2026-08-01 - Pullback contrafactual usa preco atual em vez da zona planejada
+
+Severidade: CRITICO
+Status: CORRIGIDO NA BRANCH; AGUARDA MERGE E REGRESSAO 90D
+Modulo: Backtest / Entrada / Pullback
+Arquivo(s): `backend/src/services/analysis/smartMoney.js`, `backend/src/backtest/liveReplayEngine.js`, `backend/src/backtest/tradeSimulator.js`
+Descricao: O motor retorna `entryPrice` no preco atual e `plannedEntry` na zona operacional. O replay prioriza `entryPrice`; ao simular pullback, a ordem pendente e criada no preco atual.
+Impacto: Fill, risco, PF e expectancy dos pullbacks bloqueados nao representam o plano aguardado pelo motor.
+Plano de correcao: Congelar a tese com zona e criar ordem pendente no nivel planejado somente quando o watcher confirmar que a tese continua valida.
+Atualizacao 2026-08-02: replay usa `plannedEntry` para setups de pullback e mantem entrada corrente para continuacao. Teste focado passou.
+Links: [[entrada_stop_tp]], [[backtest]], [[replay_30d_90d]]
+
+### 2026-08-01 - Simulador perde outcomes de ordens pendentes
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Trade Simulator
+Arquivo(s): `backend/src/backtest/tradeSimulator.js`
+Descricao: Ordens pendentes expiradas, invalidadas antes do fill ou cujo TP foi atingido sem fill sao removidas sem registro `NOT_FILLED`. O limite diario e consumido na criacao, antes do preenchimento, e pendentes no fim do replay nao sao finalizadas.
+Impacto: Funil, fill rate, limite diario e contagem de resultados ficam incorretos.
+Plano de correcao: Criar ledger de pending outcomes, contar trade no fill e finalizar pendentes no encerramento do replay.
+Links: [[backtest]], [[replay_30d_90d]]
+
+### 2026-08-01 - Replay nao reproduz gates finais da producao
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Paridade de execucao
+Arquivo(s): `backend/src/backtest/liveReplayEngine.js`, `backend/src/services/scanner/radarService.js`, `backend/src/services/autoSignalFeedService.js`, `backend/src/services/binanceExecutor.js`
+Descricao: O replay abre apos watcher/hibrido e um Risk Guard simplificado. Producao ainda aplica Opportunity Quality Gate, contrato dos Sinais Automaticos, Risk Guard do executor e filtro de sessao.
+Impacto: Mesmo depois de corrigir o microgatilho, o numero de trades simulados pode divergir do fluxo real.
+Plano de correcao: Extrair contratos puros e reutiliza-los no replay, deixando I/O e ordem real fora da simulacao.
+Links: [[backtest]], [[execution_watcher]]
+
+### 2026-08-02 - Ausencia de derivativos ainda nao tem semantica propria no gate BTC
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Hybrid Trigger / Dados de fluxo
+Arquivo(s): `backend/src/services/scanner/hybridTrigger.js`, `backend/src/backtest/liveReplayEngine.js`
+Descricao: O replay principal desabilita derivativos corretamente, mas `flowScore=0` ainda conduz ao motivo `BTC_FLOW_CONFIRMATION_REQUIRED_55`. O relatorio nao distingue no codigo do gate entre fluxo realmente fraco e fluxo historico indisponivel.
+Impacto: Zero trades no replay OHLCV-only nao pode ser projetado diretamente para o Radar live com CVD/OI/funding reais.
+Plano de correcao: Adotar disponibilidade tri-state no gate, manter o estudo principal bloqueado como `FLOW_DATA_UNAVAILABLE` e executar ablation separada sem tratar ausencia como confirmacao.
+Evidencia Q1: entre eventos microconfirmados bloqueados pelo gate de fluxo, 8/9 foram stop no Conservador e 7/7 no Cacador. Nao remover o gate globalmente.
+Links: [[backtest]], [[execution_watcher]], [[api_exchanges]]
+
+### 2026-08-02 - Deduplicacao de scouts ainda e apenas temporal
+
+Severidade: MEDIO
+Status: ABERTO
+Modulo: Backtest / Relatorio
+Arquivo(s): `backend/scripts/summarizeOperationalScoutReplay.mjs`
+Descricao: O resumo agrupa mesma direcao e setup por janela temporal, mas ainda nao usa estrutura protegida, faixa de preco e tese para formar `economicEventId`.
+Impacto: Contagens de oportunidades independentes podem variar conforme a janela de 30, 60 ou 240 minutos.
+Plano de correcao: implementar deduplicador economico deterministico e manter observacoes originais ligadas ao evento primario.
+Links: [[backtest]], [[replay_30d_90d]]

@@ -1,5 +1,30 @@
 # Backtest
 
+## 2026-07-31 - Proveniencia obrigatoria no replay BTC 2025
+
+- O passo de execucao do workflow deve receber e persistir `GIT_COMMIT` e `GIT_REF`, alem do hash da configuracao.
+- Alteracoes no proprio workflow tambem podem disparar o replay em PR isolado, permitindo validar a branch sem merge na `main`.
+- Resultado sem commit/branch identificaveis nao pode ser usado para calibracao, mesmo quando as metricas estiverem completas.
+- O replay corrigido permanece com execucao 5m, decisao/analise 1h, `decisionSampleStep=1`, derivativos desabilitados e custos explicitos.
+
+Links: [[replay_30d_90d]], [[score_e_filtros]]
+
+## 2026-07-31 - Replay BTC 2025 corrigido concluido
+
+- Fonte oficial Binance Vision Futures, BTCUSDT, ano civil de 2025.
+- Por modo: 8.760 decisoes 1h e 105.120 candles de execucao 5m, com zero lookahead.
+- Q1 repetido produziu o mesmo hash deterministico apos excluir somente campos de geracao.
+- Conservador: 1.077 planos direcionais, 0 trades, contrafactual -21,06R e PF 0,9250.
+- Cacador: 1.081 planos direcionais, 0 trades, contrafactual -8,31R e PF 0,9711.
+- O contrafactual nao e PnL de carteira; os snapshots se sobrepoem e todos estavam bloqueados.
+- Principal gargalo: `ENTRY_TOO_LATE_WAIT_PULLBACK` em mais de 72% dos planos validos, seguido do contrato `EXECUTION_ENGINE_NOT_READY`.
+- Q3 foi fortemente negativo e Q4 fortemente positivo, evidenciando dependencia de regime.
+- Veredito: instrumento aprovado; motor continua NO-GO para execucao automatica e recalibracao direta.
+
+Relatorio: `docs/audits/replay_btc_2025_corrigido_2026-07-31.md`.
+
+Links: [[replay_30d_90d]], [[execution_watcher]], [[entrada_stop_tp]], [[score_e_filtros]]
+
 Regras para backtest, replay e simulacao.
 
 ## Objetivo
@@ -66,6 +91,34 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 - Registrar alteracao em [[changelog]].
 - Registrar decisao estrutural em [[decisoes_importantes]].
 
+## Paridade operacional do Radar
+
+- Processar todo candle de 5m no simulador de posicoes nao basta para validar o Radar.
+- O replay precisa separar tres relogios: decisao/contexto, watcher persistente e microgatilho.
+- Uma tese criada no relogio de decisao deve preservar `previousPlan` e ser reavaliada em cada candle fechado do relogio de trigger ate confirmar, invalidar ou expirar.
+- O manifesto deve contar separadamente `positionExecutionTicks`, `watcherEvaluations` e `microTriggerEvaluations`.
+- Um replay com watcher/microgatilho avaliados somente no timeframe macro nao pode ser usado para afirmar quantos trades seriam executados.
+
+### 2026-08-01 - Replay BTC 2025 falhou na paridade do watcher
+
+- `liveReplayEngine.js` entregou todos os candles 5m ao `TradeSimulator`, mas o `continue` do relogio de decisao impediu watcher e microgatilho de rodarem entre as analises de 1h.
+- `buildExecutionWatcherDecision()` recebeu `previousPlan=null` em todos os pontos.
+- O resultado de zero trades foi reclassificado como invalido para medir execucao operacional.
+- Anti-lookahead, candles fechados e reprodutibilidade permanecem aprovados para os escopos que realmente foram testados.
+
+### 2026-08-02 - Relogio operacional, 1m e semanal corrigidos em branch
+
+- O replay passou a preservar teses e reavaliar watcher/microgatilho entre as decisoes de 1h.
+- Em tick de decisao, a tese macro e atualizada antes do gatilho; a tese antiga nao e avaliada duas vezes no mesmo timestamp.
+- O contrato `CLOSED_ONLY` preserva o ultimo candle fechado do microgatilho.
+- O replay usa 1m historico real com limite equivalente ao live e 1w real; 5m deixou de ser proxy principal e 1d deixou de fingir ser semanal.
+- Pullback usa `plannedEntry`; a direcao do hibrido so supera `NO_TRADE` depois de `allowed=true`.
+- Q1 BTC 2025: 2.160 decisoes, 25.920 ticks 5m, mais de 21 mil microavaliacoes por modo, zero lookahead e zero erro de reanalise.
+- Depois de microgatilho 1m confirmado e deduplicacao diagnostica de 60 minutos, houve 15 eventos por modo; 11 `LOSS_SL` no Conservador e 12 no Cacador.
+- Zero trades permaneceu, mas agora por gates explicitos. O resultado ainda nao mede producao live porque derivativos historicos reais e gates finais nao estao completos.
+
+Relatorio: `docs/audits/replay_operacional_causa_raiz_2026-08-02.md`.
+
 ## Risco Conhecido
 
 - A suite completa `binanceExecutor.test.js` tem falhas legadas ligadas a `ExchangeRegistry` nao inicializado em alguns testes antigos.
@@ -74,6 +127,20 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 - Os relatorios estao em `audit_results/nexus_backtest_90d_realistic_final_2026-06-05/`.
 
 Melhor um backtest honesto com resultado mediano do que um backtest bonito e falso.
+
+### 2026-07-30 - Auditoria Comparativa 1.0 invalidada e instrumento corrigido
+
+- A evidencia BTC 2025 anterior foi invalidada para calibracao: o replay pulava candles intermediarios de 5m, declarava 1h mas analisava 15m e usava `decisionSampleStep=4`.
+- O workflow nao modifica mais o codigo durante a execucao e usa o commit solicitado.
+- Execucao passou a ter relogio fixo de 5m, separado da decisao/analise em 1h.
+- Entrada planejada precisa ser tocada; caso contrario o resultado e `NOT_FILLED`.
+- MFE e MAE so contam depois do fill.
+- Parcial seguida de stop nao recebe PnL inventado sem pesos explicitos de saida.
+- Bloqueio sem TP nem SL dentro da janela e inconclusivo, nao acerto.
+- Derivativos sinteticos ficam desligados no replay principal.
+- Proxima validacao exige `decisionSampleStep=1`, fim fixo, hash de configuracao e novo replay BTC 2025.
+
+Relatorio: `docs/audits/correcao_auditoria_comparativa_1.0.md`.
 
 ## Correcoes Registradas
 

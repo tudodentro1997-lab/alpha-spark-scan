@@ -107,6 +107,21 @@ test('Replay audit trail records closed-candle proof and is stored on simulated 
     analysis: {
       rawSignal: 'LONG',
       score100: 80,
+      scoreComponents: { flowConfirmation: 54 },
+      entryTiming: { phase: 'IDEAL', action: 'ENTER', blocked: false, metrics: { operationalDistanceAtr: 0.2 } },
+      hybridTrigger: {
+        version: 'hybrid-trigger-v2',
+        allowed: false,
+        executionMode: 'WATCH',
+        signal: 'LONG',
+        triggerScore: 91,
+        reason: 'EXECUTION_ENGINE_NOT_READY',
+        fullBlockReason: 'EXECUTION_ENGINE_NOT_READY',
+        scoutBlockReason: 'BTC_FLOW_CONFIRMATION_REQUIRED_55',
+        blockers: ['BTC_FLOW_CONFIRMATION_REQUIRED_55'],
+        checks: { flowScore: 54 },
+        replayMicroTimeframe: '5m_proxy'
+      },
       tradeStrategy: { plannedEntry: 112, stopLoss: 110, takeProfit: 116 }
     },
     plan: { state: 'EXECUTABLE', direction: 'LONG', readyToExecute: true },
@@ -117,6 +132,9 @@ test('Replay audit trail records closed-candle proof and is stored on simulated 
   assert.ok(audit.proofHash);
   assert.strictEqual(audit.candlesUsed['5m'], 60);
   assert.ok(audit.indicators['5m'].rsi14 != null);
+  assert.strictEqual(audit.analysisSummary.flowConfirmation, 54);
+  assert.strictEqual(audit.analysisSummary.hybridTrigger.scoutBlockReason, 'BTC_FLOW_CONFIRMATION_REQUIRED_55');
+  assert.strictEqual(audit.analysisSummary.entryTimingMetrics.operationalDistanceAtr, 0.2);
 
   const opened = sim.openTrade({
     timestamp: decisionTime,

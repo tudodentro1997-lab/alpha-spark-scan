@@ -47,6 +47,15 @@ Nota especifica para scores, caps, thresholds, filtros hard/soft e bloqueadores.
 
 ## Registro de mudancas
 
+### 2026-07-30 - Score V1 declarado ordinal e fluxo do watcher endurecido
+
+- O score operacional nao foi recalibrado e nenhum threshold mudou.
+- O contrato agora declara `scoreInterpretation=ORDINAL_TECHNICAL_SCORE` e `probabilityCalibrated=false`.
+- A soma conhecida dos pesos direcionais V1 (1,10 antes dos caps) fica exposta para impedir interpretacao como probabilidade.
+- O watcher nao considera mais texto contendo `volume`, `flow`, `OI` ou `CVD` como confirmacao quantitativa.
+- `orderFlow.available=true` sozinho nao confirma direcao; delta, delta ratio ou absorcao precisam estar alinhados.
+- Recalibracao continua condicionada a novo replay cronologico e walk-forward.
+
 ### 2026-07-07 - Medias moveis como contexto, nao score operacional
 
 - `movingAverageContext.js` passou a entregar `maContext` e `multiTimeframeMAContext` para auditoria e agentes em shadow.

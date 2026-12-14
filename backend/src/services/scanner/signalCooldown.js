@@ -1,5 +1,6 @@
 const DEFAULT_COOLDOWN_MS = 20 * 60 * 1000;
 const lastSignals = new Map();
+import { buildSignalCooldownKey } from '../marketIdentity.js';
 const STAGE_RANK = {
   NEUTRAL: 0,
   WATCHING: 1,
@@ -9,10 +10,18 @@ const STAGE_RANK = {
 };
 
 function keyFor(signal) {
-  const symbol = String(signal?.symbol || '').toUpperCase();
   const direction = signal?.rawSignal || signal?.signal || 'NO_TRADE';
-  return `${symbol}:${direction}`;
+  return buildSignalCooldownKey({
+    exchange: signal?.exchange || signal?.source || 'binance',
+    marketType: signal?.marketType || 'spot',
+    symbol: signal?.symbol,
+    direction,
+    timeframe: signal?.timeframe,
+    mode: signal?.mode,
+  });
 }
+
+export { keyFor as buildCooldownKey };
 
 export function canPublishSignal(signal, options = {}) {
   const cooldownMs = options.cooldownMs || DEFAULT_COOLDOWN_MS;

@@ -15,6 +15,9 @@ import { createSharedLoader, loadManualSharedEnrichments } from '../services/man
 import { beginManualAnalysis, endManualAnalysis } from '../services/analysisWorkloadCoordinator.js';
 import { getAssetDnaProfile } from '../services/analysis/assetDnaProfile.js';
 import { getAutoSignalFeed } from '../services/autoSignalFeedService.js';
+import { canAccessMarket, MARKET_FEATURES } from '../services/marketAccessPolicy.js';
+import { normalizeClosedCandles } from '../services/analysis/closedCandleNormalizer.js';
+import { buildManualAnalysisCacheKey } from '../services/manualAnalysisCacheIdentity.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
 import { geminiService } from '../services/analysis/geminiService.js';
@@ -339,7 +342,7 @@ async function validateScreenshotWithApi({ symbol, timeframe, marketType, visual
     exchange.fetchOHLCV(finalSymbol, '1w', 52, activeExchange, marketType).catch(() => [])
   ]);
 
-  let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+  let derivatives = { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_NOT_LOADED' };
   try {
     derivatives = await exchange.fetchDerivatives(finalSymbol, activeExchange, marketType);
     derivatives.orderFlow = await exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType);
@@ -674,16 +677,6 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, `Ativo não encontrado.`, 404);
     }
 
-    const cacheKey = `${finalSymbol}_${marketType}_multi_tf`;
-    const cachedResult = analysisCache.get(cacheKey);
-    if (cachedResult) {
-      return sendSuccess(res, {
-        ...cachedResult,
-        isCached: true,
-        processingTimeMs: Date.now() - requestStartedAt
-      });
-    }
-
     let k1m, k5m, k15m, k1h, k4h, k1d, k1w;
     try {
       [k1m, k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
@@ -699,7 +692,29 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, "Falha ao coletar dados históricos.", 500);
     }
 
-    let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+    const analysisAsOfTime = Date.now();
+    const cacheCandle = normalizeClosedCandles({
+      candles: k1h,
+      timeframe: '1h',
+      asOfTime: analysisAsOfTime,
+      source: 'manual_cache_identity',
+    }).telemetry.maxCandleCloseTime;
+    const cacheScoreVersion = process.env.SCORE_CALIBRATION_V2_ENABLED === 'true' ? 'score-calibration-v2' : 'score-calibration-v1';
+    const cacheKey = buildManualAnalysisCacheKey({
+      exchange: activeExchange,
+      marketType,
+      symbol: finalSymbol,
+      engineVersion: 'analysis-engine-v1',
+      scoreVersion: cacheScoreVersion,
+      configHash: 'ordinal-score-config',
+      maxCandleCloseTime: cacheCandle,
+    });
+    const cachedResult = analysisCache.get(cacheKey);
+    if (cachedResult) {
+      return sendSuccess(res, { ...cachedResult, isCached: true, processingTimeMs: Date.now() - requestStartedAt });
+    }
+
+    let derivatives = { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], oiChangePct: null, unavailableReason: 'DERIVATIVES_NOT_LOADED' };
     const analysisClient = exchange.getClient(activeExchange, marketType);
     const loadSharedOrderBook = createSharedLoader(async () => {
       if (!analysisClient) return Promise.resolve(null);
@@ -770,6 +785,7 @@ export const getAnalyze = async (req, res) => {
       : { pass: false, reason: tickerGate.reason };
     const sharedAnalysisOptions = {
       skipAI: true,
+      asOfTime: analysisAsOfTime,
       orderBookLoader: loadSharedOrderBook,
       assetDnaProfileLoader: loadSharedAssetDna,
       skipOrderBookFetch: true
@@ -892,6 +908,11 @@ export const getAnalyze = async (req, res) => {
           if (sharedEnrichments.warnings.length > 0) {
             analysis.enrichmentWarnings = sharedEnrichments.warnings;
           }
+
+          analysis.manualAction = {
+            action: analysis.isExecutable === true ? 'SHOW_ENTRY_PLAN' : 'SHOW_WAIT_PLAN',
+            reasonCode: analysis.isExecutable === true ? 'CENTRAL_PLAN_EXECUTABLE' : 'MANUAL_REVIEW_REQUIRED',
+          };
 
           analyses[tf] = analysis;
           summary[tf] = buildManualTimeframeSummary(analysis);
@@ -1142,6 +1163,12 @@ export const getAutoSignals = async (req, res) => {
         error: `Mercado inválido solicitado: ${req.query.market}`
       });
     }
+    if (queryMarket === 'futures') {
+      const access = canAccessMarket({ user, isAdmin, marketType: 'futures', feature: MARKET_FEATURES.AUTO_SIGNALS });
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Sinais Futures publicos nao estao disponiveis.', code: access.reasonCode });
+      }
+    }
 
     let activeSegment = 'crypto';
     if (user) {
@@ -1154,7 +1181,9 @@ export const getAutoSignals = async (req, res) => {
 
     if (isAll) {
       // 3. Consolidated View ("Todos") Lógica:
-      const marketsToFetch = ['spot', 'futures', 'forex', 'stock', 'commodity'];
+      const marketsToFetch = ['spot', 'futures', 'forex', 'stock', 'commodity'].filter(marketName => (
+        canAccessMarket({ user, isAdmin, marketType: marketName, feature: MARKET_FEATURES.AUTO_SIGNALS }).allowed
+      ));
       const feeds = await Promise.all(
         marketsToFetch.map(m => getAutoSignalFeed({ market: m, mode }).catch(() => null))
       );
@@ -1205,6 +1234,11 @@ export const getAutoSignals = async (req, res) => {
       const market = ['forex', 'stock', 'commodity'].includes(activeSegment)
         ? activeSegment
         : normalizeMarketForUser(req, req.query.market || 'spot');
+
+      const access = canAccessMarket({ user, isAdmin, marketType: market, feature: MARKET_FEATURES.AUTO_SIGNALS });
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Mercado indisponivel para este recurso.', code: access.reasonCode });
+      }
 
       feed = await getAutoSignalFeed({ market, mode });
       if (market === 'futures') {
@@ -1370,9 +1404,10 @@ export const getOpportunities = async (req, res) => {
     const unlockedSet = new Set(user?.unlockedSignals || []);
 
     // 1. Buscar feeds de Sinais Automáticos (Spot e Futures)
+    const futuresAllowed = canAccessMarket({ user, isAdmin, marketType: 'futures', feature: MARKET_FEATURES.AUTO_SIGNALS }).allowed;
     const [spotFeed, futuresFeed] = await Promise.all([
       getAutoSignalFeed({ market: 'spot' }).catch(() => null),
-      getAutoSignalFeed({ market: 'futures' }).catch(() => null)
+      futuresAllowed ? getAutoSignalFeed({ market: 'futures' }).catch(() => null) : Promise.resolve(null)
     ]);
 
     const opportunities = [];
@@ -1426,10 +1461,11 @@ export const getOpportunities = async (req, res) => {
 
     for (const asset of radarAssets) {
       if (!asset) continue;
+      if (!canAccessMarket({ user, isAdmin, marketType: asset.marketType, feature: MARKET_FEATURES.AUTO_SIGNALS }).allowed) continue;
       const opId = `radar_${asset._id.toString()}`;
       const isUnlocked = isAdmin || unlockedSet.has(opId);
       
-      const direction = asset.signal === 'LONG' ? 'BUY' : asset.signal === 'SHORT' ? 'SELL' : 'BUY';
+      const direction = asset.signal === 'LONG' ? 'BUY' : asset.signal === 'SHORT' ? 'SELL' : null;
       const status = asset.qualityLabel || asset.watcherState || 'Pré-movimento, confirmação parcial';
 
       const entryVal = Number(asset.executionPlan?.levels?.entry || asset.keyLevel || asset.lastObservedPrice);
@@ -1460,9 +1496,11 @@ export const getOpportunities = async (req, res) => {
       };
 
       if (isUnlocked) {
-        op.entry = Number.isFinite(entryVal) && entryVal > 0 ? entryVal : undefined;
-        op.stopLoss = Number.isFinite(stopLossVal) && stopLossVal > 0 ? stopLossVal : undefined;
-        op.takeProfits = tps;
+        if (direction) {
+          op.entry = Number.isFinite(entryVal) && entryVal > 0 ? entryVal : undefined;
+          op.stopLoss = Number.isFinite(stopLossVal) && stopLossVal > 0 ? stopLossVal : undefined;
+          op.takeProfits = tps;
+        }
         op.aiReason = asset.reason || asset.triggerReason || 'Análise de pré-movimento identificada pelo Nexus.';
         op.indicators = asset.dominantRegime ? [asset.dominantRegime] : [];
       }

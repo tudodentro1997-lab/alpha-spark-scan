@@ -464,10 +464,9 @@ function getWatcherPromotion(analysis = {}, previousPlan = null) {
 
 function resolveWatcherDirection(analysis = {}, previousPlan = null) {
   const directSignal = normalizeSignal(analysis.rawSignal || analysis.signal);
-  if (directSignal !== 'NO_TRADE') return directSignal;
-  const promotion = getWatcherPromotion(analysis, previousPlan);
-  if (promotion?.direction) return promotion.direction;
-  return normalizeSignal(previousPlan?.direction);
+  // Shadow, early-move telemetry and a previous plan may keep an opportunity
+  // observable, but only the current central decision can authorize direction.
+  return directSignal;
 }
 
 function resolveWatcherScore(analysis = {}, previousPlan = null) {

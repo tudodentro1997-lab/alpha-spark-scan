@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-07-29 - Correcao de consistencia Manual, Autoscan, Sinais e Radar
+
+- Decisao central passou a ser imutavel e separada das actions de produto.
+- Shadow foi isolado da direcao operacional e previous plan nao substitui `NO_TRADE`.
+- Radar passou a usar identidade composta de exchange, mercado e simbolo; migracao segura foi preparada.
+- Candles fechados foram centralizados por tempo; score ordinal e dados ausentes foram versionados.
+- Feed exige reobservacao atual, fallback LONG foi removido, CVD passou ao bootstrap e cache manual foi versionado.
+- Nao houve recalibracao de threshold, peso ou score.
+
+Validacao: instalacao limpa, 58 testes focados, build e smoke deterministico aprovados. Veredito: `MOTOR_FIXES_PARTIALLY_PASSED` ate validar migracao Mongo e suites amplas.
+
+Links: [[motor_de_analise]], [[varredura_automatica]], [[execution_watcher]], [[spot_vs_futures]], [[bugs_resolvidos]].
+
 ## 2026-07-09 - Otimização de Experiência e Layout Mobile-First
 
 - **Segmented Control na Overview**: Refatorada a tela de Overview no mobile (`MarketMacroDashboard.tsx`) para usar um controlador de abas segmentado, dividindo o conteúdo em três painéis acessíveis por toque ("Sinais & Alertas", "Análise Macro", "Portfólio"). Reduziu a rolagem vertical em mais de 75%.

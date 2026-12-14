@@ -30,6 +30,8 @@ const startServer = async () => {
 
     const { binanceExecutor } = await import('./src/services/binanceExecutor.js');
     await binanceExecutor.init();
+    const { startCvdStreamService, stopCvdStreamService } = await import('./src/services/cvdStreamService.js');
+    startCvdStreamService();
 
     // 3. Setup HTTP & WebSocket
     const server = http.createServer(app);
@@ -83,6 +85,7 @@ const startServer = async () => {
     // Handle Graceful Shutdown
     process.on('SIGTERM', () => {
       logger.warn('SIGTERM recebido. Encerrando servidor...');
+      stopCvdStreamService();
       server.close(() => process.exit(0));
     });
 

@@ -68,15 +68,26 @@ export class CvdStreamService {
         this.cachedGlobalSymbols = [];
         this.lastOverviewFetch = 0;
         this.symbolTouchedAt = new Map();
+        this.started = false;
 
         if (autoConnect) {
-            this.connect();
+            this.start();
         }
 
-        if (startTimers) {
+        if (startTimers && !this.started) {
+            this.started = true;
             this.snapshotTimer = setInterval(() => this.takeSnapshots(), SNAPSHOT_INTERVAL_MS);
             this.subscriptionTimer = setInterval(() => this.syncSubscriptions(), SUBSCRIPTION_SYNC_INTERVAL_MS);
         }
+    }
+
+    start() {
+        if (this.started) return false;
+        this.started = true;
+        this.connect();
+        this.snapshotTimer = setInterval(() => this.takeSnapshots(), SNAPSHOT_INTERVAL_MS);
+        this.subscriptionTimer = setInterval(() => this.syncSubscriptions(), SUBSCRIPTION_SYNC_INTERVAL_MS);
+        return true;
     }
 
     connect() {
@@ -322,6 +333,7 @@ export class CvdStreamService {
         this.snapshotTimer = null;
         this.subscriptionTimer = null;
         this.syncRequested = false;
+        this.started = false;
 
         const socket = this.ws;
         this.ws = null;
@@ -414,7 +426,12 @@ export class CvdStreamService {
         try {
             const normalizedSymbol = exchange.normalizeSymbol(symbol, 'futures');
             const { Radar } = await import('../models/Radar.js');
-            const entry = await Radar.findOne({ symbol: normalizedSymbol, status: 'MONITORING' });
+            const entry = await Radar.findOne({
+                exchange: 'binance',
+                marketType: 'futures',
+                symbol: normalizedSymbol,
+                status: 'MONITORING'
+            });
 
             if (entry) {
                 logger.info(`[TEMPO REAL] Vela de ${timeframe} fechada para ativo no radar: ${normalizedSymbol}. Processando gatilhos.`);
@@ -503,5 +520,17 @@ export class CvdStreamService {
     }
 }
 
-const cvdAutoStart = process.env.CVD_DISABLE_AUTOSTART !== 'true';
-export const cvdStreamService = new CvdStreamService({ autoConnect: cvdAutoStart, startTimers: cvdAutoStart });
+export function createCvdStreamService(options = {}) {
+    return new CvdStreamService({ autoConnect: false, startTimers: false, ...options });
+}
+
+export const cvdStreamService = createCvdStreamService();
+
+export function startCvdStreamService() {
+    if (process.env.CVD_DISABLE_AUTOSTART === 'true') return false;
+    return cvdStreamService.start();
+}
+
+export function stopCvdStreamService() {
+    cvdStreamService.shutdown();
+}

@@ -1,0 +1,47 @@
+name: Backtest Data Probe
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe public market data endpoints
+        shell: bash
+        run: |
+          set +e
+          {
+            echo '=== OKX ==='
+            curl -L -sS -o /tmp/okx.out -w 'HTTP=%{http_code}\n' 'https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT&bar=5m&limit=2'
+            head -c 300 /tmp/okx.out; echo
+
+            echo '=== Coinbase ==='
+            curl -L -sS -o /tmp/cb.out -w 'HTTP=%{http_code}\n' 'https://api.exchange.coinbase.com/products/BTC-USDT/candles?granularity=300'
+            head -c 300 /tmp/cb.out; echo
+
+            echo '=== Kraken ==='
+            curl -L -sS -o /tmp/kraken.out -w 'HTTP=%{http_code}\n' 'https://api.kraken.com/0/public/OHLC?pair=XBTUSDT&interval=5'
+            head -c 300 /tmp/kraken.out; echo
+
+            echo '=== Binance Vision ==='
+            curl -L -sS -o /tmp/vision.zip -w 'HTTP=%{http_code} SIZE=%{size_download}\n' 'https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-06.zip'
+            file /tmp/vision.zip
+
+            echo '=== KuCoin ==='
+            curl -L -sS -o /tmp/kucoin.out -w 'HTTP=%{http_code}\n' 'https://api.kucoin.com/api/v1/market/candles?type=5min&symbol=BTC-USDT'
+            head -c 300 /tmp/kucoin.out; echo
+          } | tee data-probe.log
+
+      - name: Upload probe log
+        uses: actions/upload-artifact@v4
+        with:
+          name: backtest-data-probe
+          path: data-probe.log
+          retention-days: 3
